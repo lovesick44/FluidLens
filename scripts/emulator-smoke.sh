@@ -15,6 +15,7 @@ shot() {
 logs() {
   timeout 60 adb logcat -d -v threadtime > "$OUT/logcat-$1.txt" 2>&1
   timeout 20 adb logcat -c >/dev/null 2>&1
+  timeout 10 adb shell cat /proc/meminfo > "$OUT/meminfo-$1.txt" 2>&1
   step "logs $1"
 }
 quiet() {
@@ -22,6 +23,12 @@ quiet() {
   timeout 15 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1
 }
 launch() {
+  # If the emulator died, stop here instead of burning minutes on timeouts.
+  if ! timeout 15 adb get-state >/dev/null 2>&1; then
+    echo "DEVICE LOST before $1"
+    crash=1
+    exit 1
+  fi
   timeout 20 adb logcat -c >/dev/null 2>&1
   quiet
   timeout 30 adb shell am force-stop "$PKG" >/dev/null 2>&1
@@ -57,6 +64,9 @@ SW=${SIZE%x*}; SH=${SIZE#*x}
 step "screen ${SW}x${SH}"
 timeout 180 adb install -r "$APK" > "$OUT/install.txt" 2>&1 || { echo "INSTALL FAILED"; cat "$OUT/install.txt"; exit 1; }
 step "installed"
+
+# Continuous logcat to a host-side file so the device's last words survive an emulator death.
+(timeout 1500 adb logcat -v threadtime > "$OUT/logcat-stream.txt" 2>&1 &)
 
 # FluidLens shows no demo photos: grant the runtime media permissions so the run lands on real
 # (fixture) gallery content instead of the permission gate.
@@ -164,9 +174,16 @@ shot settings
 logs settings
 alive settings
 
-if grep -l "FATAL EXCEPTION" "$OUT"/logcat-*.txt >/dev/null 2>&1; then
+pkill -f "logcat -v threadtime" >/dev/null 2>&1 || true
+sleep 1
+if grep -l "FATAL EXCEPTION" --exclude=logcat-stream.txt "$OUT"/logcat-*.txt >/dev/null 2>&1; then
   echo "FATAL EXCEPTION found:"
-  grep -h -A 12 "FATAL EXCEPTION" "$OUT"/logcat-*.txt | head -60
+  grep -h -A 12 "FATAL EXCEPTION" --exclude=logcat-stream.txt "$OUT"/logcat-*.txt | head -60
+  crash=1
+fi
+if grep -A 3 "FATAL EXCEPTION" "$OUT/logcat-stream.txt" 2>/dev/null | grep -q "Process: $PKG"; then
+  echo "FATAL EXCEPTION (stream) in $PKG:"
+  grep -B 2 -A 14 "FATAL EXCEPTION" "$OUT/logcat-stream.txt" | head -60
   crash=1
 fi
 if grep -l "ANR in .*fluidlens" "$OUT"/logcat-*.txt >/dev/null 2>&1; then

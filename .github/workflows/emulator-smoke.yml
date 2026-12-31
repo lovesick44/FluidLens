@@ -44,7 +44,18 @@ jobs:
           emulator-boot-timeout: 480
           disable-animations: false
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -memory 4096
+          cores: 4
           script: bash scripts/emulator-smoke.sh
+
+      - name: Host diagnostics
+        if: always()
+        run: |
+          echo "--- host memory (MB) ---"
+          free -m || true
+          echo "--- largest processes (pid comm rss-kb) ---"
+          ps -eo pid,comm,rss --sort=-rss | head -n 8 || true
+          echo "--- kernel: oom / segfault / emulator ---"
+          sudo dmesg -T 2>/dev/null | grep -Ei 'out of memory|oom-kill|killed process|segfault|general protection|traps: (emulator|qemu)' | tail -n 25 || true
 
       - name: Upload screenshots and logs
         if: always()
