@@ -7,6 +7,10 @@ APK=app/build/outputs/apk/debug/app-debug.apk
 OUT=smoke-out
 mkdir -p "$OUT/screens"
 
+# Keep the emulator's own launcher ANR/crash popups out of the screenshots.
+adb shell settings put global hide_error_dialogs 1 >/dev/null 2>&1
+adb shell settings put secure show_first_crash_dialog 0 >/dev/null 2>&1
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1
 adb shell wm size > "$OUT/wm-size.txt" 2>&1
 adb shell wm density >> "$OUT/wm-size.txt" 2>&1
 adb install -r "$APK" > "$OUT/install.txt" 2>&1 || { echo "INSTALL FAILED"; cat "$OUT/install.txt"; exit 1; }

@@ -1,7 +1,6 @@
 package com.lovesick44.fluidlens.ui.glass
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -21,8 +20,9 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * Superellipse corner path. Each corner is a quadrant of |x|^n + |y|^n = 1 with n ~ 4.5 " (`Squircle`).
- * Straight edges connect the four corners, so the shape is a rounded container with squircle corners.
+ * Superellipse corner path built clockwise: each corner is a quadrant of |x|^n + |y|^n = 1 with
+ * n ~ 4.5 (a "squircle"), joined by straight edges. Token order matters: TL goes (0,r)->(r,0),
+ * TR (w-r,0)->(w,r), BR (w,h-r)->(w-r,h), BL (r,h)->(0,h-r).
  */
 fun squirclePath(size: Size, radius: Float, exponent: Float = 4.5f, steps: Int = 10): Path {
     val path = Path()
@@ -35,23 +35,21 @@ fun squirclePath(size: Size, radius: Float, exponent: Float = 4.5f, steps: Int =
         return path
     }
     val k = 2f / exponent
-    fun corner(cx: Float, cy: Float, sx: Float, sy: Float) {
-        // t from 0 (edge-tangent) to PI/2 (other edge-tangent); sx/sy pick the quadrant sign.
+    fun corner(cx: Float, cy: Float, sx: Float, sy: Float, reverse: Boolean) {
         for (i in 0..steps) {
-            val t = (PI / 2.0) * i / steps
-            val x = r - r * cos(t).toFloat().pow(k)
-            val y = r - r * sin(t).toFloat().pow(k)
-            // quadrant mapping: corner centre (cx, cy); local (x, y) grows inward from the outer edges.
-            val px = cx + sx * (r - x)
-            val py = cy + sy * (r - y)
+            val idx = if (reverse) steps - i else i
+            val t = (PI / 2.0) * idx / steps
+            val c = cos(t).toFloat().coerceAtLeast(0f).pow(k)
+            val s = sin(t).toFloat().coerceAtLeast(0f).pow(k)
+            val px = cx + sx * r * c
+            val py = cy + sy * r * s
             if (i == 0 && path.isEmpty) path.moveTo(px, py) else path.lineTo(px, py)
         }
     }
-    // clockwise starting on the top edge, left corner
-    corner(r, r, -1f, -1f)          // top-left
-    corner(w - r, r, 1f, -1f)       // top-right
-    corner(w - r, h - r, 1f, 1f)    // bottom-right
-    corner(r, h - r, -1f, 1f)       // bottom-left
+    corner(r, r, -1f, -1f, reverse = false)          // top-left
+    corner(w - r, r, 1f, -1f, reverse = true)        // top-right
+    corner(w - r, h - r, 1f, 1f, reverse = false)    // bottom-right
+    corner(r, h - r, -1f, 1f, reverse = true)        // bottom-left
     path.close()
     return path
 }
