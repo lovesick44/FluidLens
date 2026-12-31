@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -160,7 +161,7 @@ fun TimelineScreen(
             castShadow = true,
             contentPadding = PaddingValues(horizontal = 20.dp)
         ) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+            Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                 Text(
                     text = visibleMonth,
                     color = colors.ink,

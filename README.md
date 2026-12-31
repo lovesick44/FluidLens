@@ -52,6 +52,18 @@ Rough budget on a Pixel 7 (target 60 fps): the Timeline with one sticky header +
 - In `REFRACT_AGSL`, `dispersion = 0` collapses the three channel samples into one `content.eval` (the code still evaluates R/B; set dispersion scale to 0 at LOW if you need the extra saving, or drop to the 1-tap variant).
 - The `refractionBoost` on the Timeline header is clamped to 14dp so scroll velocity does not multiply shader cost.
 
+## Testing without a phone
+
+`.github/workflows/emulator-smoke.yml` boots an API 35 x86_64 emulator on `ubuntu-latest` (KVM), builds the debug APK, and runs `scripts/emulator-smoke.sh`. The script launches every screen, captures screenshots (including mid-gesture frames: scrubber drag, long-press, search typing, detail sheet), collects logcat, and fails the job on a crash or `FATAL EXCEPTION`. Artifacts are uploaded as `emulator-smoke`.
+
+`MainActivity` accepts a debug launch extra so screens can be opened directly:
+
+```bash
+adb shell am start -n com.lovesick44.fluidlens/.MainActivity --es screen albums   # timeline | albums | search | settings | detail
+```
+
+The CI emulator renders with SwiftShader (software GPU), so it verifies launch, layout, gestures, shader compilation and logcat errors — not real-GPU glass fidelity or frame rate. AGSL fallback: if `RuntimeShader` fails to construct or compile on a device, `LiquidSurface` degrades to the flat veil + rim (no crash), and `GlassQuality.LOW` disables blur.
+
 ## Status
 
 v0.1.0 — debug build. The photo library is procedural mock data, not device media. The AGSL shader, `RenderEffect` chaining and all glass behaviour are only validated by CI compilation so far; they have not yet been exercised on a physical API 34+ device, so expect tuning on first device run.

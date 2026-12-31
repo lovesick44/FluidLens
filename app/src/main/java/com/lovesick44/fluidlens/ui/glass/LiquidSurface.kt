@@ -238,8 +238,9 @@ fun LiquidSurface(
                 tilt = highlightTilt
             )
         }
-        // 5. content
-        Box(Modifier.matchParentSize().padding(contentPadding), content = content)
+        // 5. content. Wrap-content (not matchParentSize) so a surface constrained only by height
+        // still sizes itself to its content's intrinsic width; fixed-size callers are unaffected.
+        Box(Modifier.padding(contentPadding), content = content)
     }
 }
 

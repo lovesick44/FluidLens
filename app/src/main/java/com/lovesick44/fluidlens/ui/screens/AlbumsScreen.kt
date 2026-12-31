@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -233,7 +234,7 @@ fun AlbumsScreen(
             contentAverage = remember(albums) { averageColors(albums.map { it.cover.average }) },
             contentPadding = PaddingValues(horizontal = 20.dp)
         ) {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxHeight()) {
                 Text(
                     text = if (selected.isEmpty()) "Albums" else selected.size.toString() + " selected",
                     color = colors.ink,

@@ -54,9 +54,12 @@ shot detail-sheet
 logs detail-sheet
 
 launch timeline
-timeout 30 adb shell input swipe 1060 1300 1060 600 500 >/dev/null 2>&1
-sleep 3
+# Run the swipe in the background and screenshot while the finger is still down, so the
+# scrubber bubble / magnifier is on screen.
+(timeout 30 adb shell input swipe 1060 1500 1060 500 3000 >/dev/null 2>&1 &)
+sleep 1.7
 shot timeline-scrub
+sleep 3
 logs timeline-scrub
 
 launch search
@@ -68,9 +71,10 @@ shot search-typed
 logs search-typed
 
 launch albums
-timeout 30 adb shell input swipe 270 900 270 900 900 >/dev/null 2>&1
-sleep 3
+(timeout 30 adb shell input swipe 270 900 270 900 3000 >/dev/null 2>&1 &)
+sleep 1.6
 shot albums-longpress
+sleep 3
 logs albums-longpress
 if ! timeout 20 adb shell pidof "$PKG" >/dev/null 2>&1; then
   echo "CRASH: process not running after gestures"
