@@ -1,10 +1,13 @@
 package com.lovesick44.fluidlens
 
+import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -17,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,11 +31,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.lovesick44.fluidlens.data.MockPhotos
-import com.lovesick44.fluidlens.data.MockVideos
-import com.lovesick44.fluidlens.data.MockPhoto
-import com.lovesick44.fluidlens.data.MockVideo
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.lovesick44.fluidlens.data.GalleryPhoto
+import com.lovesick44.fluidlens.data.GalleryRepository
+import com.lovesick44.fluidlens.data.GalleryVideo
+import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.DefaultGlassSpec
 import com.lovesick44.fluidlens.theme.FluidLensTheme
@@ -43,6 +52,7 @@ import com.lovesick44.fluidlens.ui.glass.PourAnimatedContent
 import com.lovesick44.fluidlens.ui.glass.dialed
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.screens.AlbumsScreen
+import com.lovesick44.fluidlens.ui.screens.GalleryGate
 import com.lovesick44.fluidlens.ui.screens.HomeScreen
 import com.lovesick44.fluidlens.ui.screens.MomentsScreen
 import com.lovesick44.fluidlens.ui.screens.PhotoDetailScreen
@@ -51,6 +61,11 @@ import com.lovesick44.fluidlens.ui.screens.SettingsScreen
 import com.lovesick44.fluidlens.ui.screens.TimelineScreen
 import com.lovesick44.fluidlens.ui.screens.VideoPlayerScreen
 import com.lovesick44.fluidlens.ui.screens.VideosScreen
+import com.lovesick44.fluidlens.ui.screens.openAppSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,8 +97,88 @@ private fun AppScaffold(
     launchScreen: String? = null
 ) {
     val colors = LocalFluidColors.current
-    val photos = remember { MockPhotos }
-    val videos = remember { MockVideos }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // ---- Real gallery access: MediaStore permissions + partial (user-selected) access ----
+    var imagesAccess by remember { mutableStateOf(GalleryRepository.hasImagesAccess(context)) }
+    var videosAccess by remember { mutableStateOf(GalleryRepository.hasVideosAccess(context)) }
+    var denied by rememberSaveable { mutableStateOf(false) }
+    val access = imagesAccess || videosAccess
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        imagesAccess = GalleryRepository.hasImagesAccess(context)
+        videosAccess = GalleryRepository.hasVideosAccess(context)
+        if (!imagesAccess && !videosAccess) denied = true
+    }
+    val requestAccess: () -> Unit = {
+        permissionLauncher.launch(
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            )
+        )
+    }
+    // Re-check access whenever we come back to the foreground (e.g. returning from Settings).
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                imagesAccess = GalleryRepository.hasImagesAccess(context)
+                videosAccess = GalleryRepository.hasVideosAccess(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // ---- Real gallery contents + per-photo palette tones ----
+    var photos by remember { mutableStateOf<List<GalleryPhoto>>(emptyList()) }
+    var videos by remember { mutableStateOf<List<GalleryVideo>>(emptyList()) }
+    val tones = remember { ToneStore() }
+    val tonedKeys = remember { mutableSetOf<String>() }
+
+    LaunchedEffect(access, imagesAccess, videosAccess) {
+        if (access) {
+            if (imagesAccess) photos = GalleryRepository.loadPhotos(context)
+            if (videosAccess) videos = GalleryRepository.loadVideos(context)
+        } else {
+            photos = emptyList()
+            videos = emptyList()
+        }
+    }
+
+    // Sample each new item once through Coil's palette (72px rendition, 4 at a time, main-thread writes).
+    LaunchedEffect(photos, videos) {
+        val items = ArrayList<Triple<String, Any, Long?>>()
+        photos.forEach { p -> if (p.key !in tonedKeys) items += Triple(p.key, p.uri, null) }
+        videos.forEach { v -> if (v.key !in tonedKeys) items += Triple(v.key, v.uri, 600L) }
+        items.chunked(4).forEach { chunk ->
+            val results = coroutineScope {
+                chunk.map { item ->
+                    async(Dispatchers.IO) { item.first to GalleryRepository.tone(context, item.second, item.third) }
+                }.awaitAll()
+            }
+            results.forEach { pair ->
+                tones.put(pair.first, pair.second)
+                tonedKeys.add(pair.first)
+            }
+        }
+    }
+
+    // No bundled demo photos: without access, show the permission gate instead of fake content.
+    if (!access) {
+        GalleryGate(
+            denied = denied,
+            onAllow = requestAccess,
+            onOpenSettings = { openAppSettings(context) },
+            spec = spec,
+            modifier = Modifier.fillMaxSize()
+        )
+        return
+    }
 
     // ---- Navigation state: five dock tabs + pour-in overlays ----
     var tab by rememberSaveable {
@@ -97,18 +192,28 @@ private fun AppScaffold(
             }
         )
     }
-    var opened by remember {
-        mutableStateOf(if (launchScreen == "detail") photos.firstOrNull() else null)
-    }
+    var opened by remember { mutableStateOf<GalleryPhoto?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(launchScreen == "settings") }
     var searchOpen by rememberSaveable { mutableStateOf(launchScreen == "search") }
-    var playingVideo by remember {
-        mutableStateOf(if (launchScreen == "player") videos.firstOrNull() else null)
+    var playingVideo by remember { mutableStateOf<GalleryVideo?>(null) }
+    var deepLinkDone by remember { mutableStateOf(false) }
+    // Deep links ("detail" / "player") open on the first real item once the gallery has loaded.
+    LaunchedEffect(photos, videos) {
+        if (!deepLinkDone) {
+            if (launchScreen == "detail" && opened == null && photos.isNotEmpty()) {
+                opened = photos.first()
+                deepLinkDone = true
+            } else if (launchScreen == "player" && playingVideo == null && videos.isNotEmpty()) {
+                playingVideo = videos.first()
+                deepLinkDone = true
+            }
+        }
     }
     val overlayVisible = opened != null || settingsOpen || searchOpen || playingVideo != null
 
-    val dockBackdrop = remember(photos) { sceneBackdrop(sceneBrush(photos.take(12))) }
-    val dockAverage = remember { averageColors(photos.take(12).map { it.average }) }
+    val dockColors = photos.take(12).map { tones[it.key].average }
+    val dockBackdrop = remember(dockColors) { sceneBackdrop(sceneBrush(dockColors)) }
+    val dockAverage = averageColors(dockColors)
     val overlayProgress by animateFloatAsState(
         targetValue = if (overlayVisible) 1f else 0f,
         animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.pour(),
@@ -126,8 +231,9 @@ private fun AppScaffold(
                 DockTab.HOME -> HomeScreen(
                     photos = photos,
                     videos = videos,
+                    tones = tones,
                     spec = spec,
-                    onOpen = { photo: MockPhoto, _: Int -> opened = photo },
+                    onOpen = { photo: GalleryPhoto, _: Int -> opened = photo },
                     onNavigate = { target: DockTab -> tab = target },
                     onSearch = { searchOpen = true },
                     onSettings = { settingsOpen = true },
@@ -135,6 +241,7 @@ private fun AppScaffold(
                 )
                 DockTab.PICS -> TimelineScreen(
                     photos = photos,
+                    tones = tones,
                     spec = spec,
                     onOpen = { photo, _ -> opened = photo },
                     onSearch = { searchOpen = true },
@@ -143,14 +250,17 @@ private fun AppScaffold(
                 )
                 DockTab.VIDEOS -> VideosScreen(
                     videos = videos,
+                    tones = tones,
                     spec = spec,
-                    onPlay = { video: MockVideo -> playingVideo = video },
+                    onPlay = { video: GalleryVideo -> playingVideo = video },
+                    onAllowVideos = if (!videosAccess) requestAccess else null,
                     onSearch = { searchOpen = true },
                     onSettings = { settingsOpen = true },
                     modifier = Modifier.fillMaxSize()
                 )
                 DockTab.ALBUMS -> AlbumsScreen(
                     photos = photos,
+                    tones = tones,
                     spec = spec,
                     onOpenAlbum = { name: String ->
                         photos.firstOrNull { it.album == name }?.let { opened = it }
@@ -161,8 +271,9 @@ private fun AppScaffold(
                 )
                 DockTab.MOMENTS -> MomentsScreen(
                     photos = photos,
+                    tones = tones,
                     spec = spec,
-                    onOpen = { photo: MockPhoto, _: Int -> opened = photo },
+                    onOpen = { photo: GalleryPhoto, _: Int -> opened = photo },
                     onSearch = { searchOpen = true },
                     onSettings = { settingsOpen = true },
                     modifier = Modifier.fillMaxSize()
@@ -198,6 +309,7 @@ private fun AppScaffold(
         ) {
             SearchScreen(
                 photos = photos,
+                tones = tones,
                 spec = spec,
                 onOpen = { photo, _ -> opened = photo },
                 onBack = { searchOpen = false },
@@ -222,7 +334,7 @@ private fun AppScaffold(
             )
         }
 
-        // Mock video player overlay (opened from a Videos card).
+        // Real video player overlay (opened from a Videos card).
         val video = playingVideo
         AnimatedVisibility(
             visible = video != null,
@@ -253,6 +365,7 @@ private fun AppScaffold(
             if (current != null) {
                 PhotoDetailScreen(
                     photo = current,
+                    tones = tones,
                     spec = spec,
                     onDismiss = { opened = null },
                     modifier = Modifier.fillMaxSize()

@@ -1,0 +1,258 @@
+package com.lovesick44.fluidlens.data
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
+import androidx.palette.graphics.Palette
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import coil.request.videoFrameMillis
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** A real device photo read from MediaStore. No bitmaps are bundled in the APK. */
+@Immutable
+data class GalleryPhoto(
+    val id: Long,
+    val uri: Uri,
+    val title: String,
+    val date: LocalDate,
+    val album: String,
+    val width: Int,
+    val height: Int
+) {
+    val monthKey: String get() = "%04d-%02d".format(date.year, date.monthValue)
+    val monthLabel: String get() = date.month.name.lowercase().replaceFirstChar { it.uppercase() } + " " + date.year
+    val key: String get() = uri.toString()
+    val sizeLabel: String get() = if (width > 0 && height > 0) width.toString() + " x " + height + " px" else "Photo"
+}
+
+/** A real device video read from MediaStore. */
+@Immutable
+data class GalleryVideo(
+    val id: Long,
+    val uri: Uri,
+    val title: String,
+    val album: String,
+    val date: LocalDate,
+    val durationSec: Int
+) {
+    val durationLabel: String get() = formatDuration(durationSec)
+    val key: String get() = uri.toString()
+}
+
+/** Formats seconds as m:ss. */
+fun formatDuration(totalSec: Int): String {
+    val s = totalSec.coerceAtLeast(0)
+    return (s / 60).toString() + ":" + (s % 60).toString().padStart(2, '0')
+}
+
+/**
+ * Colours that glass chrome learns from a real photo: [average] is the population-weighted mean of
+ * Coil's palette swatches (drives rim hue / tints), [swatches] are the most prominent swatches
+ * (drives backdrop gradients and the palette strip in Photo Detail).
+ */
+@Immutable
+data class PhotoTone(val average: Color, val swatches: List<Color>)
+
+val NeutralTone = PhotoTone(
+    average = Color(0xFFB8AFA2),
+    swatches = listOf(Color(0xFFDCD4C8), Color(0xFFB8AFA2), Color(0xFF8E8577), Color(0xFF6B6258))
+)
+
+/** Gradient built from the photo's own palette swatches; used behind glass to refract its colours. */
+fun PhotoTone.brush(): Brush {
+    val cols = when {
+        swatches.size >= 2 -> swatches.take(4)
+        swatches.size == 1 -> listOf(swatches[0], swatches[0])
+        else -> listOf(average, average)
+    }
+    return Brush.linearGradient(cols, Offset(0f, 0f), Offset(900f, 1200f))
+}
+
+/** A scene gradient built from many photos' tones, used as the backdrop behind bars and the dock. */
+fun sceneBrush(colors: List<Color>): Brush {
+    val cols = colors.ifEmpty { listOf(Color(0xFFE9E3D8), Color(0xFFD5CCC0)) }
+    val step = maxOf(1, cols.size / 8)
+    val picked = cols.filterIndexed { i, _ -> i % step == 0 }
+    val list = if (picked.size == 1) listOf(picked[0], picked[0]) else picked
+    return Brush.linearGradient(list, Offset(0f, 0f), Offset(1200f, 2400f))
+}
+
+/** A short mood word derived from a photo's average colour, used in Moments captions. */
+fun moodOf(color: Color): String {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(color.toArgb(), hsv)
+    val hue = hsv[0]
+    val sat = hsv[1]
+    val value = hsv[2]
+    return when {
+        sat < 0.16f -> if (value > 0.6f) "soft neutrals" else "quiet darks"
+        value < 0.32f -> "low light"
+        hue < 25f || hue >= 330f -> "rose glow"
+        hue < 70f -> "warm light"
+        hue < 165f -> "green hush"
+        hue < 255f -> "cool cast"
+        else -> "violet dusk"
+    }
+}
+
+/**
+ * Holds each photo's / video's [PhotoTone] as snapshot state. Composables read it with
+ * `tones[key]` and recompose when the tone for that key arrives.
+ */
+@Stable
+class ToneStore {
+    private val tones = mutableStateMapOf<String, PhotoTone>()
+    operator fun get(key: String): PhotoTone = tones[key] ?: NeutralTone
+    fun put(key: String, tone: PhotoTone) {
+        tones[key] = tone
+    }
+}
+
+/** Reads the device gallery through MediaStore and derives tones through Coil's palette. */
+object GalleryRepository {
+
+    fun hasImagesAccess(context: Context): Boolean =
+        granted(context, Manifest.permission.READ_MEDIA_IMAGES) ||
+            granted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+
+    fun hasVideosAccess(context: Context): Boolean =
+        granted(context, Manifest.permission.READ_MEDIA_VIDEO) ||
+            granted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+
+    private fun granted(context: Context, permission: String): Boolean =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    /** Photos newest first. Returns an empty list when access is missing or the query fails. */
+    suspend fun loadPhotos(context: Context): List<GalleryPhoto> = withContext(Dispatchers.IO) {
+        val out = ArrayList<GalleryPhoto>()
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.DATE_ADDED,
+            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT
+        )
+        runCatching {
+            context.contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                null,
+                null,
+                MediaStore.Images.Media.DATE_ADDED + " DESC"
+            )?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                val dateCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+                val bucketCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+                val wCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
+                val hCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
+                while (c.moveToNext()) {
+                    val id = c.getLong(idCol)
+                    out += GalleryPhoto(
+                        id = id,
+                        uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id),
+                        title = cleanTitle(c.getString(nameCol)),
+                        date = dateOf(c.getLong(dateCol)),
+                        album = c.getString(bucketCol) ?: "Gallery",
+                        width = c.getInt(wCol),
+                        height = c.getInt(hCol)
+                    )
+                }
+            }
+        }
+        out
+    }
+
+    /** Videos newest first. Returns an empty list when access is missing or the query fails. */
+    suspend fun loadVideos(context: Context): List<GalleryVideo> = withContext(Dispatchers.IO) {
+        val out = ArrayList<GalleryVideo>()
+        val projection = arrayOf(
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.DATE_ADDED,
+            MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Video.Media.DURATION
+        )
+        runCatching {
+            context.contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                null,
+                null,
+                MediaStore.Video.Media.DATE_ADDED + " DESC"
+            )?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val nameCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                val dateCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+                val bucketCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
+                val durCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+                while (c.moveToNext()) {
+                    val id = c.getLong(idCol)
+                    out += GalleryVideo(
+                        id = id,
+                        uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id),
+                        title = cleanTitle(c.getString(nameCol)),
+                        album = c.getString(bucketCol) ?: "Videos",
+                        date = dateOf(c.getLong(dateCol)),
+                        durationSec = (c.getLong(durCol) / 1000L).toInt()
+                    )
+                }
+            }
+        }
+        out
+    }
+
+    /**
+     * Loads a tiny 72px rendition through Coil (image or, when [atMillis] is set, a video frame),
+     * builds a Palette on an IO thread and reduces it to a [PhotoTone]. Never throws.
+     */
+    suspend fun tone(context: Context, model: Any, atMillis: Long? = null): PhotoTone = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = ImageRequest.Builder(context)
+                .data(model)
+                .size(72, 72)
+                .allowHardware(false)
+                .apply { if (atMillis != null) videoFrameMillis(atMillis) }
+                .build()
+            val result = context.imageLoader.execute(request)
+            val bitmap = (result as? SuccessResult)?.drawable?.toBitmap() ?: return@runCatching NeutralTone
+            val palette = Palette.from(bitmap).maximumColorCount(12).generate()
+            val raw = palette.swatches
+            val swatches = raw.sortedByDescending { it.population }.map { Color(it.rgb) }.distinct().take(4)
+            if (raw.isEmpty() || swatches.isEmpty()) return@runCatching NeutralTone
+            val total = raw.sumOf { it.population.toDouble() }.coerceAtLeast(1.0)
+            val r = (raw.sumOf { it.red * it.population.toDouble() } / total / 255.0).toFloat()
+            val g = (raw.sumOf { it.green * it.population.toDouble() } / total / 255.0).toFloat()
+            val b = (raw.sumOf { it.blue * it.population.toDouble() } / total / 255.0).toFloat()
+            PhotoTone(Color(r, g, b, 1f), swatches)
+        }.getOrDefault(NeutralTone)
+    }
+
+    private fun dateOf(epochSeconds: Long): LocalDate =
+        runCatching { LocalDate.ofInstant(Instant.ofEpochSecond(epochSeconds), ZoneId.systemDefault()) }
+            .getOrDefault(LocalDate.now())
+
+    private fun cleanTitle(raw: String?): String {
+        val base = (raw ?: "Photo").substringBeforeLast('.', raw ?: "Photo").replace('_', ' ').trim()
+        return base.ifEmpty { "Photo" }.replaceFirstChar { it.uppercase() }
+    }
+}

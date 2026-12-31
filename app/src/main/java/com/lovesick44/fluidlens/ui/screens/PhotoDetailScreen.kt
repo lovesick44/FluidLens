@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,38 +38,41 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lovesick44.fluidlens.data.MockPhoto
-import com.lovesick44.fluidlens.data.drawMockPhoto
+import com.lovesick44.fluidlens.data.GalleryPhoto
+import com.lovesick44.fluidlens.data.ToneStore
+import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
+import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import kotlinx.coroutines.delay
 
 /**
- * Photo Detail. The image overflows upward out of the thumbnail (enter spring on scale + corner
- * radius; dismissing reverses), chrome is an auto-hiding glass pill, and swiping up pours the glass
- * info sheet up from the bottom. Swiping down (or the back chip) dismisses.
+ * Photo Detail for a real gallery photo. The image pours up out of its thumbnail (enter spring
+ * on scale + corner radius; dismissing reverses), chrome is an auto-hiding glass pill, and swiping
+ * up pours a glass info sheet up from the bottom. Swiping down (or the back chip) dismisses.
  */
 @Composable
 fun PhotoDetailScreen(
-    photo: MockPhoto,
+    photo: GalleryPhoto,
+    tones: ToneStore,
     spec: GlassSpec,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalFluidColors.current
+    val tone = tones[photo.key]
     // Enter "pour" progress: 0 = thumbnail-sized, 1 = full. Shared-element stand-in using the
     // pour spring on scale and corner radius (reverses when the screen leaves).
     val pour = remember(photo.id) { Animatable(0f) }
@@ -95,7 +98,7 @@ fun PhotoDetailScreen(
         animationSpec = FluidMotion.pour(),
         label = "sheetPour"
     )
-    val backdrop = remember(photo.id) { sceneBackdrop(sceneBrush(listOf(photo))) }
+    val backdrop = remember(tone) { sceneBackdrop(tone.brush()) }
     val tapInteraction = remember(photo.id) { MutableInteractionSource() }
 
     Box(
@@ -107,7 +110,7 @@ fun PhotoDetailScreen(
                 )
             )
     ) {
-        // Full-bleed procedural photo with pour-in scale/radius.
+        // Full-bleed real photo with pour-in scale/radius.
         Box(
             Modifier
                 .fillMaxSize()
@@ -143,7 +146,13 @@ fun PhotoDetailScreen(
                     }
                 )
         ) {
-            Canvas(Modifier.fillMaxSize()) { drawMockPhoto(photo) }
+            GalleryImage(
+                model = photo.uri,
+                contentDescription = photo.title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+                placeholder = tone.average
+            )
         }
 
         // Top glass pill chrome: back chip + title; auto-hides.
@@ -168,12 +177,12 @@ fun PhotoDetailScreen(
                     radius = 22.dp,
                     spec = spec,
                     backdrop = backdrop,
-                    contentAverage = photo.average,
+                    contentAverage = tone.average,
                     castShadow = false,
                     onClick = onDismiss,
                     contentPadding = PaddingValues(horizontal = 16.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                         Text("\u2039", color = colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.width(6.dp))
                         Text("Library", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -184,11 +193,11 @@ fun PhotoDetailScreen(
                     radius = 22.dp,
                     spec = spec,
                     backdrop = backdrop,
-                    contentAverage = photo.average,
+                    contentAverage = tone.average,
                     castShadow = false,
                     contentPadding = PaddingValues(horizontal = 16.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = photo.title,
                             color = colors.ink,
@@ -220,7 +229,7 @@ fun PhotoDetailScreen(
                 radius = 34.dp,
                 spec = spec,
                 backdrop = backdrop,
-                contentAverage = photo.average,
+                contentAverage = tone.average,
                 contentPadding = PaddingValues(horizontal = 22.dp, vertical = 20.dp)
             ) {
                 Column(Modifier.fillMaxSize()) {
@@ -234,18 +243,19 @@ fun PhotoDetailScreen(
                             .background(colors.ink.copy(alpha = 0.22f))
                     )
                     Spacer(Modifier.height(18.dp))
-                    Text(photo.title, color = colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(photo.title, color = colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = photo.album + "  \u00B7  " + photo.date.toString(),
+                        text = photo.album + "  \u00B7  " + photo.date.toString() + "  \u00B7  " + photo.sizeLabel,
                         color = colors.inkSoft,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
                     )
                     Spacer(Modifier.height(18.dp))
-                    // Palette strip derived from the photo's own colours.
+                    // Palette strip: the dominant colours Coil's palette found in this photo.
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        photo.palette.forEach { col ->
+                        tone.swatches.forEach { col ->
                             Box(
                                 Modifier
                                     .width(34.dp)
@@ -257,7 +267,7 @@ fun PhotoDetailScreen(
                     }
                     Spacer(Modifier.height(18.dp))
                     Text(
-                        text = "Procedural mock photo. Glass chrome above refracts this colour field; the sheet pours up with the pour spring (0.72 / 260).",
+                        text = "From your device gallery. The glass chrome above refracts this photo's own palette; the sheet pours up with the pour spring (0.72 / 260).",
                         color = colors.inkSoft,
                         fontSize = 12.sp,
                         lineHeight = 17.sp

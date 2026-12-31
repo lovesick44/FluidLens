@@ -38,13 +38,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lovesick44.fluidlens.data.MockPhoto
-import com.lovesick44.fluidlens.data.drawMockPhoto
+import com.lovesick44.fluidlens.data.GalleryPhoto
+import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
+import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.drawSearchGlyph
@@ -55,13 +56,14 @@ import com.lovesick44.fluidlens.ui.glass.topContentInset
 /**
  * Search overlay: a back pill + "Search" top bar, then a glass capsule holding the field. As you
  * type, the capsule swells wider and grows downward into a glass results sheet using the pour
- * spring; results narrow live with every keystroke.
+ * spring; results over the real gallery (title, album, date) narrow live with every keystroke.
  */
 @Composable
 fun SearchScreen(
-    photos: List<MockPhoto>,
+    photos: List<GalleryPhoto>,
+    tones: ToneStore,
     spec: GlassSpec,
-    onOpen: (MockPhoto, Int) -> Unit,
+    onOpen: (GalleryPhoto, Int) -> Unit,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {}
 ) {
@@ -87,10 +89,9 @@ fun SearchScreen(
         label = "sheetHeight"
     )
     val topInset = topContentInset()
-    val backdrop = remember(photos) { sceneBackdrop(sceneBrush(photos.take(12))) }
-    val contentAvg = remember(results, photos) {
-        averageColors((if (results.isEmpty()) photos.take(6) else results).map { it.average })
-    }
+    val backdropColors = photos.take(12).map { tones[it.key].average }
+    val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
+    val contentAvg = averageColors((if (results.isEmpty()) photos.take(6) else results).map { tones[it.key].average })
 
     Box(
         modifier = modifier
@@ -195,6 +196,7 @@ fun SearchScreen(
                             } else {
                                 items(results, key = { it.id }) { photo ->
                                     val index = photos.indexOf(photo)
+                                    val tone = tones[photo.key]
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -211,7 +213,12 @@ fun SearchScreen(
                                                 .size(46.dp)
                                                 .squircle(16.dp)
                                         ) {
-                                            Canvas(Modifier.fillMaxSize()) { drawMockPhoto(photo) }
+                                            GalleryImage(
+                                                model = photo.uri,
+                                                contentDescription = photo.title,
+                                                modifier = Modifier.fillMaxSize(),
+                                                placeholder = tone.average
+                                            )
                                         }
                                         Spacer(Modifier.width(12.dp))
                                         Column {
@@ -223,7 +230,7 @@ fun SearchScreen(
                                                 maxLines = 1
                                             )
                                             Text(
-                                                text = photo.album + "  \u00B7  " + photo.date,
+                                                text = photo.album + "  \u00B7  " + photo.monthLabel,
                                                 color = colors.inkSoft,
                                                 fontSize = 12.sp,
                                                 maxLines = 1

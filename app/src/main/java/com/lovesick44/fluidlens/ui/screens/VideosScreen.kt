@@ -2,6 +2,7 @@
 
 package com.lovesick44.fluidlens.ui.screens
 
+import android.widget.VideoView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -27,28 +28,32 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lovesick44.fluidlens.data.MockVideo
-import com.lovesick44.fluidlens.data.drawMockPhoto
+import androidx.compose.ui.viewinterop.AndroidView
+import com.lovesick44.fluidlens.data.GalleryVideo
+import com.lovesick44.fluidlens.data.ToneStore
+import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.formatDuration
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
+import com.lovesick44.fluidlens.ui.glass.VideoPoster
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
@@ -58,15 +63,17 @@ import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlinx.coroutines.delay
 
 /**
- * Videos: a stack of pill cards, each a procedural photo poster with a centred glass play bead, a
- * duration pill top-right and a refracting caption pill along the bottom. Tapping pours into the
- * mock player.
+ * Videos: a stack of pill cards, each showing a real poster frame decoded from the device clip
+ * through Coil, a centred glass play bead, a duration pill top-right and a refracting caption pill
+ * along the bottom. Tapping opens the real player.
  */
 @Composable
 fun VideosScreen(
-    videos: List<MockVideo>,
+    videos: List<GalleryVideo>,
+    tones: ToneStore,
     spec: GlassSpec,
-    onPlay: (MockVideo) -> Unit,
+    onPlay: (GalleryVideo) -> Unit,
+    onAllowVideos: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onSearch: () -> Unit = {},
     onSettings: () -> Unit = {}
@@ -74,7 +81,8 @@ fun VideosScreen(
     val colors = LocalFluidColors.current
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
-    val backdrop = remember(videos) { sceneBackdrop(sceneBrush(videos.map { it.photo })) }
+    val backdropColors = videos.take(9).map { tones[it.key].average }
+    val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
 
     Box(modifier.fillMaxSize()) {
         LazyColumn(
@@ -82,9 +90,27 @@ fun VideosScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            if (videos.isEmpty()) {
+                item(key = "empty") {
+                    EmptyNote(
+                        title = "No videos to pour",
+                        body = if (onAllowVideos != null) {
+                            "Video access is off, so clips on this device cannot be shown yet. Allow it and they will appear here as glass-framed posters."
+                        } else {
+                            "Videos recorded or saved on this device will appear here as glass-framed posters."
+                        },
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = colors.rimBase,
+                        actionLabel = if (onAllowVideos != null) "Allow video access" else null,
+                        onAction = onAllowVideos
+                    )
+                }
+            }
             items(videos, key = { it.id }) { video ->
                 val interaction = remember(video.id) { MutableInteractionSource() }
-                val cardBackdrop = remember(video.id) { sceneBackdrop(sceneBrush(listOf(video.photo))) }
+                val tone = tones[video.key]
+                val cardBackdrop = remember(tone) { sceneBackdrop(tone.brush()) }
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -96,7 +122,12 @@ fun VideosScreen(
                             onClick = { onPlay(video) }
                         )
                 ) {
-                    Canvas(Modifier.fillMaxSize()) { drawMockPhoto(video.photo) }
+                    VideoPoster(
+                        video = video,
+                        contentDescription = video.title,
+                        modifier = Modifier.fillMaxSize(),
+                        placeholder = tone.average
+                    )
                     // Duration pill, top-right.
                     LiquidSurface(
                         modifier = Modifier
@@ -106,7 +137,7 @@ fun VideosScreen(
                         radius = 16.dp,
                         spec = spec,
                         backdrop = cardBackdrop,
-                        contentAverage = video.photo.average,
+                        contentAverage = tone.average,
                         castShadow = false,
                         contentPadding = PaddingValues(horizontal = 12.dp)
                     ) {
@@ -128,7 +159,7 @@ fun VideosScreen(
                         radius = 34.dp,
                         spec = spec,
                         backdrop = cardBackdrop,
-                        contentAverage = video.photo.average,
+                        contentAverage = tone.average,
                         castShadow = false,
                         onClick = { onPlay(video) }
                     ) {
@@ -148,7 +179,7 @@ fun VideosScreen(
                         radius = 27.dp,
                         spec = spec,
                         backdrop = cardBackdrop,
-                        contentAverage = video.photo.average,
+                        contentAverage = tone.average,
                         castShadow = false,
                         onClick = { onPlay(video) },
                         contentPadding = PaddingValues(horizontal = 16.dp)
@@ -163,7 +194,7 @@ fun VideosScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = "mock clip",
+                                text = video.album,
                                 color = colors.inkSoft,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
@@ -180,7 +211,7 @@ fun VideosScreen(
             subtitle = videos.size.toString() + " clips",
             spec = spec,
             backdrop = backdrop,
-            contentAverage = remember(videos) { videos.firstOrNull()?.photo?.average ?: colors.rimBase },
+            contentAverage = backdropColors.firstOrNull() ?: colors.rimBase,
             modifier = Modifier.align(Alignment.TopCenter),
             onSearch = onSearch,
             onSettings = onSettings
@@ -189,28 +220,51 @@ fun VideosScreen(
 }
 
 /**
- * Mock video player overlay. There is no real media: the poster stays on screen, the transport pill
- * at the bottom simulates playback progress (quarter-second ticks, advances only while playing,
- * tap the track to seek), and the centre glass bead toggles play / pause.
+ * Real video player overlay. A plain platform VideoView plays the clip (looping) inside a rounded
+ * pane; the bottom transport pill shows the live position and seeks on tap, and the centre glass
+ * bead pauses / resumes playback.
  */
 @Composable
 fun VideoPlayerScreen(
-    video: MockVideo,
+    video: GalleryVideo,
     spec: GlassSpec,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalFluidColors.current
-    val backdrop = remember(video.id) { sceneBackdrop(sceneBrush(listOf(video.photo))) }
+    val context = LocalContext.current
+    val chromeBrush = remember { sceneBrush(listOf(Color(0xFF3B332B), Color(0xFF1E1A16), Color(0xFF0E0C0A))) }
+    val backdrop = remember(chromeBrush) { sceneBackdrop(chromeBrush) }
+    val avg = remember { Color(0xFF6A5E52) }
     var playing by remember(video.id) { mutableStateOf(true) }
-    var progress by remember(video.id) { mutableFloatStateOf(0f) }
+    var positionMs by remember(video.id) { mutableLongStateOf(0L) }
+    var durationMs by remember(video.id) { mutableLongStateOf(video.durationSec * 1000L) }
+    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
-    LaunchedEffect(playing, video.id) {
-        while (playing && progress < 1f) {
-            delay(250)
-            progress = (progress + 0.25f / video.durationSec.toFloat()).coerceAtMost(1f)
+    val videoView = remember(video.id, context) {
+        VideoView(context).apply {
+            setOnPreparedListener { mp ->
+                mp.isLooping = true
+                if (mp.duration > 0) durationMs = mp.duration.toLong()
+                if (playing) runCatching { start() }
+            }
+            setOnErrorListener { _, _, _ -> true }
+            runCatching { setVideoURI(video.uri) }
         }
-        if (progress >= 1f) playing = false
+    }
+    DisposableEffect(videoView) {
+        onDispose {
+            runCatching { videoView.stopPlayback() }
+        }
+    }
+    LaunchedEffect(playing, video.id) {
+        while (playing) {
+            runCatching {
+                positionMs = videoView.currentPosition.toLong()
+                if (videoView.duration > 0) durationMs = videoView.duration.toLong()
+            }
+            delay(200)
+        }
     }
 
     Box(
@@ -218,15 +272,14 @@ fun VideoPlayerScreen(
             .fillMaxSize()
             .background(Color(0xFF0B0A09))
     ) {
-        // Full-bleed poster in a squircle pane.
-        Box(
-            Modifier
+        // Real video pane in a squircle.
+        AndroidView(
+            factory = { videoView },
+            modifier = Modifier
                 .fillMaxSize()
                 .padding(10.dp)
                 .squircle(36.dp)
-        ) {
-            Canvas(Modifier.fillMaxSize()) { drawMockPhoto(video.photo) }
-        }
+        )
 
         // Top glass chrome: back pill + title pill.
         Row(
@@ -242,7 +295,7 @@ fun VideoPlayerScreen(
                 radius = 22.dp,
                 spec = spec,
                 backdrop = backdrop,
-                contentAverage = video.photo.average,
+                contentAverage = avg,
                 castShadow = false,
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 16.dp)
@@ -259,7 +312,7 @@ fun VideoPlayerScreen(
                 radius = 22.dp,
                 spec = spec,
                 backdrop = backdrop,
-                contentAverage = video.photo.average,
+                contentAverage = avg,
                 castShadow = false,
                 contentPadding = PaddingValues(horizontal = 16.dp)
             ) {
@@ -283,9 +336,21 @@ fun VideoPlayerScreen(
             radius = 44.dp,
             spec = spec,
             backdrop = backdrop,
-            contentAverage = video.photo.average,
+            contentAverage = avg,
             castShadow = false,
-            onClick = { if (progress >= 1f) progress = 0f; playing = !playing }
+            onClick = {
+                if (playing) {
+                    playing = false
+                    runCatching { videoView.pause() }
+                } else {
+                    if (durationMs > 0L && positionMs >= durationMs - 200L) {
+                        positionMs = 0L
+                        runCatching { videoView.seekTo(0) }
+                    }
+                    playing = true
+                    runCatching { videoView.start() }
+                }
+            }
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(32.dp)) {
@@ -294,7 +359,7 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Bottom transport pill: elapsed / total + seekable progress track.
+        // Bottom transport pill: album / time + seekable progress track.
         LiquidSurface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -305,23 +370,26 @@ fun VideoPlayerScreen(
             radius = 38.dp,
             spec = spec,
             backdrop = backdrop,
-            contentAverage = video.photo.average,
+            contentAverage = avg,
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
         ) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "SIMULATED PLAYBACK",
+                        text = video.album.uppercase(),
                         color = colors.inkSoft,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.2.sp,
+                        maxLines = 1,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = formatDuration((progress * video.durationSec).toInt()) + " / " + video.durationLabel,
+                        text = formatDuration((positionMs / 1000L).toInt()) + " / " + formatDuration((durationMs / 1000L).toInt()),
                         color = colors.ink,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -333,8 +401,16 @@ fun VideoPlayerScreen(
                         .background(colors.ink.copy(alpha = 0.16f))
                         .pointerInput(video.id) {
                             detectTapGestures { offset ->
-                                progress = (offset.x / size.width).coerceIn(0f, 1f)
-                                if (progress < 1f) playing = true
+                                val frac = (offset.x / size.width).coerceIn(0f, 1f)
+                                if (durationMs > 0L) {
+                                    val target = (frac * durationMs).toLong()
+                                    positionMs = target
+                                    runCatching { videoView.seekTo(target.toInt()) }
+                                    if (!playing) {
+                                        playing = true
+                                        runCatching { videoView.start() }
+                                    }
+                                }
                             }
                         }
                 ) {

@@ -10,16 +10,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Text
@@ -44,34 +41,35 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lovesick44.fluidlens.data.MockPhoto
+import com.lovesick44.fluidlens.data.GalleryPhoto
+import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.brush
-import com.lovesick44.fluidlens.data.drawMockPhoto
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
+import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
-import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
+import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlin.math.hypot
 
-private data class AlbumCard(val name: String, val photos: List<MockPhoto>) {
-    val cover: MockPhoto get() = photos.first()
-    val average: Color get() = averageColors(photos.flatMap { it.palette })
+private data class AlbumCard(val name: String, val photos: List<GalleryPhoto>) {
+    val cover: GalleryPhoto get() = photos.first()
 }
 
 /**
- * Albums: 2-column cards whose glass header overlaps the cover's lower third and refracts it.
- * Long-press selects cards into a set shown with glass beads; dragging a selected card pulls a
- * liquid bridge to its nearest selected neighbour, and releasing commits the selection.
+ * Albums: 2-column cards built from the device's real gallery buckets, with a glass header
+ * overlapping the cover's lower third and refracting it. Long-press selects cards; dragging a
+ * selected card pulls a liquid bridge to its nearest selected neighbour, and releasing commits.
  */
 @Composable
 fun AlbumsScreen(
-    photos: List<MockPhoto>,
+    photos: List<GalleryPhoto>,
+    tones: ToneStore,
     spec: GlassSpec,
     modifier: Modifier = Modifier,
     onOpenAlbum: (String) -> Unit = {},
@@ -88,7 +86,8 @@ fun AlbumsScreen(
     val centers = remember { mutableStateMapOf<Int, Offset>() }
     var dragId by remember { mutableStateOf<Int?>(null) }
     var dragPos by remember { mutableStateOf(Offset.Zero) }
-    val backdrop = remember(albums) { sceneBackdrop(sceneBrush(albums.map { it.cover })) }
+    val backdropColors = albums.map { tones[it.cover.key].average }
+    val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
 
     Box(modifier.fillMaxSize()) {
         LazyVerticalGrid(
@@ -98,10 +97,24 @@ fun AlbumsScreen(
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = topInset, bottom = bottomInset),
             modifier = Modifier.fillMaxSize()
         ) {
+            if (albums.isEmpty()) {
+                item(key = "empty", span = { GridItemSpan(2) }) {
+                    EmptyNote(
+                        title = "No albums yet",
+                        body = "Albums mirror the folders on this device. Once there are photos in the gallery, each folder shows up here as a glass-framed card.",
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = colors.rimBase
+                    )
+                }
+            }
             items(albums, key = { it.name }) { album ->
                 val id = album.name.hashCode()
                 val isSelected = selected.contains(id)
                 val interaction = remember(album.name) { MutableInteractionSource() }
+                val coverTone = tones[album.cover.key]
+                val albumAvg = averageColors(album.photos.map { tones[it.key].average })
+                val headerBackdrop = remember(coverTone) { sceneBackdrop(coverTone.brush()) }
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -161,7 +174,12 @@ fun AlbumsScreen(
                             .fillMaxSize()
                             .squircle(32.dp)
                     ) {
-                        Canvas(Modifier.fillMaxSize()) { drawMockPhoto(album.cover) }
+                        GalleryImage(
+                            model = album.cover.uri,
+                            contentDescription = album.name,
+                            modifier = Modifier.fillMaxSize(),
+                            placeholder = coverTone.average
+                        )
                     }
                     // Glass header overlapping the cover's lower third and refracting the cover.
                     LiquidSurface(
@@ -172,8 +190,8 @@ fun AlbumsScreen(
                             .height(62.dp),
                         radius = 24.dp,
                         spec = spec,
-                        backdrop = remember(album.name) { sceneBackdrop(album.cover.brush()) },
-                        contentAverage = album.average,
+                        backdrop = headerBackdrop,
+                        contentAverage = albumAvg,
                         castShadow = false,
                         contentPadding = PaddingValues(horizontal = 14.dp)
                     ) {
@@ -204,8 +222,8 @@ fun AlbumsScreen(
                                 .size(30.dp),
                             radius = 15.dp,
                             spec = spec,
-                            backdrop = remember(album.name) { sceneBackdrop(album.cover.brush()) },
-                            contentAverage = album.average,
+                            backdrop = headerBackdrop,
+                            contentAverage = albumAvg,
                             castShadow = false
                         ) {
                             Canvas(Modifier.fillMaxSize()) {
@@ -234,7 +252,7 @@ fun AlbumsScreen(
             subtitle = if (selected.isEmpty()) albums.size.toString() + " albums" else null,
             spec = spec,
             backdrop = backdrop,
-            contentAverage = remember(albums) { averageColors(albums.map { it.cover.average }) },
+            contentAverage = averageColors(albums.map { tones[it.cover.key].average }),
             modifier = Modifier.align(Alignment.TopCenter),
             onSearch = onSearch,
             onSettings = onSettings
@@ -273,7 +291,9 @@ fun AlbumsScreen(
                         quadraticBezierTo(mx - px * 0.35f, my - py * 0.35f, from.x - px, from.y - py)
                         close()
                     }
-                    val avg = albums.firstOrNull { it.name.hashCode() == active }?.average ?: colors.rimBase
+                    val avg = albums.firstOrNull { it.name.hashCode() == active }?.let { card ->
+                        averageColors(card.photos.map { tones[it.key].average })
+                    } ?: colors.rimBase
                     drawPath(
                         path,
                         Brush.linearGradient(

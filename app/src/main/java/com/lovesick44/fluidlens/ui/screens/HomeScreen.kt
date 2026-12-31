@@ -30,13 +30,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lovesick44.fluidlens.data.MockPhoto
-import com.lovesick44.fluidlens.data.MockVideo
-import com.lovesick44.fluidlens.data.drawMockPhoto
+import com.lovesick44.fluidlens.data.GalleryPhoto
+import com.lovesick44.fluidlens.data.GalleryVideo
+import com.lovesick44.fluidlens.data.PhotoTone
+import com.lovesick44.fluidlens.data.ToneStore
+import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.DockTab
+import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
@@ -48,15 +51,16 @@ import com.lovesick44.fluidlens.ui.glass.topContentInset
 private data class QuickLink(val tab: DockTab, val label: String, val sub: String)
 
 /**
- * Home: a hero memory card, liquid stat pills, a scroll of recent photo pills and quick links into
- * the other four tabs. Search and the gear-only settings pill live in the top bar.
+ * Home: the newest real photo as a hero card, liquid stat pills, a scroll of recent photos and
+ * quick links into the other four tabs. Search and the gear-only settings pill live in the top bar.
  */
 @Composable
 fun HomeScreen(
-    photos: List<MockPhoto>,
-    videos: List<MockVideo>,
+    photos: List<GalleryPhoto>,
+    videos: List<GalleryVideo>,
+    tones: ToneStore,
     spec: GlassSpec,
-    onOpen: (MockPhoto, Int) -> Unit,
+    onOpen: (GalleryPhoto, Int) -> Unit,
     onNavigate: (DockTab) -> Unit,
     modifier: Modifier = Modifier,
     onSearch: () -> Unit = {},
@@ -65,10 +69,12 @@ fun HomeScreen(
     val colors = LocalFluidColors.current
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
-    val backdrop = remember(photos) { sceneBackdrop(sceneBrush(photos.take(12))) }
+    val backdropColors = photos.take(12).map { tones[it.key].average }
+    val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
     val featured = photos.firstOrNull()
-    val featuredBackdrop = remember(featured) {
-        if (featured != null) sceneBackdrop(sceneBrush(listOf(featured))) else null
+    val featuredTone = if (featured != null) tones[featured.key] else null
+    val featuredBackdrop = remember(featuredTone) {
+        if (featured != null && featuredTone != null) sceneBackdrop(featuredTone.brush()) else null
     }
     val albumCount = remember(photos) { photos.map { it.album }.distinct().size }
     val links = listOf(
@@ -85,8 +91,8 @@ fun HomeScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(top = topInset + 6.dp, start = 14.dp, end = 14.dp)
         ) {
-            // ---- Hero memory card ----
-            if (featured != null) {
+            // ---- Hero card: the newest photo in the gallery ----
+            if (featured != null && featuredTone != null) {
                 val heroInteraction = remember(featured.id) { MutableInteractionSource() }
                 Box(
                     Modifier
@@ -99,8 +105,13 @@ fun HomeScreen(
                             onClick = { onOpen(featured, 0) }
                         )
                 ) {
-                    Canvas(Modifier.fillMaxSize()) { drawMockPhoto(featured) }
-                    // "On this day" bead, top-left.
+                    GalleryImage(
+                        model = featured.uri,
+                        contentDescription = featured.title,
+                        modifier = Modifier.fillMaxSize(),
+                        placeholder = featuredTone.average
+                    )
+                    // "Latest" bead, top-left.
                     LiquidSurface(
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -109,13 +120,13 @@ fun HomeScreen(
                         radius = 19.dp,
                         spec = spec,
                         backdrop = featuredBackdrop,
-                        contentAverage = featured.average,
+                        contentAverage = featuredTone.average,
                         castShadow = false,
                         contentPadding = PaddingValues(horizontal = 14.dp)
                     ) {
                         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "On this day",
+                                text = "Latest",
                                 color = colors.ink,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -132,7 +143,7 @@ fun HomeScreen(
                         radius = 32.dp,
                         spec = spec,
                         backdrop = featuredBackdrop,
-                        contentAverage = featured.average,
+                        contentAverage = featuredTone.average,
                         castShadow = false,
                         onClick = { onOpen(featured, 0) },
                         contentPadding = PaddingValues(horizontal = 18.dp)
@@ -147,7 +158,7 @@ fun HomeScreen(
                                 softWrap = false
                             )
                             Text(
-                                text = featured.album + "  \u00B7  " + featured.date,
+                                text = featured.album + "  \u00B7  " + featured.monthLabel,
                                 color = colors.inkSoft,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
@@ -205,7 +216,7 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(18.dp))
 
-            // ---- Recent pills (horizontal scroll) ----
+            // ---- Recent pours (horizontal scroll) ----
             Text(
                 text = "Recent pours",
                 color = colors.ink,
@@ -213,49 +224,65 @@ fun HomeScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 6.dp, bottom = 10.dp)
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                photos.take(8).forEachIndexed { index, photo ->
-                    val interaction = remember(photo.id) { MutableInteractionSource() }
-                    val cardBackdrop = remember(photo.id) { sceneBackdrop(sceneBrush(listOf(photo))) }
-                    Box(
-                        Modifier
-                            .width(128.dp)
-                            .height(164.dp)
-                            .squircle(30.dp)
-                            .combinedClickable(
-                                interactionSource = interaction,
-                                indication = null,
-                                onClick = { onOpen(photo, index) }
-                            )
-                    ) {
-                        Canvas(Modifier.fillMaxSize()) { drawMockPhoto(photo) }
-                        LiquidSurface(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(8.dp)
-                                .fillMaxWidth()
-                                .height(36.dp),
-                            radius = 18.dp,
-                            spec = spec,
-                            backdrop = cardBackdrop,
-                            contentAverage = photo.average,
-                            castShadow = false,
-                            contentPadding = PaddingValues(horizontal = 10.dp)
-                        ) {
-                            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = photo.title,
-                                    color = colors.ink,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
+            if (photos.isEmpty()) {
+                EmptyNote(
+                    title = "No photos yet",
+                    body = "Photos saved on this device will pour in here as soon as the gallery has some.",
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = colors.rimBase
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    photos.take(8).forEachIndexed { index, photo ->
+                        val interaction = remember(photo.id) { MutableInteractionSource() }
+                        val tone: PhotoTone = tones[photo.key]
+                        val cardBackdrop = remember(tone) { sceneBackdrop(tone.brush()) }
+                        Box(
+                            Modifier
+                                .width(128.dp)
+                                .height(164.dp)
+                                .squircle(30.dp)
+                                .combinedClickable(
+                                    interaction = interaction,
+                                    indication = null,
+                                    onClick = { onOpen(photo, index) }
                                 )
+                        ) {
+                            GalleryImage(
+                                model = photo.uri,
+                                contentDescription = photo.title,
+                                modifier = Modifier.fillMaxSize(),
+                                placeholder = tone.average
+                            )
+                            LiquidSurface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(8.dp)
+                                    .fillMaxWidth()
+                                    .height(36.dp),
+                                radius = 18.dp,
+                                spec = spec,
+                                backdrop = cardBackdrop,
+                                contentAverage = tone.average,
+                                castShadow = false,
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = photo.title,
+                                        color = colors.ink,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -324,7 +351,7 @@ fun HomeScreen(
             subtitle = featured?.monthLabel,
             spec = spec,
             backdrop = backdrop,
-            contentAverage = featured?.average ?: colors.rimBase,
+            contentAverage = featuredTone?.average ?: colors.rimBase,
             modifier = Modifier.align(Alignment.TopCenter),
             onSearch = onSearch,
             onSettings = onSettings

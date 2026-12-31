@@ -17,15 +17,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lovesick44.fluidlens.data.MockPhotos
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.GlassQuality
 import com.lovesick44.fluidlens.theme.GlassSpec
@@ -49,7 +50,9 @@ fun SettingsScreen(
     onBack: () -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
-    val backdrop = sceneBackdrop(sceneBrush(MockPhotos.take(6)))
+    val backdrop = remember {
+        sceneBackdrop(sceneBrush(listOf(Color(0xFFE7C9A8), Color(0xFF9FB7C9), Color(0xFF3E5B77))))
+    }
     val topInset = topContentInset()
     val labels = mapOf(
         GlassQuality.LOW to "Low - no blur, light refraction",
@@ -159,7 +162,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "Fluid Lens 0.2.0 - mock procedural photos, debug build",
+                text = "Fluid Lens 0.3.0 - reads your device gallery, debug build",
                 color = colors.inkSoft,
                 fontSize = 11.sp
             )

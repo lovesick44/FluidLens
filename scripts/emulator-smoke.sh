@@ -58,6 +58,34 @@ step "screen ${SW}x${SH}"
 timeout 180 adb install -r "$APK" > "$OUT/install.txt" 2>&1 || { echo "INSTALL FAILED"; cat "$OUT/install.txt"; exit 1; }
 step "installed"
 
+# FluidLens shows no demo photos: grant the runtime media permissions so the run lands on real
+# (fixture) gallery content instead of the permission gate.
+for p in READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_VISUAL_USER_SELECTED; do
+  timeout 20 adb shell pm grant "$PKG" "android.permission.$p" >/dev/null 2>&1
+done
+step "granted media permissions"
+
+# Push the tiny synthetic fixture gallery (real JPEG/MP4 files, CI only) and wait for MediaStore to index it.
+SAMPLES=scripts/smoke-samples
+timeout 30 adb shell mkdir -p /sdcard/Pictures/Coastline /sdcard/Pictures/NightBloom /sdcard/Pictures/Terracotta /sdcard/Movies/Ambient >/dev/null 2>&1
+for d in Coastline NightBloom Terracotta; do
+  timeout 90 adb push "$SAMPLES/$d/." "/sdcard/Pictures/$d/" >/dev/null 2>&1
+done
+timeout 90 adb push "$SAMPLES/clips/." /sdcard/Movies/Ambient/ >/dev/null 2>&1
+timeout 30 adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null 2>&1
+n=0
+indexed=0
+while [ "$n" -lt 24 ]; do
+  indexed=$(timeout 20 adb shell content query --uri content://media/external/images/media --projection _id 2>/dev/null | grep -c '_id')
+  case "$indexed" in ''|*[!0-9]*) indexed=0 ;; esac
+  [ "$indexed" -ge 9 ] && break
+  sleep 2
+  n=$((n+1))
+done
+step "media images indexed: $indexed (waited ${n} polls)"
+vindexed=$(timeout 20 adb shell content query --uri content://media/external/video/media --projection _id 2>/dev/null | grep -c '_id')
+step "media videos indexed: ${vindexed:-0}"
+
 crash=0
 
 # Home: hero card, stat pills, recent pills, quick links, top bar.

@@ -54,13 +54,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lovesick44.fluidlens.data.MockPhoto
-import com.lovesick44.fluidlens.data.drawMockPhoto
+import com.lovesick44.fluidlens.data.GalleryPhoto
+import com.lovesick44.fluidlens.data.ToneStore
+import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
+import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
@@ -70,18 +72,20 @@ import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private data class TimelineRow(val month: String? = null, val photo: MockPhoto? = null, val photoIndex: Int = -1)
+private data class TimelineRow(val month: String? = null, val photo: GalleryPhoto? = null, val photoIndex: Int = -1)
 
 /**
- * Pics (the timeline): 3-column pill-tile grid with 6dp gutters, a top bar whose title pill follows
- * the visible month and carries filter / search / gear icon pills, a filter chip sheet, and a
- * glass rod scrubber on the right edge that magnifies the photo under the finger.
+ * Pics (the timeline): 3-column pill-tile grid of real gallery photos with 6dp gutters, a top bar
+ * whose title pill follows the visible month and carries filter / search / gear icon pills, a
+ * filter chip sheet, and a glass rod scrubber on the right edge that magnifies the photo under
+ * the finger.
  */
 @Composable
 fun TimelineScreen(
-    photos: List<MockPhoto>,
+    photos: List<GalleryPhoto>,
+    tones: ToneStore,
     spec: GlassSpec,
-    onOpen: (MockPhoto, Int) -> Unit,
+    onOpen: (GalleryPhoto, Int) -> Unit,
     modifier: Modifier = Modifier,
     onSearch: () -> Unit = {},
     onSettings: () -> Unit = {}
@@ -107,7 +111,8 @@ fun TimelineScreen(
     }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    val backdrop = remember(photos) { sceneBackdrop(sceneBrush(photos.take(9))) }
+    val backdropColors = photos.take(9).map { tones[it.key].average }
+    val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
 
@@ -115,17 +120,14 @@ fun TimelineScreen(
     val visibleMonth: String = remember(gridState.firstVisibleItemIndex, filtered) {
         var label = filtered.firstOrNull()?.monthLabel ?: ""
         for (i in 0..gridState.firstVisibleItemIndex.coerceAtMost(rows.lastIndex)) {
-            rows[i].month?.let { label = it }
+            if (i >= 0) rows[i].month?.let { label = it }
         }
         label
     }
     // Refraction strength grows with scroll (both index and inner offset contribute).
     val scrollAmount = gridState.firstVisibleItemIndex * 40f + gridState.firstVisibleItemScrollOffset
-    val boostDp = (scrollAmount / 60f).coerceIn(0f, 14f).dp
-    val barAvg = remember(visibleMonth) {
-        val monthPhotos = filtered.filter { it.monthLabel == visibleMonth }.flatMap { it.palette }
-        averageColors(monthPhotos)
-    }
+    val boostDp = (scrollAmount / 60f).coerceIn(0f, 12f).dp
+    val barAvg = averageColors(filtered.filter { it.monthLabel == visibleMonth }.map { tones[it.key].average })
 
     var scrubIndex by remember { mutableIntStateOf(-1) }
     var scrubProgress by remember { mutableFloatStateOf(0f) }
@@ -142,6 +144,22 @@ fun TimelineScreen(
             contentPadding = PaddingValues(start = 12.dp, end = 42.dp, top = topInset, bottom = bottomInset),
             modifier = Modifier.fillMaxSize()
         ) {
+            if (rows.isEmpty()) {
+                item(key = "empty", span = { GridItemSpan(3) }) {
+                    EmptyNote(
+                        title = if (photos.isEmpty()) "No photos yet" else "Nothing in this album",
+                        body = if (photos.isEmpty()) {
+                            "Photos on this device will appear here, tinted glass and all, as soon as the gallery has some."
+                        } else {
+                            "This album is empty right now. Pick another filter to see the rest of the gallery."
+                        },
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = colors.rimBase,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            }
             itemsIndexed(rows, span = { _, row -> if (row.month != null) GridItemSpan(3) else GridItemSpan(1) }) { _, row ->
                 if (row.month != null) {
                     // Month band: the floating glass title pill above names the month.
@@ -149,6 +167,7 @@ fun TimelineScreen(
                 } else {
                     val photo = row.photo ?: return@itemsIndexed
                     val interaction = remember(photo.id) { MutableInteractionSource() }
+                    val tone = tones[photo.key]
                     Box(
                         Modifier
                             .height(112.dp)
@@ -160,7 +179,12 @@ fun TimelineScreen(
                                 onClick = { onOpen(photo, row.photoIndex) }
                             )
                     ) {
-                        Canvas(Modifier.fillMaxSize()) { drawMockPhoto(photo) }
+                        GalleryImage(
+                            model = photo.uri,
+                            contentDescription = photo.title,
+                            modifier = Modifier.fillMaxSize(),
+                            placeholder = tone.average
+                        )
                     }
                 }
             }
@@ -199,13 +223,14 @@ fun TimelineScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val chipBackdrop = backdrop
+                val chipBackdrops = remember(backdrop) { backdrop }
                 val chips: List<Triple<String, String?, Color>> =
                     listOf<Triple<String, String?, Color>>(Triple("All", null, colors.rimBase)) +
                         albums.map { album ->
                             Triple(
                                 album,
                                 album,
-                                averageColors(photos.filter { it.album == album }.flatMap { it.palette })
+                                averageColors(photos.filter { it.album == album }.map { tones[it.key].average })
                             )
                         }
                 chips.forEach { (label: String, album: String?, avg: Color) ->
@@ -214,7 +239,7 @@ fun TimelineScreen(
                         modifier = Modifier.height(42.dp),
                         radius = 21.dp,
                         spec = spec,
-                        backdrop = chipBackdrop,
+                        backdrop = chipBackdrops,
                         contentAverage = avg,
                         castShadow = false,
                         onClick = {
@@ -239,7 +264,7 @@ fun TimelineScreen(
         }
 
         // Right-edge glass rod scrubber.
-        val scrubColor = if (scrubIndex in filtered.indices) filtered[scrubIndex].average else colors.rimBase
+        val scrubColor = if (scrubIndex in filtered.indices) tones[filtered[scrubIndex].key].average else colors.rimBase
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
@@ -327,6 +352,8 @@ fun TimelineScreen(
         // Magnifier bubble: shows the photo under the finger, scaled by drag velocity.
         if (scrubIndex in filtered.indices) {
             val photo = filtered[scrubIndex]
+            val tone = tones[photo.key]
+            val bubbleBackdrop = remember(tone) { sceneBackdrop(tone.brush()) }
             val bubbleSize = 96.dp
             val usable = (areaHeight - topInset - bottomInset - bubbleSize).coerceAtLeast(0.dp)
             val minY = topInset
@@ -344,12 +371,17 @@ fun TimelineScreen(
                     .size(bubbleSize),
                 radius = 32.dp,
                 spec = spec,
-                backdrop = backdrop,
-                contentAverage = photo.average,
+                backdrop = bubbleBackdrop,
+                contentAverage = tone.average,
                 castShadow = false
             ) {
                 Box(Modifier.padding(7.dp).fillMaxSize().squircle(26.dp)) {
-                    Canvas(Modifier.fillMaxSize()) { drawMockPhoto(photo) }
+                    GalleryImage(
+                        model = photo.uri,
+                        contentDescription = photo.title,
+                        modifier = Modifier.fillMaxSize(),
+                        placeholder = tone.average
+                    )
                 }
             }
         }
