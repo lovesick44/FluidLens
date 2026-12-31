@@ -86,20 +86,20 @@ shot search-typed
 logs search
 alive search
 
+# Detail: initial + swipe-up info sheet.
+launch detail
+shot detail
+timeout 30 adb shell input swipe 540 1500 540 700 400 >/dev/null 2>&1
+sleep 3
+shot detail-sheet
+logs detail
+alive detail
+
 # Settings.
 launch settings
 shot settings
 logs settings
 alive settings
-
-# Detail: initial + swipe-up info sheet.
-launch detail
-shot detail
-timeout 30 adb shell input swipe 540 1700 540 800 400 >/dev/null 2>&1
-sleep 3
-shot detail-sheet
-logs detail
-alive detail
 
 if grep -l "FATAL EXCEPTION" "$OUT"/logcat-*.txt >/dev/null 2>&1; then
   echo "FATAL EXCEPTION found:"

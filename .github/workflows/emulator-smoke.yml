@@ -40,10 +40,10 @@ jobs:
           api-level: 35
           target: default
           arch: x86_64
-          profile: pixel_6
+          profile: pixel_2
           emulator-boot-timeout: 480
           disable-animations: false
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -memory 4096
           script: bash scripts/emulator-smoke.sh
 
       - name: Upload screenshots and logs
