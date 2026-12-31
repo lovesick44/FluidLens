@@ -50,6 +50,11 @@ step "start"
 quiet
 timeout 30 adb shell wm size > "$OUT/wm-size.txt" 2>&1
 timeout 30 adb shell wm density >> "$OUT/wm-size.txt" 2>&1
+# Gesture coordinates are screen-relative so the script works on any AVD profile.
+SIZE=$(grep -o '[0-9]\+x[0-9]\+' "$OUT/wm-size.txt" | tail -1)
+SW=${SIZE%x*}; SH=${SIZE#*x}
+[ -n "${SW:-}" ] && [ -n "${SH:-}" ] || { SW=720; SH=1280; }
+step "screen ${SW}x${SH}"
 timeout 180 adb install -r "$APK" > "$OUT/install.txt" 2>&1 || { echo "INSTALL FAILED"; cat "$OUT/install.txt"; exit 1; }
 step "installed"
 
@@ -58,7 +63,7 @@ crash=0
 # Timeline: initial + scrubber drag captured mid-gesture (swipe runs in background).
 launch timeline
 shot timeline
-(timeout 30 adb shell input swipe 1060 1500 1060 500 3000 >/dev/null 2>&1 &)
+(timeout 30 adb shell input swipe $((SW * 97 / 100)) $((SH * 78 / 100)) $((SW * 97 / 100)) $((SH * 38 / 100)) 3000 >/dev/null 2>&1 &)
 sleep 1.8
 shot timeline-scrub
 sleep 3
@@ -68,7 +73,7 @@ alive timeline
 # Albums: initial + long-press captured mid-gesture (selection bead).
 launch albums
 shot albums
-(timeout 30 adb shell input swipe 270 900 270 900 3000 >/dev/null 2>&1 &)
+(timeout 30 adb shell input swipe $((SW * 25 / 100)) $((SH * 45 / 100)) $((SW * 25 / 100)) $((SH * 45 / 100)) 3000 >/dev/null 2>&1 &)
 sleep 1.6
 shot albums-longpress
 sleep 3
@@ -78,7 +83,7 @@ alive albums
 # Search: initial + typed query.
 launch search
 shot search
-timeout 30 adb shell input tap 540 190 >/dev/null 2>&1
+timeout 30 adb shell input tap $((SW / 2)) $((SH * 9 / 100)) >/dev/null 2>&1
 sleep 1
 timeout 30 adb shell input text "co" >/dev/null 2>&1
 sleep 3
@@ -89,7 +94,11 @@ alive search
 # Detail: initial + swipe-up info sheet.
 launch detail
 shot detail
-timeout 30 adb shell input swipe 540 1500 540 700 400 >/dev/null 2>&1
+# Tap the photo to bring the auto-hiding glass chrome back, then capture it.
+timeout 30 adb shell input tap $((SW / 2)) $((SH * 55 / 100)) >/dev/null 2>&1
+sleep 1
+shot detail-chrome
+timeout 30 adb shell input swipe $((SW / 2)) $((SH * 75 / 100)) $((SW / 2)) $((SH * 35 / 100)) 400 >/dev/null 2>&1
 sleep 3
 shot detail-sheet
 logs detail
