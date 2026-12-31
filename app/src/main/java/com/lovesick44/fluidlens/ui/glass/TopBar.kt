@@ -1,0 +1,216 @@
+@file:OptIn(ExperimentalFoundationApi::class)
+
+package com.lovesick44.fluidlens.ui.glass
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lovesick44.fluidlens.theme.GlassSpec
+import com.lovesick44.fluidlens.theme.LocalFluidColors
+
+/** A round glass icon button: circle pill, glyph drawn in code, press deformation, no ripple. */
+@Composable
+fun GlassIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    active: Boolean = false,
+    spec: GlassSpec,
+    backdrop: BackdropDraw?,
+    contentAverage: Color,
+    glyph: DrawScope.(Color, Float) -> Unit
+) {
+    val colors = LocalFluidColors.current
+    val tint = if (active) colors.ink else colors.ink.copy(alpha = 0.72f)
+    val interaction = remember { MutableInteractionSource() }
+    LiquidSurface(
+        modifier = modifier.size(size),
+        radius = size / 2,
+        spec = spec,
+        backdrop = backdrop,
+        contentAverage = contentAverage,
+        castShadow = false
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (active) {
+                Canvas(Modifier.matchParentSize().squircle(size / 2, spec.exponent)) {
+                    drawRect(
+                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(
+                                contentAverage.copy(alpha = 0.34f),
+                                contentAverage.copy(alpha = 0.18f)
+                            )
+                        )
+                    )
+                }
+            }
+            Canvas(Modifier.size(size * 0.46f)) {
+                glyph(tint, this.size.width * 0.085f)
+            }
+        }
+    }
+}
+
+/**
+ * Shared top bar: title pill on the left, optional icon-only pills on the right (search, filter,
+ * settings gear). Sits below the status bar; screens pad their content by [TOP_BAR_ALLOWANCE].
+ */
+@Composable
+fun ScreenTopBar(
+    title: String,
+    spec: GlassSpec,
+    backdrop: BackdropDraw?,
+    contentAverage: Color,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    onSearch: (() -> Unit)? = null,
+    filterActive: Boolean = false,
+    onFilter: (() -> Unit)? = null,
+    onSettings: (() -> Unit)? = null,
+    searchActive: Boolean = false,
+    settingsActive: Boolean = false
+) {
+    val colors = LocalFluidColors.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Start
+    ) {
+        // Title pill (wrap-content width)
+        LiquidSurface(
+            modifier = Modifier.height(46.dp),
+            radius = 23.dp,
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = contentAverage,
+            contentPadding = PaddingValues(horizontal = 18.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onBack != null) {
+                    Canvas(
+                        Modifier
+                            .size(22.dp)
+                            .combinedClickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onBack
+                            )
+                    ) {
+                        drawBackGlyph(colors.ink, 2.dp.toPx())
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    text = title,
+                    color = colors.ink,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (subtitle != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = subtitle,
+                        color = colors.inkSoft,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        if (onSearch != null) {
+            GlassIconButton(
+                onClick = onSearch,
+                active = searchActive,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = contentAverage,
+                glyph = { tint, sw -> drawSearchGlyph(tint, sw) }
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        if (onFilter != null) {
+            GlassIconButton(
+                onClick = onFilter,
+                active = filterActive,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = contentAverage,
+                glyph = { tint, sw -> drawFilterGlyph(tint, sw) }
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        if (onSettings != null) {
+            GlassIconButton(
+                onClick = onSettings,
+                active = settingsActive,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = contentAverage,
+                glyph = { tint, sw -> drawGearGlyph(tint, sw) }
+            )
+        }
+    }
+}
+
+/** Vertical space screens reserve at the top so content starts below the top bar pills. */
+val TopBarAllowance: Dp = 84.dp
+
+/** Top content padding: status bar + top bar pills, so nothing ever slides under the bar. */
+@Composable
+fun topContentInset(): Dp =
+    WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TopBarAllowance
+
+/** Bottom content padding: navigation bar + the floating dock + a breathing gap. */
+@Composable
+fun bottomContentInset(): Dp =
+    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp

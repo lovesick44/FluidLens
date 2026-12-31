@@ -86,6 +86,25 @@ fun DrawScope.drawMockPhoto(photo: MockPhoto) {
     }
 }
 
+/** A mock "video": a procedural photo doubles as the poster, plus a pretend duration. */
+data class MockVideo(val id: Int, val title: String, val photo: MockPhoto, val durationSec: Int) {
+    val durationLabel: String get() = formatDuration(durationSec)
+}
+
+/** Formats seconds as m:ss. */
+fun formatDuration(totalSec: Int): String {
+    val s = totalSec.coerceAtLeast(0)
+    return (s / 60).toString() + ":" + (s % 60).toString().padStart(2, '0')
+}
+
+val MockVideos: List<MockVideo> = listOf(
+    MockVideo(1, "Tangerine dusk", MockPhotos[3], 34),
+    MockVideo(2, "Neon rain walk", MockPhotos[5], 52),
+    MockVideo(3, "Midnight pool", MockPhotos[7], 21),
+    MockVideo(4, "Fern after rain", MockPhotos[11], 46),
+    MockVideo(5, "First light timelapse", MockPhotos[23], 28)
+)
+
 /** A single warm-to-cool brush built from many photos, used as the scene behind glass chrome. */
 fun sceneBrush(photos: List<MockPhoto>): Brush {
     val cols = photos.flatMap { it.palette }.ifEmpty { listOf(Color(0xFFF2F0EC), Color(0xFFE6E1D8)) }

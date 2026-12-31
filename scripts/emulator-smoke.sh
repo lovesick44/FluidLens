@@ -60,30 +60,57 @@ step "installed"
 
 crash=0
 
-# Timeline: initial + scrubber drag captured mid-gesture (swipe runs in background).
-launch timeline
-shot timeline
+# Home: hero card, stat pills, recent pills, quick links, top bar.
+launch home
+shot home
+logs home
+alive home
+
+# Pics: grid + top bar, filter chip sheet, then scrubber drag captured mid-gesture.
+launch pics
+shot pics
+timeout 30 adb shell input tap $((SW * 79 / 100)) $((SH * 7 / 100)) >/dev/null 2>&1
+sleep 2
+shot pics-filter
+# Tap the filter icon again to fold the chip sheet away before scrubbing.
+timeout 30 adb shell input tap $((SW * 79 / 100)) $((SH * 7 / 100)) >/dev/null 2>&1
+sleep 1
 (timeout 30 adb shell input swipe $((SW * 97 / 100)) $((SH * 78 / 100)) $((SW * 97 / 100)) $((SH * 38 / 100)) 3000 >/dev/null 2>&1 &)
 sleep 1.8
-shot timeline-scrub
+shot pics-scrub
 sleep 3
-logs timeline
-alive timeline
+logs pics
+alive pics
+
+# Videos: list + tapping the first card pours into the mock player.
+launch videos
+shot videos
+timeout 30 adb shell input tap $((SW / 2)) $((SH * 29 / 100)) >/dev/null 2>&1
+sleep 3
+shot player
+logs videos
+alive videos
 
 # Albums: initial + long-press captured mid-gesture (selection bead).
 launch albums
 shot albums
-(timeout 30 adb shell input swipe $((SW * 25 / 100)) $((SH * 45 / 100)) $((SW * 25 / 100)) $((SH * 45 / 100)) 3000 >/dev/null 2>&1 &)
+(timeout 30 adb shell input swipe $((SW * 25 / 100)) $((SH * 30 / 100)) $((SW * 25 / 100)) $((SH * 30 / 100)) 3000 >/dev/null 2>&1 &)
 sleep 1.6
 shot albums-longpress
 sleep 3
 logs albums
 alive albums
 
-# Search: initial + typed query.
+# Moments: the creative fifth tab (month in colour card + moment cards).
+launch moments
+shot moments
+logs moments
+alive moments
+
+# Search overlay: initial + typed query.
 launch search
 shot search
-timeout 30 adb shell input tap $((SW / 2)) $((SH * 9 / 100)) >/dev/null 2>&1
+timeout 30 adb shell input tap $((SW / 2)) $((SH * 19 / 100)) >/dev/null 2>&1
 sleep 1
 timeout 30 adb shell input text "co" >/dev/null 2>&1
 sleep 3
@@ -91,10 +118,9 @@ shot search-typed
 logs search
 alive search
 
-# Detail: initial + swipe-up info sheet.
+# Detail overlay: initial + tap to reveal auto-hiding chrome + swipe-up info sheet.
 launch detail
 shot detail
-# Tap the photo to bring the auto-hiding glass chrome back, then capture it.
 timeout 30 adb shell input tap $((SW / 2)) $((SH * 55 / 100)) >/dev/null 2>&1
 sleep 1
 shot detail-chrome
@@ -104,7 +130,7 @@ shot detail-sheet
 logs detail
 alive detail
 
-# Settings.
+# Settings overlay: gear-only pill opens this.
 launch settings
 shot settings
 logs settings

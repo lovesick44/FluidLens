@@ -28,7 +28,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.lovesick44.fluidlens.data.MockPhotos
+import com.lovesick44.fluidlens.data.MockVideos
 import com.lovesick44.fluidlens.data.MockPhoto
+import com.lovesick44.fluidlens.data.MockVideo
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.DefaultGlassSpec
 import com.lovesick44.fluidlens.theme.FluidLensTheme
@@ -41,16 +43,21 @@ import com.lovesick44.fluidlens.ui.glass.PourAnimatedContent
 import com.lovesick44.fluidlens.ui.glass.dialed
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.screens.AlbumsScreen
+import com.lovesick44.fluidlens.ui.screens.HomeScreen
+import com.lovesick44.fluidlens.ui.screens.MomentsScreen
 import com.lovesick44.fluidlens.ui.screens.PhotoDetailScreen
 import com.lovesick44.fluidlens.ui.screens.SearchScreen
 import com.lovesick44.fluidlens.ui.screens.SettingsScreen
 import com.lovesick44.fluidlens.ui.screens.TimelineScreen
+import com.lovesick44.fluidlens.ui.screens.VideoPlayerScreen
+import com.lovesick44.fluidlens.ui.screens.VideosScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Debug/smoke affordance: "adb shell am start ... --es screen albums|search|settings|detail"
+        // Debug/smoke affordance:
+        // adb shell am start ... --es screen home|pics|timeline|videos|albums|moments|search|settings|detail|player
         val launchScreen = intent?.getStringExtra("screen")
         setContent {
             FluidLensApp(launchScreen = launchScreen)
@@ -76,25 +83,36 @@ private fun AppScaffold(
 ) {
     val colors = LocalFluidColors.current
     val photos = remember { MockPhotos }
+    val videos = remember { MockVideos }
+
+    // ---- Navigation state: five dock tabs + pour-in overlays ----
     var tab by rememberSaveable {
         mutableStateOf(
             when (launchScreen) {
+                "pics", "timeline" -> DockTab.PICS
+                "videos" -> DockTab.VIDEOS
                 "albums" -> DockTab.ALBUMS
-                "search" -> DockTab.SEARCH
-                "settings" -> DockTab.SETTINGS
-                else -> DockTab.TIMELINE
+                "moments" -> DockTab.MOMENTS
+                else -> DockTab.HOME
             }
         )
     }
     var opened by remember {
         mutableStateOf(if (launchScreen == "detail") photos.firstOrNull() else null)
     }
+    var settingsOpen by rememberSaveable { mutableStateOf(launchScreen == "settings") }
+    var searchOpen by rememberSaveable { mutableStateOf(launchScreen == "search") }
+    var playingVideo by remember {
+        mutableStateOf(if (launchScreen == "player") videos.firstOrNull() else null)
+    }
+    val overlayVisible = opened != null || settingsOpen || searchOpen || playingVideo != null
+
     val dockBackdrop = remember(photos) { sceneBackdrop(sceneBrush(photos.take(12))) }
     val dockAverage = remember { averageColors(photos.take(12).map { it.average }) }
     val overlayProgress by animateFloatAsState(
-        targetValue = if (opened != null) 1f else 0f,
+        targetValue = if (overlayVisible) 1f else 0f,
         animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.pour(),
-        label = "detailOverlay"
+        label = "overlayProgress"
     )
 
     Box(
@@ -102,36 +120,57 @@ private fun AppScaffold(
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(colors.backdrop, colors.backdropDeep)))
     ) {
-        // Tab content pours between tabs.
+        // Tab content pours between the five tabs.
         PourAnimatedContent(targetState = tab, modifier = Modifier.fillMaxSize()) { current ->
             when (current) {
-                DockTab.TIMELINE -> TimelineScreen(
+                DockTab.HOME -> HomeScreen(
+                    photos = photos,
+                    videos = videos,
+                    spec = spec,
+                    onOpen = { photo: MockPhoto, _: Int -> opened = photo },
+                    onNavigate = { target: DockTab -> tab = target },
+                    onSearch = { searchOpen = true },
+                    onSettings = { settingsOpen = true },
+                    modifier = Modifier.fillMaxSize()
+                )
+                DockTab.PICS -> TimelineScreen(
                     photos = photos,
                     spec = spec,
                     onOpen = { photo, _ -> opened = photo },
+                    onSearch = { searchOpen = true },
+                    onSettings = { settingsOpen = true },
+                    modifier = Modifier.fillMaxSize()
+                )
+                DockTab.VIDEOS -> VideosScreen(
+                    videos = videos,
+                    spec = spec,
+                    onPlay = { video: MockVideo -> playingVideo = video },
+                    onSearch = { searchOpen = true },
+                    onSettings = { settingsOpen = true },
                     modifier = Modifier.fillMaxSize()
                 )
                 DockTab.ALBUMS -> AlbumsScreen(
                     photos = photos,
                     spec = spec,
+                    onOpenAlbum = { name: String ->
+                        photos.firstOrNull { it.album == name }?.let { opened = it }
+                    },
+                    onSearch = { searchOpen = true },
+                    onSettings = { settingsOpen = true },
                     modifier = Modifier.fillMaxSize()
                 )
-                DockTab.SEARCH -> SearchScreen(
+                DockTab.MOMENTS -> MomentsScreen(
                     photos = photos,
                     spec = spec,
-                    onOpen = { photo, _ -> opened = photo },
-                    modifier = Modifier.fillMaxSize()
-                )
-                DockTab.SETTINGS -> SettingsScreen(
-                    quality = quality,
-                    onQualityChange = onQualityChange,
-                    spec = spec,
+                    onOpen = { photo: MockPhoto, _: Int -> opened = photo },
+                    onSearch = { searchOpen = true },
+                    onSettings = { settingsOpen = true },
                     modifier = Modifier.fillMaxSize()
                 )
             }
         }
 
-        // Floating droplet dock.
+        // Floating droplet dock: Home, Pics, Videos, Albums, Moments. Sinks away under overlays.
         DropletDock(
             selected = tab,
             onSelect = { tab = it },
@@ -140,7 +179,7 @@ private fun AppScaffold(
                 .navigationBarsPadding()
                 .padding(bottom = 14.dp)
                 .graphicsLayer {
-                    val hidden = if (opened != null) 1f - overlayProgress else 1f
+                    val hidden = if (overlayVisible) 1f - overlayProgress else 1f
                     translationY = with(density) { 40.dp.toPx() } * (1f - hidden)
                     alpha = hidden.coerceIn(0f, 1f)
                 },
@@ -149,7 +188,60 @@ private fun AppScaffold(
             spec = spec
         )
 
-        // Detail overlay: pours in over everything; reverse on dismiss.
+        // Search overlay (opened from the magnifier pill in every top bar).
+        AnimatedVisibility(
+            visible = searchOpen,
+            enter = fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()) +
+                slideInVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.pour<androidx.compose.ui.unit.IntOffset>()) { it / 8 },
+            exit = fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>()) +
+                slideOutVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.standard<androidx.compose.ui.unit.IntOffset>()) { it / 10 }
+        ) {
+            SearchScreen(
+                photos = photos,
+                spec = spec,
+                onOpen = { photo, _ -> opened = photo },
+                onBack = { searchOpen = false },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Settings overlay (opened from the gear-only pill in every top bar).
+        AnimatedVisibility(
+            visible = settingsOpen,
+            enter = fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()) +
+                slideInVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.pour<androidx.compose.ui.unit.IntOffset>()) { it / 8 },
+            exit = fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>()) +
+                slideOutVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.standard<androidx.compose.ui.unit.IntOffset>()) { it / 10 }
+        ) {
+            SettingsScreen(
+                quality = quality,
+                onQualityChange = onQualityChange,
+                spec = spec,
+                onBack = { settingsOpen = false },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Mock video player overlay (opened from a Videos card).
+        val video = playingVideo
+        AnimatedVisibility(
+            visible = video != null,
+            enter = fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()) +
+                slideInVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.pour<androidx.compose.ui.unit.IntOffset>()) { it / 6 },
+            exit = fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>()) +
+                slideOutVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.standard<androidx.compose.ui.unit.IntOffset>()) { it / 8 }
+        ) {
+            if (video != null) {
+                VideoPlayerScreen(
+                    video = video,
+                    spec = spec,
+                    onDismiss = { playingVideo = null },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // Detail overlay (topmost): pours in over everything; reverse on dismiss.
         val current = opened
         AnimatedVisibility(
             visible = current != null,
@@ -169,6 +261,12 @@ private fun AppScaffold(
         }
     }
 
+    // Back cascade: detail -> player -> search -> settings -> non-Home tab -> Home.
     BackHandler(enabled = opened != null) { opened = null }
-    BackHandler(enabled = opened == null && tab != DockTab.TIMELINE) { tab = DockTab.TIMELINE }
+    BackHandler(enabled = opened == null && playingVideo != null) { playingVideo = null }
+    BackHandler(enabled = opened == null && playingVideo == null && searchOpen) { searchOpen = false }
+    BackHandler(enabled = opened == null && playingVideo == null && !searchOpen && settingsOpen) { settingsOpen = false }
+    BackHandler(enabled = opened == null && playingVideo == null && !searchOpen && !settingsOpen && tab != DockTab.HOME) {
+        tab = DockTab.HOME
+    }
 }

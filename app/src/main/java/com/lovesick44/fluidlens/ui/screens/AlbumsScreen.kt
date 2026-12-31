@@ -52,8 +52,11 @@ import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
+import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
+import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlin.math.hypot
 
 private data class AlbumCard(val name: String, val photos: List<MockPhoto>) {
@@ -71,9 +74,13 @@ fun AlbumsScreen(
     photos: List<MockPhoto>,
     spec: GlassSpec,
     modifier: Modifier = Modifier,
-    onOpenAlbum: (String) -> Unit = {}
+    onOpenAlbum: (String) -> Unit = {},
+    onSearch: () -> Unit = {},
+    onSettings: () -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
+    val topInset = topContentInset()
+    val bottomInset = bottomContentInset()
     val albums = remember(photos) {
         photos.groupBy { it.album }.map { (name, list) -> AlbumCard(name, list) }
     }
@@ -86,9 +93,9 @@ fun AlbumsScreen(
     Box(modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 104.dp, bottom = 132.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = topInset, bottom = bottomInset),
             modifier = Modifier.fillMaxSize()
         ) {
             items(albums, key = { it.name }) { album ->
@@ -98,7 +105,7 @@ fun AlbumsScreen(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(212.dp)
+                        .height(208.dp)
                         .onGloballyPositioned { coords ->
                             val pos = coords.positionInRoot()
                             centers[id] = Offset(
@@ -152,7 +159,7 @@ fun AlbumsScreen(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .squircle(26.dp)
+                            .squircle(32.dp)
                     ) {
                         Canvas(Modifier.fillMaxSize()) { drawMockPhoto(album.cover) }
                     }
@@ -163,7 +170,7 @@ fun AlbumsScreen(
                             .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
                             .fillMaxWidth()
                             .height(62.dp),
-                        radius = 20.dp,
+                        radius = 24.dp,
                         spec = spec,
                         backdrop = remember(album.name) { sceneBackdrop(album.cover.brush()) },
                         contentAverage = album.average,
@@ -221,29 +228,17 @@ fun AlbumsScreen(
             }
         }
 
-        // Top title (glass header bar, same family as Timeline's month header).
-        LiquidSurface(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(start = 16.dp, top = 10.dp)
-                .height(46.dp),
-            radius = 23.dp,
+        // Top bar: title / selection count pill + search / gear icon pills.
+        ScreenTopBar(
+            title = if (selected.isEmpty()) "Albums" else selected.size.toString() + " selected",
+            subtitle = if (selected.isEmpty()) albums.size.toString() + " albums" else null,
             spec = spec,
             backdrop = backdrop,
             contentAverage = remember(albums) { averageColors(albums.map { it.cover.average }) },
-            contentPadding = PaddingValues(horizontal = 20.dp)
-        ) {
-            Box(Modifier.fillMaxHeight()) {
-                Text(
-                    text = if (selected.isEmpty()) "Albums" else selected.size.toString() + " selected",
-                    color = colors.ink,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.align(Alignment.CenterStart)
-                )
-            }
-        }
+            modifier = Modifier.align(Alignment.TopCenter),
+            onSearch = onSearch,
+            onSettings = onSettings
+        )
 
         // Liquid bridge between the dragged thumbnail and its nearest selected neighbour.
         Canvas(Modifier.fillMaxSize()) {
