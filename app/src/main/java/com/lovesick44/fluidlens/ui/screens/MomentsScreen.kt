@@ -196,7 +196,7 @@ fun MomentsScreen(
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 albumGroups.forEach { entry ->
-                    val album = entry.key
+                    val album = entry.first
                     val albumPhotos = entry.second
                     val cover = albumPhotos.first()
                     val coverIndex = photos.indexOf(cover)
