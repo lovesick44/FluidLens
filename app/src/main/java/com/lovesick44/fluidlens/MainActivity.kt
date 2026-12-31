@@ -139,10 +139,10 @@ private fun AppScaffold(
         val current = opened
         AnimatedVisibility(
             visible = current != null,
-            enter = fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour()) +
-                slideInVertically(com.lovesick44.fluidlens.theme.FluidMotion.pour()) { it / 6 },
-            exit = fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard()) +
-                slideOutVertically(com.lovesick44.fluidlens.theme.FluidMotion.standard()) { it / 8 }
+            enter = fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()) +
+                slideInVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.pour<androidx.compose.ui.unit.IntOffset>()) { it / 6 },
+            exit = fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>()) +
+                slideOutVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.standard<androidx.compose.ui.unit.IntOffset>()) { it / 8 }
         ) {
             if (current != null) {
                 PhotoDetailScreen(

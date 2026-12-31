@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lovesick44.fluidlens.data.MockPhoto
+import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.drawMockPhoto
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.GlassSpec

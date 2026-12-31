@@ -18,7 +18,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +36,7 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -189,7 +189,7 @@ fun LiquidSurface(
             .drawBehind {
                 if (!castShadow) return@drawBehind
                 val path = squirclePath(size, with(density) { radiusAnim.toPx() }, spec.exponent).apply {
-                    translate(0f, spec.shadowOffsetY.toPx())
+                    translate(Offset(0f, spec.shadowOffsetY.toPx()))
                 }
                 val paint = AndroidPaint().apply {
                     isAntiAlias = true

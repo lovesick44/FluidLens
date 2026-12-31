@@ -10,7 +10,6 @@ import android.hardware.SensorManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -51,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lovesick44.fluidlens.theme.FluidMotion
@@ -206,8 +206,8 @@ fun DropletDock(
             AnimatedContent(
                 targetState = selected,
                 transitionSpec = {
-                    (slideInVertically(FluidMotion.standard()) { h -> h } + fadeIn(tween(220))) togetherWith
-                        (slideOutVertically(FluidMotion.standard()) { h -> -h } + fadeOut(tween(140)))
+                    (slideInVertically(animationSpec = FluidMotion.standard<IntOffset>()) { h -> h } + fadeIn(FluidMotion.standard())) togetherWith
+                        (slideOutVertically(animationSpec = FluidMotion.standard<IntOffset>()) { h -> -h } + fadeOut(FluidMotion.standard()))
                 },
                 label = "labelFlow"
             ) { tab ->

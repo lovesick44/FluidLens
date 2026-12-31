@@ -149,8 +149,10 @@ fun PhotoDetailScreen(
         // Top glass pill chrome: back chip + title; auto-hides.
         AnimatedVisibility(
             visible = chromeVisible,
-            enter = fadeIn(FluidMotion.standard()) + slideInVertically(FluidMotion.pour()) { -it },
-            exit = fadeOut(FluidMotion.standard()) + slideOutVertically(FluidMotion.standard()) { -it },
+            enter = fadeIn(FluidMotion.standard<Float>()) +
+                slideInVertically(animationSpec = FluidMotion.pour<androidx.compose.ui.unit.IntOffset>()) { -it },
+            exit = fadeOut(FluidMotion.standard<Float>()) +
+                slideOutVertically(animationSpec = FluidMotion.standard<androidx.compose.ui.unit.IntOffset>()) { -it },
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
             Row(

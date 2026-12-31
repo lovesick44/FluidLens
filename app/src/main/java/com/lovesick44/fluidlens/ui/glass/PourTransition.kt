@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.lovesick44.fluidlens.theme.FluidMotion
 
@@ -108,14 +110,20 @@ fun <S> PourAnimatedContent(
         modifier = modifier,
         transitionSpec = {
             (
-                slideInVertically(spring, initialOffsetY = { h -> slideDistance(h) }) +
+                slideInVertically(
+                    animationSpec = FluidMotion.pour<IntOffset>(),
+                    initialOffsetY = { h -> slideDistance(h) }
+                ) +
                     fadeIn(spring) +
                     scaleIn(spring, initialScale = 0.94f)
                 ) togetherWith (
-                slideOutVertically(spring, targetOffsetY = { h -> -slideDistance(h) / 2 }) +
+                slideOutVertically(
+                    animationSpec = FluidMotion.pour<IntOffset>(),
+                    targetOffsetY = { h -> -slideDistance(h) / 2 }
+                ) +
                     fadeOut(spring) +
                     scaleOut(spring, targetScale = 0.97f)
-                ) using SizeTransform(clip = false) { _, _ -> spring }
+                ) using SizeTransform(clip = false) { _, _ -> FluidMotion.pour<IntSize>() }
         },
         label = "pourContent"
     ) { state ->
