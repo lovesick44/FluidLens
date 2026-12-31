@@ -50,18 +50,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Debug/smoke affordance: "adb shell am start ... --es screen albums|search|settings|detail"
+        val launchScreen = intent?.getStringExtra("screen")
         setContent {
-            FluidLensApp()
+            FluidLensApp(launchScreen = launchScreen)
         }
     }
 }
 
 @Composable
-private fun FluidLensApp() {
+private fun FluidLensApp(launchScreen: String? = null) {
     var quality by rememberSaveable { mutableStateOf(GlassQuality.HIGH) }
     val spec = remember(quality) { DefaultGlassSpec.dialed(quality) }
     FluidLensTheme(glass = spec) {
-        AppScaffold(spec = spec, quality = quality, onQualityChange = { quality = it })
+        AppScaffold(spec = spec, quality = quality, onQualityChange = { quality = it }, launchScreen = launchScreen)
     }
 }
 
@@ -69,12 +71,24 @@ private fun FluidLensApp() {
 private fun AppScaffold(
     spec: com.lovesick44.fluidlens.theme.GlassSpec,
     quality: GlassQuality,
-    onQualityChange: (GlassQuality) -> Unit
+    onQualityChange: (GlassQuality) -> Unit,
+    launchScreen: String? = null
 ) {
     val colors = LocalFluidColors.current
     val photos = remember { MockPhotos }
-    var tab by rememberSaveable { mutableStateOf(DockTab.TIMELINE) }
-    var opened by remember { mutableStateOf<MockPhoto?>(null) }
+    var tab by rememberSaveable {
+        mutableStateOf(
+            when (launchScreen) {
+                "albums" -> DockTab.ALBUMS
+                "search" -> DockTab.SEARCH
+                "settings" -> DockTab.SETTINGS
+                else -> DockTab.TIMELINE
+            }
+        )
+    }
+    var opened by remember {
+        mutableStateOf(if (launchScreen == "detail") photos.firstOrNull() else null)
+    }
     val dockBackdrop = remember(photos) { sceneBackdrop(sceneBrush(photos.take(12))) }
     val dockAverage = remember { averageColors(photos.take(12).map { it.average }) }
     val overlayProgress by animateFloatAsState(
