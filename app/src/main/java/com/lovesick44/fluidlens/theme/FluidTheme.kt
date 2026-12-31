@@ -1,0 +1,147 @@
+package com.lovesick44.fluidlens.theme
+
+import android.graphics.Color as AndroidColor
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Light is the hero: warm neutral backdrop, milk glass, photos bleed colour. Dark is a derivation. */
+@Immutable
+data class FluidColors(
+    val backdrop: Color,
+    val backdropDeep: Color,
+    val ink: Color,
+    val inkSoft: Color,
+    val rimBase: Color,
+    val scrim: Color,
+    val dark: Boolean
+)
+
+val LightFluidColors = FluidColors(
+    backdrop = Color(0xFFF2F0EC),
+    backdropDeep = Color(0xFFE6E1D8),
+    ink = Color(0xFF1D1B18),
+    inkSoft = Color(0xFF1D1B18).copy(alpha = 0.58f),
+    rimBase = Color(0xFFB8AFA2),
+    scrim = Color(0x331D1B18),
+    dark = false
+)
+
+val DarkFluidColors = FluidColors(
+    backdrop = Color(0xFF141210),
+    backdropDeep = Color(0xFF0B0A09),
+    ink = Color(0xFFF3EFE8),
+    inkSoft = Color(0xFFF3EFE8).copy(alpha = 0.62f),
+    rimBase = Color(0xFF6B6258),
+    scrim = Color(0x66000000),
+    dark = true
+)
+
+val LocalFluidColors = staticCompositionLocalOf { LightFluidColors }
+
+/** Motion tokens. No decelerate interpolators anywhere; everything is a custom spring. */
+object FluidMotion {
+    const val DAMP_STANDARD = 0.65f
+    const val STIFF_STANDARD = 350f
+    const val DAMP_PRESS = 0.6f
+    const val STIFF_PRESS = 400f
+    const val DAMP_POUR = 0.72f
+    const val STIFF_POUR = 260f
+
+    fun <T> standard(): SpringSpec<T> = spring(dampingRatio = DAMP_STANDARD, stiffness = STIFF_STANDARD)
+    fun <T> press(): SpringSpec<T> = spring(dampingRatio = DAMP_PRESS, stiffness = STIFF_PRESS)
+    fun <T> pour(): SpringSpec<T> = spring(dampingRatio = DAMP_POUR, stiffness = STIFF_POUR)
+}
+
+/** Render quality presets for low-end devices. */
+enum class GlassQuality(val refractionScale: Float, val blurAllowed: Boolean, val dispersionScale: Float) {
+    LOW(0.35f, false, 0.4f),
+    MEDIUM(0.7f, true, 0.7f),
+    HIGH(1f, true, 1f)
+}
+
+/**
+ * The glass material spec. Every LiquidSurface reads this (or a local override).
+ * Tint is a white/black veil over the refracted backdrop; colour never hardcoded beyond the veil.
+ */
+@Immutable
+data class GlassSpec(
+    val blur: Dp = 22.dp,
+    val refraction: Dp = 16.dp,
+    val dispersion: Float = 0.09f,
+    val exponent: Float = 4.5f,
+    val rimWidth: Dp = 1.5.dp,
+    val tintLight: Float = 0.087f,
+    val tintDark: Float = 0.13f,
+    val highlightAlpha: Float = 0.08f,
+    val shadowAlpha: Float = 0.08f,
+    val shadowBlur: Dp = 24.dp,
+    val shadowOffsetY: Dp = 12.dp,
+    val quality: GlassQuality = GlassQuality.HIGH,
+    val shaderEnabled: Boolean = true
+) {
+    val refractionPxScale: Float get() = refraction.value * quality.refractionScale
+}
+
+val DefaultGlassSpec = GlassSpec()
+
+val LocalGlassSpec = staticCompositionLocalOf { DefaultGlassSpec }
+
+fun GlassSpec.withQuality(q: GlassQuality): GlassSpec =
+    if (q == quality) this else copy(quality = q, shaderEnabled = q != GlassQuality.LOW || shaderEnabled)
+
+/** Shifts a colour along the hue wheel (degrees) keeping saturation/value. */
+fun Color.shiftHue(degrees: Float, satur: Float = 1f, value: Float = 1f): Color {
+    val hsv = FloatArray(3)
+    AndroidColor.colorToHSV(toArgb(), hsv)
+    hsv[0] = (hsv[0] + degrees + 360f) % 360f
+    hsv[1] = (hsv[1] * satur).coerceIn(0f, 1f)
+    hsv[2] = (hsv[2] * value).coerceIn(0f, 1f)
+    return Color(AndroidColor.HSVToColor(hsv)).copy(alpha = alpha)
+}
+
+private fun Color.toArgb(): Int = android.graphics.Color.argb(
+    (alpha * 255f + 0.5f).toInt(), (red * 255f + 0.5f).toInt(), (green * 255f + 0.5f).toInt(), (blue * 255f + 0.5f).toInt()
+)
+
+/** Average of a list of colours — how a glass rim learns what sits beneath it. */
+fun averageColors(colors: List<Color>): Color {
+    if (colors.isEmpty()) return Color(0xFFB8AFA2)
+    var r = 0f; var g = 0f; var b = 0f
+    for (c in colors) { r += c.red; g += c.green; b += c.blue }
+    val n = colors.size.toFloat()
+    return Color(r / n, g / n, b / n, 1f)
+}
+
+@Composable
+fun FluidLensTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    glass: GlassSpec = DefaultGlassSpec,
+    content: @Composable () -> Unit
+) {
+    val fluid = if (darkTheme) DarkFluidColors else LightFluidColors
+    val scheme = if (darkTheme) {
+        darkColorScheme(
+            primary = Color(0xFFBFA98A), onPrimary = Color(0xFF231B10),
+            background = fluid.backdrop, onBackground = fluid.ink, surface = fluid.backdrop, onSurface = fluid.ink
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF7A5C3E), onPrimary = Color(0xFFFFF8EF),
+            background = fluid.backdrop, onBackground = fluid.ink, surface = fluid.backdrop, onSurface = fluid.ink
+        )
+    }
+    CompositionLocalProvider(LocalFluidColors provides fluid, LocalGlassSpec provides glass) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
+}
