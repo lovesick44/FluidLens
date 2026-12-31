@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -227,7 +228,7 @@ fun MomentsScreen(
                             castShadow = false,
                             contentPadding = PaddingValues(horizontal = 12.dp)
                         ) {
-                            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = albumPhotos.size.toString() +
                                         (if (albumPhotos.size == 1) " photo" else " photos"),
@@ -252,7 +253,7 @@ fun MomentsScreen(
                             onClick = { onOpen(cover, coverIndex) },
                             contentPadding = PaddingValues(horizontal = 18.dp)
                         ) {
-                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                            Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                                 Text(
                                     text = album,
                                     color = colors.ink,

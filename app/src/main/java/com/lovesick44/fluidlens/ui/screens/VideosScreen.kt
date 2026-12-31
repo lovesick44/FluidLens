@@ -110,7 +110,7 @@ fun VideosScreen(
                         castShadow = false,
                         contentPadding = PaddingValues(horizontal = 12.dp)
                     ) {
-                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = video.durationLabel,
                                 color = colors.ink,

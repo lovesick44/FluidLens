@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -112,7 +113,7 @@ fun HomeScreen(
                         castShadow = false,
                         contentPadding = PaddingValues(horizontal = 14.dp)
                     ) {
-                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "On this day",
                                 color = colors.ink,
@@ -136,7 +137,7 @@ fun HomeScreen(
                         onClick = { onOpen(featured, 0) },
                         contentPadding = PaddingValues(horizontal = 18.dp)
                     ) {
-                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                        Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                             Text(
                                 text = featured.title,
                                 color = colors.ink,
