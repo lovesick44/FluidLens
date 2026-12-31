@@ -249,7 +249,7 @@ fun HomeScreen(
                                 .height(164.dp)
                                 .squircle(30.dp)
                                 .combinedClickable(
-                                    interaction = interaction,
+                                    interactionSource = interaction,
                                     indication = null,
                                     onClick = { onOpen(photo, index) }
                                 )

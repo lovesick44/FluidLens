@@ -240,9 +240,18 @@ object GalleryRepository {
             val swatches = raw.sortedByDescending { it.population }.map { Color(it.rgb) }.distinct().take(4)
             if (raw.isEmpty() || swatches.isEmpty()) return@runCatching NeutralTone
             val total = raw.sumOf { it.population.toDouble() }.coerceAtLeast(1.0)
-            val r = (raw.sumOf { it.red * it.population.toDouble() } / total / 255.0).toFloat()
-            val g = (raw.sumOf { it.green * it.population.toDouble() } / total / 255.0).toFloat()
-            val b = (raw.sumOf { it.blue * it.population.toDouble() } / total / 255.0).toFloat()
+            var rAcc = 0.0
+            var gAcc = 0.0
+            var bAcc = 0.0
+            raw.forEach { s ->
+                val w = s.population.toDouble()
+                rAcc += android.graphics.Color.red(s.rgb) * w
+                gAcc += android.graphics.Color.green(s.rgb) * w
+                bAcc += android.graphics.Color.blue(s.rgb) * w
+            }
+            val r = (rAcc / total / 255.0).toFloat()
+            val g = (gAcc / total / 255.0).toFloat()
+            val b = (bAcc / total / 255.0).toFloat()
             PhotoTone(Color(r, g, b, 1f), swatches)
         }.getOrDefault(NeutralTone)
     }
