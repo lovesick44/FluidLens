@@ -193,15 +193,10 @@ fun PhotoDetailScreen(
     // Orientation: each tap of the rotate button turns the photo a further 90 degrees, so the
     // photo turns inside the full-screen frame (0..3 quarter turns). Resets per photo.
     var quarterTurns by remember(photo.id) { mutableIntStateOf(0) }
-    // Trash confirmation: the solid sheet is shown while this is true.
-    var confirmDelete by remember { mutableStateOf(false) }
-    // Chrome auto-hides after a short moment unless pinned; a tap brings it back.
-    LaunchedEffect(chromeTick, slideshow, pinned) {
-        if (chromeVisible && !pinned) {
-            delay(hideSec * 1000L)
-            chromeVisible = false
-        }
-    }
+    // Trash confirmation: the solid sheet is shown while this is true. Keyed to the photo, so if
+    // the photo changes underneath (slideshow, prev / next) the sheet closes instead of letting
+    // "Move to trash?" confirm a different photo than the one it was opened for.
+    var confirmDelete by remember(photo.id) { mutableStateOf(false) }
 
     // Top bar lift: a few px up, computed from this device's screen and camera cutout geometry
     // (see rememberViewerTopLift) so it stays clear of the notch on any phone.
@@ -227,6 +222,15 @@ fun PhotoDetailScreen(
     var panX by remember(photo.id) { mutableFloatStateOf(0f) }
     var panY by remember(photo.id) { mutableFloatStateOf(0f) }
     var lastTapMs by remember(photo.id) { mutableLongStateOf(0L) }
+
+    // Chrome auto-hides after a short moment unless pinned; a tap brings it back. Never while a
+    // sheet is open, so the controls are still there when the sheet closes.
+    LaunchedEffect(chromeTick, slideshow, pinned, chromeVisible, confirmDelete, sheetOpen) {
+        if (chromeVisible && !pinned && !confirmDelete && !sheetOpen) {
+            delay(hideSec * 1000L)
+            chromeVisible = false
+        }
+    }
 
     // Latest neighbours and callbacks, so the long-lived gesture coroutine never holds a stale one.
     val nextRef by rememberUpdatedState(nextPhoto)
@@ -277,9 +281,16 @@ fun PhotoDetailScreen(
     val goPrev: () -> Unit = { navigate(-1, 0f, 0f) }
 
     // Slideshow: advance to the next photo every slideshowSec seconds; the overlay wraps around.
-    LaunchedEffect(slideshow, photo.id, slideshowSec) {
-        if (slideshow) {
+    // Paused while the info sheet or the trash confirmation is open (so the photo can never change
+    // under an open sheet), and retried if a manual page turn is still animating when the timer
+    // fires - the timer is never simply dropped, so the slideshow cannot stall.
+    LaunchedEffect(slideshow, photo.id, slideshowSec, confirmDelete, sheetOpen) {
+        if (slideshow && !confirmDelete && !sheetOpen) {
             delay(slideshowSec * 1000L)
+            // A manual page turn may still be animating: wait for it to settle rather than
+            // dropping the tick (navigate() ignores calls while transitioning). Cancelled by the
+            // effect lifecycle if the photo changes or a sheet opens meanwhile.
+            while (transitioning) delay(150L)
             goNext()
         }
     }
@@ -806,7 +817,10 @@ fun PhotoDetailScreen(
             onConfirm = {
                 confirmDelete = false
                 slideshow = false
-                onTrash(listOf(photo.toFile()))
+                // Capture the reviewed photo: the sheet is keyed to photo.id, so this is the one
+                // the user saw when they opened the confirmation.
+                val target = photo
+                onTrash(listOf(target.toFile()))
                 goNext()
             },
             modifier = Modifier.fillMaxSize()

@@ -3,12 +3,14 @@ package com.lovesick44.fluidlens.data
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Environment
+import android.util.Log
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 
 /** One real file moved into FluidLens' own trash folder, waiting to be restored or deleted. */
@@ -36,17 +38,41 @@ object TrashStore {
     }
 
     private fun indexFile(context: Context) = File(context.filesDir, "trash_index.json")
+    private fun backupFile(context: Context) = File(context.filesDir, "trash_index.json.bak")
 
+    /**
+     * Reads the trash index. A missing, truncated or otherwise unreadable primary falls back to
+     * the previous good index (.bak); when both are unusable the index is rebuilt from the files
+     * actually sitting in the trash folder (restore then falls back to Pictures) and written back,
+     * so a crash or corruption can never make trashed files invisible.
+     */
     fun list(context: Context): List<TrashItem> {
         val f = indexFile(context)
-        if (!f.exists()) return emptyList()
-        val out = ArrayList<TrashItem>()
-        runCatching {
-            val arr = JSONArray(f.readText())
+        val bak = backupFile(context)
+        val primaryText = if (f.exists()) runCatching { f.readText() }.getOrNull() else null
+        val primary = primaryText?.let { parseIndex(it) }
+        if (primary != null) return primary.filter { File(it.trashedPath).exists() }.sortedByDescending { it.deletedAt }
+        val backupText = if (bak.exists()) runCatching { bak.readText() }.getOrNull() else null
+        val backup = backupText?.let { parseIndex(it) }
+        if (backup != null) {
+            val alive = backup.filter { File(it.trashedPath).exists() }
+            if (primaryText != null) save(context, alive)
+            return alive.sortedByDescending { it.deletedAt }
+        }
+        val rebuilt = rebuildFromDisk(context)
+        if (primaryText != null || backupText != null || rebuilt.isNotEmpty()) save(context, rebuilt)
+        return rebuilt.sortedByDescending { it.deletedAt }
+    }
+
+    /** Parses an index JSON array. Returns null when the text is not a readable JSON array. */
+    private fun parseIndex(text: String): List<TrashItem>? {
+        return try {
+            val arr = JSONArray(text)
+            val out = ArrayList<TrashItem>()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val path = o.optString("trashedPath")
-                if (path.isEmpty() || !File(path).exists()) continue
+                if (path.isEmpty()) continue
                 out += TrashItem(
                     id = o.optString("id"),
                     name = o.optString("name"),
@@ -57,10 +83,48 @@ object TrashStore {
                     deletedAt = o.optLong("deletedAt")
                 )
             }
+            out
+        } catch (_: Exception) {
+            null
         }
-        return out.sortedByDescending { it.deletedAt }
     }
 
+    /**
+     * Rebuilds index entries from the files in the trash folder. Trashed files are named
+     * "<id>_<original name>", so the id and name can be recovered; the original path is unknown
+     * and restore puts the file back under Pictures.
+     */
+    private fun rebuildFromDisk(context: Context): List<TrashItem> {
+        val files = trashDir(context).listFiles() ?: return emptyList()
+        val out = ArrayList<TrashItem>()
+        for (file in files) {
+            if (!file.isFile) continue
+            val n = file.name
+            val cut = n.indexOf('_')
+            if (cut <= 0 || cut >= n.length - 1) continue
+            val id = n.substring(0, cut)
+            val name = n.substring(cut + 1)
+            val ext = name.substringAfterLast('.', "").lowercase()
+            out += TrashItem(
+                id = id,
+                name = name,
+                originalPath = "",
+                trashedPath = file.absolutePath,
+                album = "Pictures",
+                isVideo = ext in VIDEO_EXTENSIONS,
+                deletedAt = file.lastModified()
+            )
+        }
+        return out
+    }
+
+    private val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "mov", "webm", "3gp", "m4v", "avi")
+
+    /**
+     * Writes the index atomically: the JSON goes to a .tmp file (flushed and synced), the previous
+     * good index is kept as .bak, then the temp file is renamed over the primary. A crash at any
+     * point leaves either the old index, the new index, or a .bak that list() falls back to.
+     */
     private fun save(context: Context, items: List<TrashItem>) {
         runCatching {
             val arr = JSONArray()
@@ -75,8 +139,26 @@ object TrashStore {
                     put("deletedAt", t.deletedAt)
                 })
             }
-            indexFile(context).writeText(arr.toString())
-        }
+            val text = arr.toString()
+            val target = indexFile(context)
+            val bak = backupFile(context)
+            val tmp = File(target.parentFile, target.name + ".tmp")
+            FileOutputStream(tmp).use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.flush()
+                runCatching { out.fd.sync() }
+            }
+            if (target.exists()) {
+                runCatching {
+                    if (bak.exists()) bak.delete()
+                    if (!target.renameTo(bak)) target.copyTo(bak, overwrite = true)
+                }
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                runCatching { tmp.delete() }
+            }
+        }.onFailure { Log.w("FluidLens", "trash index save failed", it) }
     }
 
     suspend fun trash(context: Context, files: List<GalleryFile>): TransferResult = withContext(Dispatchers.IO) {

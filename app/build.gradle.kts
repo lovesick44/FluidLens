@@ -12,8 +12,8 @@ android {
         applicationId = "com.lovesick44.fluidlens"
         minSdk = 34
         targetSdk = 35
-        versionCode = 26
-        versionName = "0.6.9"
+        versionCode = 27
+        versionName = "0.6.10"
     }
 
     signingConfigs {
@@ -35,6 +35,13 @@ android {
             if (file("fluidlens-signing.jks").exists()) {
                 signingConfig = signingConfigs.getByName("fluidlens")
             }
+        }
+        // Dev build: identical to debug but with its own application id and "-dev" version
+        // suffix, so it installs alongside the stable Fluid Lens and updates itself in place.
+        create("dev") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
         }
     }
     compileOptions {

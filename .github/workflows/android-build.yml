@@ -2,12 +2,14 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     tags: ["v*"]
   workflow_dispatch:
 
+# Least privilege by default: the build job only reads the repo. Only the release job gets a
+# write token, and only to upload the release assets.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -16,37 +18,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      # The APK is signed with a fixed key kept in the repo, so every build shares one
-      # signature and Obtainium can update the app in place. On the first push to main without
-      # the key, create it and commit it back (pushes made with GITHUB_TOKEN do not retrigger CI).
-      - name: Ensure persistent signing key
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      # The APKs are signed with a fixed key kept in the repo, so every build shares one
+      # signature and Obtainium can update the app in place. It must stay checked in; CI never
+      # creates or commits it (the build job has no write access).
+      - name: Check persistent signing key
         run: |
           if [ ! -f app/fluidlens-signing.jks ]; then
-            keytool -genkeypair -keystore app/fluidlens-signing.jks -storetype PKCS12 \
-              -alias fluidlens -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass fluidlens -keypass fluidlens \
-              -dname "CN=Fluid Lens, O=FluidLens, C=US"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add app/fluidlens-signing.jks
-            git commit -m "Add persistent signing key for Obtainium in-place updates"
-            git fetch origin main
-            git rebase FETCH_HEAD
-            git push origin HEAD:main
-          fi
-
-      - name: Require signing key on release tags
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          if [ ! -f app/fluidlens-signing.jks ]; then
-            echo "::error::app/fluidlens-signing.jks is missing on this commit - tag the latest main instead"
+            echo "::error::app/fluidlens-signing.jks is missing on this commit - it must stay checked in so Obtainium can update in place"
             exit 1
           fi
 
@@ -54,22 +39,49 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon
+      # Two APKs from one build:
+      #  - debug: stable, com.lovesick44.fluidlens ("Fluid Lens")
+      #  - dev:   com.lovesick44.fluidlens.dev, versionName "-dev", label "Fluid Lens Dev",
+      #           installs alongside the stable app and updates itself in place.
+      - name: Build debug APKs (stable + dev)
+        run: gradle :app:assembleDebug :app:assembleDev --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
-          name: fluidlens-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: fluidlens-debug-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/dev/app-dev.apk
 
-      - name: Publish release APK
-        if: startsWith(github.ref, 'refs/tags/v')
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fluidlens-debug-apks
+          path: apks
+
+      - name: Publish release APKs
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/FluidLens.apk
+          set -euo pipefail
+          STABLE="$(find apks -name 'app-debug.apk' -print -quit)"
+          DEV="$(find apks -name 'app-dev.apk' -print -quit)"
+          if [ -z "$STABLE" ] || [ -z "$DEV" ]; then
+            echo "::error::Expected both app-debug.apk and app-dev.apk in the build artifact"
+            find apks -type f || true
+            exit 1
+          fi
+          cp "$STABLE" FluidLens.apk
+          cp "$DEV" dev-FluidLens.apk
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "Fluid Lens ${TAG#v}" --generate-notes
           fi
-          gh release upload "$TAG" app/build/outputs/apk/debug/FluidLens.apk --clobber
+          gh release upload "$TAG" FluidLens.apk dev-FluidLens.apk --clobber

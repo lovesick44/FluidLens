@@ -83,7 +83,11 @@ object GalleryOps {
         val safe = cleanFolderName(rawName)
         if (safe.isEmpty()) return@withContext null
         val dir = File(picturesPath(), safe)
-        if (!dir.exists() && !dir.mkdirs()) return@withContext null
+        // The cleaned name must land on a direct child of Pictures: refuse anything that resolves
+        // elsewhere, and never hand back a plain file or a symlink as a destination folder.
+        if (!isDirectChildOfPictures(dir)) return@withContext null
+        if (dir.exists()) return@withContext if (dir.isDirectory) dir.absolutePath else null
+        if (!dir.mkdirs()) return@withContext null
         dir.absolutePath
     }
 
@@ -211,8 +215,14 @@ object GalleryOps {
     suspend fun mergeFolders(context: Context, folders: List<String>, destName: String): TransferResult =
         withContext(Dispatchers.IO) {
             val clean = cleanFolderName(destName).ifEmpty { "Merged" }
-            val existing = folders.firstOrNull { File(it).name.equals(clean, ignoreCase = true) }
+            val existing = folders.firstOrNull { File(it).isDirectory && File(it).name.equals(clean, ignoreCase = true) }
             val destDir = if (existing != null) File(existing) else File(picturesPath(), clean)
+            if (existing == null && !isDirectChildOfPictures(destDir)) {
+                return@withContext TransferResult("", 0, 0, listOf("Invalid folder name"))
+            }
+            if (destDir.exists() && !destDir.isDirectory) {
+                return@withContext TransferResult("", 0, 0, listOf("A file with that name already exists"))
+            }
             if (!destDir.exists()) destDir.mkdirs()
             val destCanon = canonical(destDir)
             var moved = 0
@@ -254,9 +264,16 @@ object GalleryOps {
 
     // ---------- file helpers ----------
 
+    /**
+     * Turns a user-typed folder name into a single safe path segment. Returns "" when nothing
+     * usable is left (empty name, "." / "..", only dots / spaces / control characters).
+     * Reserved characters become "_", control characters are dropped, trailing dots and spaces
+     * are stripped (Android / FAT reject them) and the length is capped.
+     */
     private fun cleanFolderName(raw: String): String {
         val out = StringBuilder()
         for (ch in raw.trim()) {
+            if (ch.isISOControl()) continue
             out.append(
                 when (ch) {
                     '/', '\\', ':', '*', '?', '"', '<', '>', '|' -> '_'
@@ -264,8 +281,27 @@ object GalleryOps {
                 }
             )
         }
-        return out.toString()
+        var name = out.toString().trim().trimEnd('.', ' ')
+        if (name.length > MAX_FOLDER_NAME) name = name.substring(0, MAX_FOLDER_NAME).trimEnd('.', ' ')
+        if (name.isEmpty() || name == "." || name == "..") return ""
+        return name
     }
+
+    /**
+     * True when [dir] resolves to a direct child of the public Pictures folder. Blocks "."
+     * / ".." / separator tricks and any path that canonicalises outside Pictures.
+     */
+    private fun isDirectChildOfPictures(dir: File): Boolean {
+        val picsPath = picturesPath()
+        if (picsPath.isEmpty()) return false
+        val pics = canonical(File(picsPath))
+        val target = canonical(dir)
+        if (!target.startsWith(pics + File.separator)) return false
+        val parent = dir.parentFile ?: return false
+        return canonical(parent) == pics
+    }
+
+    private const val MAX_FOLDER_NAME = 80
 
     private fun canonical(file: File): String =
         try {
