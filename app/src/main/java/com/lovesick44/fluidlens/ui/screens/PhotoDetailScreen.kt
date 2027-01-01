@@ -7,13 +7,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,13 +18,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -65,11 +60,13 @@ import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 /**
- * Photo Detail for a real gallery photo. The image pours up out of its thumbnail (enter spring
- * on scale + corner radius; dismissing reverses), chrome is an auto-hiding glass pill, and swiping
- * up pours a glass info sheet up from the bottom. Swiping down (or the back chip) dismisses.
+ * Full-screen Photo Detail for a real gallery photo. The image fills the screen edge to edge; the
+ * chrome is an auto-hiding single row of floating glass circles top and bottom. Swipe left / right
+ * to move to the next / previous photo, swipe up for the glass info sheet, swipe down to close it
+ * (or dismiss when it is already closed). A tap toggles the chrome.
  */
 @Composable
 fun PhotoDetailScreen(
@@ -83,14 +80,13 @@ fun PhotoDetailScreen(
 ) {
     val colors = LocalFluidColors.current
     val tone = tones[photo.key]
-    // Enter "pour" progress: 0 = thumbnail-sized, 1 = full. Shared-element stand-in using the
-    // pour spring on scale and corner radius (reverses when the screen leaves).
-    val pour = remember(photo.id) { Animatable(0f) }
-    LaunchedEffect(photo.id) {
+    // Enter "pour" progress: 0 = thumbnail-sized, 1 = full. Runs once when the viewer opens so
+    // swiping between photos stays steady instead of re-pouring on every photo.
+    val pour = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
         pour.animateTo(1f, FluidMotion.pour())
     }
     val p = pour.value
-    val imageRadius = 30.dp + (6.dp * p)
     val imageScale = 0.74f + 0.26f * p
     val imageOffsetY = 90.dp * (1f - p)
 
@@ -105,15 +101,38 @@ fun PhotoDetailScreen(
             chromeVisible = false
         }
     }
+
+    // Swipe / arrow navigation: remember which way the new photo should slide in from
+    // (+1 = from the right after Next, -1 = from the left after Prev).
+    var enterDir by remember { mutableIntStateOf(0) }
+    val goNext: () -> Unit = {
+        enterDir = 1
+        onNext()
+    }
+    val goPrev: () -> Unit = {
+        enterDir = -1
+        onPrev()
+    }
+    val slideX = remember(photo.id) { Animatable(0f) }
+    LaunchedEffect(photo.id) {
+        val dir = enterDir
+        enterDir = 0
+        if (dir != 0) {
+            slideX.snapTo(dir * 240f)
+            slideX.animateTo(0f, FluidMotion.standard())
+        }
+    }
+
     // Slideshow: advance to the next photo every 3 seconds; the overlay wraps around.
     LaunchedEffect(slideshow, photo.id) {
         if (slideshow) {
             delay(3000)
-            onNext()
+            goNext()
         }
     }
 
     var sheetOpen by remember(photo.id) { mutableStateOf(false) }
+    var dragX by remember(photo.id) { mutableFloatStateOf(0f) }
     var dragY by remember(photo.id) { mutableFloatStateOf(0f) }
     val sheetProgress by animateFloatAsState(
         targetValue = if (sheetOpen) 1f else 0f,
@@ -132,34 +151,45 @@ fun PhotoDetailScreen(
                 )
             )
     ) {
-        // Full-bleed real photo with pour-in scale/radius.
+        // Edge-to-edge photo. Horizontal drag moves to the next / previous photo; vertical drag
+        // opens the info sheet (up) or closes it / dismisses (down). A tap toggles the chrome.
         Box(
             Modifier
                 .fillMaxSize()
                 .pointerInput(photo.id) {
-                    detectVerticalDragGestures(
-                        onDragStart = { dragY = 0f },
-                        onDragEnd = {
-                            if (dragY < -110f) sheetOpen = true
-                            else if (dragY > 110f) {
-                                if (sheetOpen) sheetOpen = false else onDismiss()
-                            }
+                    detectDragGestures(
+                        onDragStart = {
+                            dragX = 0f
                             dragY = 0f
                         },
-                        onDragCancel = { dragY = 0f },
-                        onVerticalDrag = { change, amount ->
+                        onDragEnd = {
+                            if (abs(dragX) > abs(dragY) && abs(dragX) > 90f) {
+                                if (dragX < 0f) goNext() else goPrev()
+                            } else if (dragY < -110f) {
+                                sheetOpen = true
+                            } else if (dragY > 110f) {
+                                if (sheetOpen) sheetOpen = false else onDismiss()
+                            }
+                            dragX = 0f
+                            dragY = 0f
+                        },
+                        onDragCancel = {
+                            dragX = 0f
+                            dragY = 0f
+                        },
+                        onDrag = { change, amount ->
                             change.consume()
-                            dragY = (dragY + amount).coerceIn(-420f, 260f)
+                            dragX = (dragX + amount.x).coerceIn(-360f, 360f)
+                            dragY = (dragY + amount.y).coerceIn(-420f, 260f)
                         }
                     )
                 }
                 .graphicsLayer {
                     scaleX = imageScale
                     scaleY = imageScale
+                    translationX = slideX.value + dragX * 0.4f
                     translationY = with(density) { imageOffsetY.toPx() } + dragY * 0.25f
                 }
-                .padding(12.dp)
-                .squircle(imageRadius)
                 .combinedClickable(
                     interactionSource = tapInteraction,
                     indication = null,
@@ -213,7 +243,7 @@ fun PhotoDetailScreen(
             }
         }
 
-        // Bottom glass chrome: previous / slideshow play-pause / next; fades with the top chrome.
+        // Bottom glass chrome: previous / slideshow play-pause / next; single row, fades with the top.
         AnimatedVisibility(
             visible = chromeVisible,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -233,7 +263,7 @@ fun PhotoDetailScreen(
                     backdrop = backdrop,
                     contentAverage = tone.average,
                     glyph = { tint, sw -> drawBackGlyph(tint, sw) },
-                    onClick = onPrev,
+                    onClick = goPrev,
                     size = 40.dp
                 )
                 // Slideshow toggle: play glyph when off, pause glyph when running (full ink while on).
@@ -251,14 +281,15 @@ fun PhotoDetailScreen(
                     backdrop = backdrop,
                     contentAverage = tone.average,
                     glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
-                    onClick = onNext,
+                    onClick = goNext,
                     size = 40.dp
                 )
             }
         }
 
-        // Pour-up glass info sheet. Tracks sheetProgress; while dragging it follows the finger.
-        val sheetHeight = 316.dp
+        // Glass info sheet: grabber, title, real metadata tiles (album / date / size) and the
+        // palette swatches Coil extracted. Pours up with sheetProgress and follows the finger.
+        val sheetHeight = 224.dp
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -273,54 +304,108 @@ fun PhotoDetailScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(sheetHeight),
-                radius = 34.dp,
+                radius = 30.dp,
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = tone.average,
-                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 20.dp)
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
             ) {
                 Column(Modifier.fillMaxSize()) {
                     // Grabber
                     Box(
                         Modifier
                             .align(Alignment.CenterHorizontally)
-                            .width(42.dp)
-                            .height(5.dp)
-                            .squircle(3.dp)
+                            .width(38.dp)
+                            .height(4.dp)
+                            .squircle(2.dp)
                             .background(colors.ink.copy(alpha = 0.22f))
                     )
-                    Spacer(Modifier.height(18.dp))
-                    Text(photo.title, color = colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(14.dp))
                     Text(
-                        text = photo.album + "  \u00B7  " + photo.date.toString() + "  \u00B7  " + photo.sizeLabel,
-                        color = colors.inkSoft,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1
+                        text = photo.title,
+                        color = colors.ink,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(18.dp))
-                    // Palette strip: the dominant colours Coil's palette found in this photo.
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        tone.swatches.forEach { col ->
-                            Box(
-                                Modifier
-                                    .width(34.dp)
-                                    .height(34.dp)
-                                    .squircle(11.dp)
-                                    .background(col)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(5.dp))
                     Text(
-                        text = "From your device gallery. The glass chrome above refracts this photo's own palette; the sheet pours up with the pour spring (0.72 / 260).",
+                        text = photo.album,
                         color = colors.inkSoft,
                         fontSize = 12.sp,
-                        lineHeight = 17.sp
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(14.dp))
+                    // Metadata tiles: album / date / file size.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MetaTile("Album", photo.album, Modifier.weight(1f))
+                        MetaTile("Date", photo.date.toString(), Modifier.weight(0.9f))
+                        MetaTile("Size", photo.sizeLabel, Modifier.weight(0.7f))
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    // Palette strip: the dominant colours Coil's palette found in this photo.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "PALETTE",
+                            color = colors.inkSoft,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.1.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            tone.swatches.forEach { col ->
+                                Box(
+                                    Modifier
+                                        .width(22.dp)
+                                        .height(22.dp)
+                                        .squircle(7.dp)
+                                        .background(col)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** Small soft tile inside the info sheet: uppercase micro-label above a single-line value. */
+@Composable
+private fun MetaTile(label: String, value: String, modifier: Modifier = Modifier) {
+    val colors = LocalFluidColors.current
+    Column(
+        modifier = modifier
+            .squircle(14.dp)
+            .background(colors.ink.copy(alpha = 0.07f))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = label.uppercase(),
+            color = colors.inkSoft,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.sp,
+            maxLines = 1
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = value,
+            color = colors.ink,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

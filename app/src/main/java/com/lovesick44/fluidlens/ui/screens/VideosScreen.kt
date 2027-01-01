@@ -11,7 +11,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +59,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +98,7 @@ import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 /**
  * Videos: a stack of pill cards, each showing a real poster frame decoded from the device clip
@@ -493,23 +498,42 @@ fun VideoPlayerScreen(
             .fillMaxSize()
             .background(Color(0xFF0B0A09))
     ) {
-        // Real video pane in a squircle.
+        // Edge-to-edge video pane: fills the whole screen, no inset or rounded frame.
         AndroidView(
             factory = { videoView },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(8.dp)
-                .squircle(32.dp)
+            modifier = Modifier.fillMaxSize()
         )
 
-        // Tap anywhere on the video to toggle the chrome; a tap while visible restarts the timer.
+        // Full-screen gesture layer: swipe left / right for the next / previous clip, tap to toggle
+        // the chrome (a tap while it is visible restarts the auto-hide timer).
         Box(
             Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
-                    detectTapGestures {
-                        chromeVisible = !chromeVisible
-                        if (chromeVisible) chromeTick++
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var dx = 0f
+                        var dy = 0f
+                        drag(down.id) { change ->
+                            val delta = change.positionChange()
+                            dx += delta.x
+                            dy += delta.y
+                            change.consume()
+                        }
+                        if (abs(dx) > 80f && abs(dx) > abs(dy)) {
+                            poke()
+                            if (items.isNotEmpty()) {
+                                playing = true
+                                index = if (dx < 0f) {
+                                    (index + 1) % items.size
+                                } else {
+                                    (index - 1 + items.size) % items.size
+                                }
+                            }
+                        } else if (abs(dx) < 24f && abs(dy) < 24f) {
+                            chromeVisible = !chromeVisible
+                            if (chromeVisible) chromeTick++
+                        }
                     }
                 }
         )
