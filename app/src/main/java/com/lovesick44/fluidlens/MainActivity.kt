@@ -48,6 +48,7 @@ import com.lovesick44.fluidlens.data.GalleryPhoto
 import com.lovesick44.fluidlens.data.GalleryRepository
 import com.lovesick44.fluidlens.data.GalleryVideo
 import com.lovesick44.fluidlens.data.Prefs
+import com.lovesick44.fluidlens.data.ToneSampling
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.TrashStore
 import com.lovesick44.fluidlens.data.runTransferOp
@@ -81,6 +82,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -219,23 +221,38 @@ private fun AppScaffold(
     val folders = remember(photos, videos) { GalleryOps.destinationFolders(photos, videos) }
     val scope = rememberCoroutineScope()
 
-    // Sample each new photo once through Coil's palette (72px rendition, 4 at a time, main-thread
-    // writes). Videos are left on the neutral tone: decoding a frame of every clip just to tint a
-    // placeholder made the Videos tab crawl, and their posters cover the tile within a frame or two.
+    // Sample each new photo once through Coil's palette (72px rendition, main-thread writes).
+    // Only the photos the first screenful, the dock and the backdrops actually show are decoded
+    // straight away; the rest of a newly imported library is filled in by a deferred pass that
+    // waits for the UI to settle and runs two at a time, so tone sampling never competes with the
+    // first scroll. Videos are left on the neutral tone: decoding a frame of every clip just to
+    // tint a placeholder made the Videos tab crawl, and their posters cover the tile within a
+    // frame or two.
     LaunchedEffect(photos) {
-        val items = ArrayList<Triple<String, Any, Long?>>()
-        photos.forEach { p -> if (p.key !in tonedKeys) items += Triple(p.key, p.uri, null) }
-        items.chunked(4).forEach { chunk ->
-            val results = coroutineScope {
-                chunk.map { item ->
-                    async(Dispatchers.IO) { item.first to GalleryRepository.tone(context, item.second, item.third) }
-                }.awaitAll()
-            }
-            results.forEach { pair ->
-                tones.put(pair.first, pair.second)
-                tonedKeys.add(pair.first)
+        val untoned = ArrayList<Triple<String, Any, Long?>>()
+        photos.forEach { p -> if (p.key !in tonedKeys) untoned += Triple(p.key, p.uri, null) }
+        if (untoned.isEmpty()) return@LaunchedEffect
+
+        suspend fun sample(batch: List<Triple<String, Any, Long?>>, concurrency: Int, gapMs: Long) {
+            batch.chunked(concurrency).forEach { chunk ->
+                val results = coroutineScope {
+                    chunk.map { item ->
+                        async(Dispatchers.IO) { item.first to GalleryRepository.tone(context, item.second, item.third) }
+                    }.awaitAll()
+                }
+                results.forEach { pair ->
+                    tones.put(pair.first, pair.second)
+                    tonedKeys.add(pair.first)
+                }
+                if (gapMs > 0) delay(gapMs)
             }
         }
+
+        val (priority, bulk) = ToneSampling.split(untoned)
+        sample(priority, ToneSampling.PRIORITY_CONCURRENCY, gapMs = 0)
+        if (bulk.isEmpty()) return@LaunchedEffect
+        delay(ToneSampling.SETTLE_DELAY_MS)
+        sample(bulk, ToneSampling.BULK_CONCURRENCY, ToneSampling.BULK_GAP_MS)
     }
 
     // No bundled demo photos: without access, show the permission gate instead of fake content.

@@ -187,6 +187,32 @@ class ToneStore {
     }
 }
 
+/**
+ * How the background colour-tone pass is paced. The photos the first screenful, the dock and the
+ * backdrops actually show are sampled straight away; the rest of a newly imported library is
+ * filled in by a deferred pass that waits for the UI to settle and runs two at a time, so tone
+ * sampling does not compete with the first scroll. Every photo is still sampled eventually.
+ */
+internal object ToneSampling {
+    /** Enough to cover the dock (12), the backdrops (9–12) and a first screenful of grid tiles. */
+    const val PRIORITY = 24
+    const val PRIORITY_CONCURRENCY = 4
+    const val BULK_CONCURRENCY = 2
+    /** Pause before the bulk pass starts, giving the pour transition and first frame room. */
+    const val SETTLE_DELAY_MS = 1_200L
+    /** Small breather between bulk chunks so decode work never monopolises the IO dispatcher. */
+    const val BULK_GAP_MS = 15L
+
+    /**
+     * Splits the un-toned photos, in gallery order, into the ones shown immediately and the
+     * deferred bulk. This is a strict partition: nothing is dropped and nothing is repeated.
+     */
+    fun <T> split(untoned: List<T>): Pair<List<T>, List<T>> {
+        if (untoned.size <= PRIORITY) return untoned to emptyList()
+        return untoned.subList(0, PRIORITY).toList() to untoned.subList(PRIORITY, untoned.size).toList()
+    }
+}
+
 /** Reads the device gallery through MediaStore and derives tones through Coil's palette. */
 object GalleryRepository {
 
