@@ -2,9 +2,6 @@
 
 package com.lovesick44.fluidlens.ui.screens
 
-import android.content.Context
-import android.media.ExifInterface
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -89,9 +86,7 @@ import com.lovesick44.fluidlens.ui.glass.squircle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -220,17 +215,15 @@ fun PhotoDetailScreen(
     // Back closes the info sheet before it leaves the viewer.
     BackHandler(enabled = sheetOpen) { sheetOpen = false }
 
-    // Real EXIF read straight from the file: camera body and the exposure triangle, when present.
-    var cameraLine by remember(photo.id) { mutableStateOf("") }
-    var exposureLine by remember(photo.id) { mutableStateOf("") }
+    // Info sheet contents: built from the photo row and its palette first so the sheet has
+    // something to show immediately, then refreshed with EXIF, file size and modified time as
+    // soon as the IO read of the real file lands.
+    var mediaInfo by remember(photo.id, tone) { mutableStateOf(buildPhotoInfo(photo, tone)) }
     LaunchedEffect(photo.id) {
         val exif = withContext(Dispatchers.IO) { readPhotoExif(context, photo.uri) }
-        cameraLine = exif.first
-        exposureLine = exif.second
+        val facts = withContext(Dispatchers.IO) { readFileFacts(context, photo.path, photo.uri) }
+        mediaInfo = buildPhotoInfo(photo, tone, exif, facts.first, facts.second)
     }
-    // Format pill / tile: the real file extension (JPG, PNG, WEBP ...), blank when unknown.
-    val rawExt = if (photo.fileName.contains('.')) photo.fileName.substringAfterLast('.') else ""
-    val formatLabel = if (rawExt.length in 1..5) rawExt.uppercase(Locale.US) else ""
 
     Box(
         modifier = modifier
@@ -398,7 +391,7 @@ fun PhotoDetailScreen(
                 modifier = Modifier
                     .displayCutoutPadding()
                     .statusBarsPadding()
-                    .padding(top = 6.dp, start = 12.dp, end = 12.dp)
+                    .padding(top = 2.dp, start = 12.dp, end = 12.dp)
                     .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -548,144 +541,23 @@ fun PhotoDetailScreen(
             }
         }
 
-        // Glass info sheet: fully hidden below the screen until pulled up with a swipe. It wraps
-        // its content (no fixed height) so the redesigned info - title + format pill, album and
-        // date, pixel / megapixel / format tiles, EXIF camera and exposure when present, and the
-        // palette swatches Coil extracted - always fits without dead space.
-        var sheetH by remember { mutableIntStateOf(0) }
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .onSizeChanged { sheetH = it.height }
-                .graphicsLayer {
-                    val h = if (sheetH > 0) sheetH.toFloat() else with(density) { 420.dp.toPx() }
-                    val gap = with(density) { 40.dp.toPx() }
-                    translationY = (h + gap) * (1f - sheetProgress) + min(dragY * 0.7f, 0f)
-                }
-        ) {
-            LiquidSurface(
-                modifier = Modifier.fillMaxWidth(),
-                radius = 30.dp,
-                spec = spec,
-                backdrop = backdrop,
-                contentAverage = tone.average,
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    // Grabber
-                    Box(
-                        Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .width(38.dp)
-                            .height(4.dp)
-                            .squircle(2.dp)
-                            .background(colors.ink.copy(alpha = 0.22f))
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    // Title with the file format pill beside it.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = photo.title,
-                            color = colors.ink,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (formatLabel.isNotEmpty()) {
-                            Spacer(Modifier.width(8.dp))
-                            Box(
-                                Modifier
-                                    .squircle(12.dp, 2f)
-                                    .background(colors.ink.copy(alpha = 0.09f))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = formatLabel,
-                                    color = colors.ink,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.6.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = photo.album + "  \u00B7  " + photo.date.toString(),
-                        color = colors.inkSoft,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    // Metadata tiles: resolution, megapixels and format.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val hasDims = photo.width > 0 && photo.height > 0
-                        MetaTile(
-                            "Pixels",
-                            if (hasDims) photo.width.toString() + " \u00D7 " + photo.height else "Unknown",
-                            Modifier.weight(1.15f)
-                        )
-                        MetaTile(
-                            "Megapixels",
-                            if (hasDims) String.format(Locale.US, "%.1f MP", photo.width * photo.height / 1_000_000f) else "-",
-                            Modifier.weight(0.95f)
-                        )
-                        MetaTile("Format", formatLabel.ifEmpty { "-" }, Modifier.weight(0.6f))
-                    }
-                    if (cameraLine.isNotEmpty() || exposureLine.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        // Second row: camera body and exposure triangle, straight from the EXIF tags.
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            MetaTile("Camera", cameraLine.ifEmpty { "Unknown" }, Modifier.weight(1f))
-                            MetaTile("Exposure", exposureLine.ifEmpty { "No EXIF" }, Modifier.weight(1.25f))
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    // Palette strip: the dominant colours Coil's palette found in this photo.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "PALETTE",
-                            color = colors.inkSoft,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.1.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            tone.swatches.forEach { col ->
-                                Box(
-                                    Modifier
-                                        .width(22.dp)
-                                        .height(22.dp)
-                                        .squircle(7.dp)
-                                        .background(col)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        // Media info sheet: a floating glass card centred at the bottom, inset 10dp from the
+        // screen edges and 75% of the screen tall, pulled up with a swipe. Back or a swipe down
+        // closes it before the viewer itself is dismissed.
+        MediaInfoSheet(
+            info = mediaInfo,
+            progress = sheetProgress,
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = tone.average,
+            dragY = dragY,
+            onDragY = { dy -> dragY = (dragY + dy).coerceIn(0f, 260f) },
+            onDragEnd = { dismiss ->
+                dragY = 0f
+                if (dismiss) sheetOpen = false
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
 
         // Trash confirmation: a solid light sheet over a dimmed scrim, never lost against the photo.
         TrashConfirmSheet(
@@ -711,73 +583,8 @@ fun PhotoDetailScreen(
     }
 }
 
-/**
- * Reads the camera make / model and the exposure triangle (aperture, shutter, ISO) from the
- * photo's own EXIF tags. Returns empty strings when the file has none (screenshots, downloads).
- */
-private fun readPhotoExif(context: Context, uri: Uri): Pair<String, String> {
-    var camera = ""
-    val parts = ArrayList<String>()
-    runCatching {
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            val exif = ExifInterface(stream)
-            val make = exif.getAttribute("Make")?.trim().orEmpty()
-            val model = exif.getAttribute("Model")?.trim().orEmpty()
-            camera = when {
-                model.isEmpty() -> make
-                make.isEmpty() || model.startsWith(make, ignoreCase = true) -> model
-                else -> make + " " + model
-            }
-            val fNumber = exif.getAttribute("FNumber")?.toFloatOrNull()
-            if (fNumber != null && fNumber > 0f) {
-                val whole = fNumber == fNumber.toInt().toFloat()
-                parts += "f/" + (if (whole) fNumber.toInt().toString() else String.format(Locale.US, "%.1f", fNumber))
-            }
-            val exposure = exif.getAttribute("ExposureTime")?.toFloatOrNull()
-            if (exposure != null && exposure > 0f) {
-                parts += if (exposure < 1f) "1/" + (1f / exposure).roundToInt() + "s"
-                else String.format(Locale.US, "%.1f", exposure) + "s"
-            }
-            val iso = (exif.getAttribute("PhotographicSensitivity")
-                ?: exif.getAttribute("ISOSpeedRatings"))?.toIntOrNull()
-            if (iso != null && iso > 0) parts += "ISO " + iso
-        }
-    }
-    return camera to parts.joinToString("  \u00B7  ")
-}
-
 /** "1.4x" style readout for the zoom pill; trims a trailing ".0" so 2x reads as "2x". */
 internal fun zoomLabel(zoom: Float): String {
     val rounded = Math.round(zoom * 10f) / 10f
     return if (rounded == rounded.toInt().toFloat()) rounded.toInt().toString() + "x" else rounded.toString() + "x"
-}
-
-/** Small soft tile inside the info sheet: uppercase micro-label above a single-line value. */
-@Composable
-private fun MetaTile(label: String, value: String, modifier: Modifier = Modifier) {
-    val colors = LocalFluidColors.current
-    Column(
-        modifier = modifier
-            .squircle(14.dp)
-            .background(colors.ink.copy(alpha = 0.07f))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = label.uppercase(),
-            color = colors.inkSoft,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.sp,
-            maxLines = 1
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = value,
-            color = colors.ink,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
 }

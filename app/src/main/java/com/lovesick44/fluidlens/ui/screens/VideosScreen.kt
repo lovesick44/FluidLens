@@ -14,6 +14,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -548,6 +549,25 @@ fun VideoPlayerScreen(
     var pinned by remember { mutableStateOf(false) }
     // Orientation: each tap of the rotate button turns the clip a further 90 degrees.
     var quarterTurns by remember(video.id) { mutableIntStateOf(0) }
+    // Info sheet: swipe up on the video opens the floating media info card; swipe down on the
+    // card, swipe down on the video or Back closes it before the player itself is dismissed.
+    var sheetOpen by remember(current.id) { mutableStateOf(false) }
+    var sheetDrag by remember(current.id) { mutableFloatStateOf(0f) }
+    val sheetProgress by animateFloatAsState(
+        targetValue = if (sheetOpen) 1f else 0f,
+        animationSpec = FluidMotion.pour(),
+        label = "videoSheetPour"
+    )
+    BackHandler(enabled = sheetOpen) { sheetOpen = false }
+    // Info sheet contents: clip facts pulled from MediaMetadataRetriever and the file on disk,
+    // merged with the live dimensions and duration the player learns once the clip is prepared.
+    var videoExtras by remember(current.id) { mutableStateOf(VideoExtras()) }
+    LaunchedEffect(current.id) {
+        videoExtras = withContext(Dispatchers.IO) { readVideoExtras(context, current) }
+    }
+    val mediaInfo = remember(current.id, videoExtras, videoW, videoH, durationMs) {
+        buildVideoInfo(current, videoExtras, videoW, videoH, durationMs)
+    }
     val poke: () -> Unit = {
         chromeVisible = true
         chromeTick++
@@ -892,6 +912,13 @@ fun VideoPlayerScreen(
                                     if (chromeVisible) chromeTick++
                                 }
                             }
+                        } else if (!multi && zoom <= 1f && abs(dy) > abs(dx) && abs(dy) > 110f) {
+                            // Vertical swipe at 1x: up opens the floating info sheet, down closes
+                            // it. Horizontal drag jitter is discarded so the clip stays put.
+                            dragSpring?.cancel()
+                            dragSpring = null
+                            dragX = 0f
+                            if (dy < 0f) sheetOpen = true else if (sheetOpen) sheetOpen = false
                         } else if (!multi && zoom <= 1f && dragX != 0f) {
                             // Swipe: past a quarter of the screen width the next / previous clip
                             // slides in from the side it was pulled towards; a shorter pull
@@ -930,7 +957,7 @@ fun VideoPlayerScreen(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .displayCutoutPadding()
-                    .padding(start = 12.dp, end = 12.dp, top = 6.dp),
+                    .padding(start = 12.dp, end = 12.dp, top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RoundGlyphButton(
@@ -1112,6 +1139,25 @@ fun VideoPlayerScreen(
                 )
             }
         }
+
+        // Media info sheet: a floating glass card centred at the bottom, inset 10dp from the
+        // screen edges and 75% of the screen tall, opened with a swipe up. It swallows touches
+        // over its own area so the rail, transport capsule and scrub line behind the glass never
+        // react, and a downward pull on the card closes it.
+        MediaInfoSheet(
+            info = mediaInfo,
+            progress = sheetProgress,
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = avg,
+            onDragY = { dy -> sheetDrag = (sheetDrag + dy).coerceIn(0f, 260f) },
+            onDragEnd = { dismiss ->
+                sheetDrag = 0f
+                if (dismiss) sheetOpen = false
+            },
+            dragY = sheetDrag,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
 
         // Trash confirmation: a solid light sheet over a dimmed scrim, never lost against the clip.
         TrashConfirmSheet(
