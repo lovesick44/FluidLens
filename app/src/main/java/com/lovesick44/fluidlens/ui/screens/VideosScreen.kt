@@ -10,7 +10,9 @@ import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.view.Surface
 import android.view.TextureView
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -60,6 +62,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -111,6 +114,7 @@ import com.lovesick44.fluidlens.ui.glass.drawForwardGlyph
 import com.lovesick44.fluidlens.ui.glass.drawLoopGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
+import com.lovesick44.fluidlens.ui.glass.drawPinGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipNextGlyph
@@ -120,8 +124,10 @@ import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
@@ -148,7 +154,8 @@ fun VideosScreen(
     onTrash: (List<GalleryFile>) -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
-    // Layout: grid or list, and the grid column count (2..5) chosen in the layout sheet.
+    // Layout: grid or list, and the column count (1..5) chosen in the layout sheet or by pinch;
+    // the count applies to both modes, 1 column = classic single column of rows.
     var listMode by rememberSaveable { mutableStateOf(false) }
     var gridCols by rememberSaveable { mutableIntStateOf(3) }
     var layoutOpen by remember { mutableStateOf(false) }
@@ -180,64 +187,24 @@ fun VideosScreen(
     val selectedFiles = remember(selected.toList(), videos) {
         videos.filter { selected.contains(it.id) }.map { it.toFile() }
     }
+    // Back closes the open top-bar picker (filter / sort / layout) before it leaves the tab.
+    BackHandler(enabled = (filterOpen || sortOpen || layoutOpen) && !selecting) {
+        filterOpen = false
+        sortOpen = false
+        layoutOpen = false
+    }
 
     Box(modifier.fillMaxSize()) {
-        if (listMode) {
-            LazyColumn(
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topInset, bottom = bottomInset),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                if (shown.isEmpty()) {
-                    item(key = "empty") {
-                        EmptyNote(
-                            title = "No videos to pour",
-                            body = if (onAllowVideos != null) {
-                                "Video access is off, so clips on this device cannot be shown yet. Allow it and they will appear here as glass-framed posters."
-                            } else {
-                                "Videos recorded or saved on this device will appear here as glass-framed posters."
-                            },
-                            spec = spec,
-                            backdrop = backdrop,
-                            contentAverage = colors.rimBase,
-                            actionLabel = if (onAllowVideos != null) "Allow video access" else null,
-                            onAction = onAllowVideos
-                        )
-                    }
-                }
-                columnItemsIndexed(shown, key = { _, video -> video.id }) { _, video ->
-                    val tone = tones[video.key]
-                    val isSelected = selected.contains(video.id)
-                    val toggle = {
-                        if (isSelected) selected.remove(video.id)
-                        else if (!selected.contains(video.id)) selected.add(video.id)
-                    }
-                    MediaListRow(
-                        model = video.uri,
-                        isVideo = true,
-                        title = video.title,
-                        meta = video.album + "  \u00B7  " + video.durationLabel + "  \u00B7  " + video.date.toString(),
-                        selected = isSelected,
-                        placeholder = tone.average,
-                        contentAverage = tone.average,
-                        spec = spec,
-                        backdrop = backdrop,
-                        onClick = { if (selecting) toggle() else onPlay(video) },
-                        onLongClick = { toggle() }
-                    )
-                }
-            }
-        } else {
         LazyVerticalGrid(
             columns = GridCells.Fixed(gridCols),
             contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
+                start = if (listMode) 10.dp else 12.dp,
+                end = if (listMode) 10.dp else 12.dp,
                 top = topInset,
                 bottom = bottomInset
             ),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (listMode) 8.dp else 6.dp),
+            verticalArrangement = Arrangement.spacedBy(if (listMode) 8.dp else 6.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .pinchColumns(current = { gridCols }, onChange = { gridCols = it })
@@ -260,7 +227,6 @@ fun VideosScreen(
                 }
             }
             items(shown, key = { it.id }) { video ->
-                val interaction = remember(video.id) { MutableInteractionSource() }
                 val tone = tones[video.key]
                 val isSelected = selected.contains(video.id)
                 val toggle = {
@@ -268,44 +234,61 @@ fun VideosScreen(
                     else if (!selected.contains(video.id)) selected.add(video.id)
                 }
                 val activate = { if (selecting) toggle() else onPlay(video) }
-                Box(
-                    Modifier
-                        .aspectRatio(1f)
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            val s = if (isSelected) 0.93f else 1f
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .squircle(22.dp)
-                        .combinedClickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            onClick = { activate() },
-                            onLongClick = { toggle() }
-                        )
-                ) {
-                    // Plain poster thumbnail: no play bead, duration pill or caption box.
-                    VideoPoster(
-                        video = video,
-                        contentDescription = video.title,
-                        modifier = Modifier.fillMaxSize(),
-                        placeholder = tone.average
+                if (listMode) {
+                    // List mode: compact rows laid out in gridCols columns (1 = classic single column).
+                    MediaListRow(
+                        model = video.uri,
+                        isVideo = true,
+                        title = video.title,
+                        meta = video.album + "  \u00B7  " + video.durationLabel + "  \u00B7  " + video.date.toString(),
+                        selected = isSelected,
+                        placeholder = tone.average,
+                        contentAverage = tone.average,
+                        spec = spec,
+                        backdrop = backdrop,
+                        onClick = { activate() },
+                        onLongClick = { toggle() }
                     )
-                    // Selection bead only, top-right.
-                    if (isSelected) {
-                        GlassCheckBead(
-                            spec = spec,
-                            backdrop = backdrop,
-                            contentAverage = tone.average,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp)
+                } else {
+                    val interaction = remember(video.id) { MutableInteractionSource() }
+                    Box(
+                        Modifier
+                            .aspectRatio(1f)
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                val s = if (isSelected) 0.93f else 1f
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .squircle(22.dp)
+                            .combinedClickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                onClick = { activate() },
+                                onLongClick = { toggle() }
+                            )
+                    ) {
+                        // Plain poster thumbnail: no play bead, duration pill or caption box.
+                        VideoPoster(
+                            video = video,
+                            contentDescription = video.title,
+                            modifier = Modifier.fillMaxSize(),
+                            placeholder = tone.average
                         )
+                        // Selection bead only, top-right.
+                        if (isSelected) {
+                            GlassCheckBead(
+                                spec = spec,
+                                backdrop = backdrop,
+                                contentAverage = tone.average,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                            )
+                        }
                     }
                 }
             }
-        }
         }
 
         if (selecting) {
@@ -340,7 +323,8 @@ fun VideosScreen(
                 modifier = Modifier.align(Alignment.TopCenter),
                 onCancel = { selected.clear() }
             )
-        } else {
+        } else if (!filterOpen && !sortOpen && !layoutOpen) {
+            // The top bar steps aside while a picker is open: the picker takes over its slot.
             ScreenTopBar(
                 title = "Videos",
                 subtitle = shown.size.toString() + " clips",
@@ -370,7 +354,7 @@ fun VideosScreen(
             )
         }
 
-        // Album filter chips.
+        // Album filter strip: swallows the top bar, close button on the right.
         val filterChips = remember(filterAlbum, albums, videos) {
             val chips = ArrayList<ChipOption>()
             chips += ChipOption("All", filterAlbum == null, colors.rimBase) {
@@ -391,6 +375,8 @@ fun VideosScreen(
             chips = filterChips,
             spec = spec,
             backdrop = backdrop,
+            contentAverage = barAvg,
+            onClose = { filterOpen = false },
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
@@ -408,10 +394,12 @@ fun VideosScreen(
             chips = sortChips,
             spec = spec,
             backdrop = backdrop,
+            contentAverage = barAvg,
+            onClose = { sortOpen = false },
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
-        // Layout sheet: Grid / List mode plus 2-5 column grid size presets.
+        // Layout strip: Grid / List mode plus 1-5 column presets, all in one line.
         TopLayoutSheet(
             visible = layoutOpen && !selecting && !sortOpen && !filterOpen,
             listMode = listMode,
@@ -421,6 +409,7 @@ fun VideosScreen(
             contentAverage = barAvg,
             onMode = { listMode = it },
             onColumns = { gridCols = it },
+            onClose = { layoutOpen = false },
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
@@ -528,15 +517,18 @@ fun VideoPlayerScreen(
     var videoH by remember { mutableIntStateOf(0) }
     var completionTick by remember { mutableIntStateOf(0) }
     var confirmDelete by remember { mutableStateOf(false) }
-    // Player chrome auto-hides after a moment; tapping the video toggles it back on.
+    // Player chrome auto-hides after a moment; tapping the video toggles it back on. The pin
+    // button keeps the chrome pinned open (no auto-hide) and a tap no longer hides it, which is
+    // handy while working through a run of clips to trash.
     var chromeVisible by remember { mutableStateOf(true) }
     var chromeTick by remember { mutableIntStateOf(0) }
+    var pinned by remember { mutableStateOf(false) }
     val poke: () -> Unit = {
         chromeVisible = true
         chromeTick++
     }
-    LaunchedEffect(chromeVisible, chromeTick) {
-        if (chromeVisible) {
+    LaunchedEffect(chromeVisible, chromeTick, pinned) {
+        if (chromeVisible && !pinned) {
             delay(3000)
             chromeVisible = false
         }
@@ -556,10 +548,27 @@ fun VideoPlayerScreen(
     var boxW by remember { mutableIntStateOf(0) }
     var boxH by remember { mutableIntStateOf(0) }
     var lastTapMs by remember(video.id) { mutableLongStateOf(0L) }
+    // Swipe navigation: the clip follows the finger (dragX), springs back when the swipe was too
+    // short, and the incoming clip slides in from the side it was pulled from (slideX + enterDir),
+    // mirroring the photo viewer's swipe.
+    var dragX by remember(video.id) { mutableFloatStateOf(0f) }
+    var dragSpring by remember(video.id) { mutableStateOf<Job?>(null) }
+    var enterDir by remember { mutableIntStateOf(0) }
+    val slideX = remember(video.id) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(current.id) {
         zoom = 1f
         panX = 0f
         panY = 0f
+        dragSpring?.cancel()
+        dragSpring = null
+        dragX = 0f
+        val dir = enterDir
+        enterDir = 0
+        if (dir != 0 && boxW > 0) {
+            slideX.snapTo(dir * boxW.toFloat())
+            slideX.animateTo(0f, FluidMotion.pour())
+        }
     }
 
     // TextureView renders the video inside the normal view hierarchy, so the surface can be
@@ -663,12 +672,14 @@ fun VideoPlayerScreen(
             LoopMode.ALL -> {
                 if (queue.isNotEmpty()) {
                     playing = true
+                    if (queue.size > 1) enterDir = 1
                     index = (safeIndex + 1) % queue.size
                 }
             }
             LoopMode.OFF -> {
                 if (autoNext && safeIndex < queue.lastIndex) {
                     playing = true
+                    enterDir = 1
                     index = safeIndex + 1
                 } else {
                     playing = false
@@ -710,11 +721,17 @@ fun VideoPlayerScreen(
             }
         }
     }
-    val goTo: (Int) -> Unit = { target ->
+    // Move to a playlist position; dir is +1 when moving forward (new clip slides in from the
+    // right) and -1 when moving back. Wrapping past either end keeps the slide continuous.
+    val goTo: (Int, Int) -> Unit = { target, dir ->
         if (queue.isNotEmpty()) {
             poke()
             playing = true
-            index = ((target % queue.size) + queue.size) % queue.size
+            val next = ((target % queue.size) + queue.size) % queue.size
+            if (next != safeIndex) {
+                enterDir = dir
+                index = next
+            }
         }
     }
 
@@ -734,7 +751,8 @@ fun VideoPlayerScreen(
                 .graphicsLayer {
                     scaleX = zoom
                     scaleY = zoom
-                    translationX = panX
+                    // Zoomed in: pan. At 1x: follow the swipe plus the slide-in of a new clip.
+                    translationX = if (zoom > 1f) panX else slideX.value + dragX
                     translationY = panY
                 }
         )
@@ -755,20 +773,29 @@ fun VideoPlayerScreen(
                         var dy = 0f
                         var moved = false
                         var multi = false
-                        var wasMulti = false
                         var pinchStartZoom = zoom
+                        var zoomAcc = 1f
                         var event: PointerEvent
                         do {
                             event = awaitPointerEvent()
-                            val pressed = event.changes.count { it.pressed }
+                            val pressedChanges = event.changes.filter { it.pressed }
+                            val pressed = pressedChanges.size
                             if (pressed >= 2) {
+                                // Pinch: zoom is the zoom at pinch start times the product of every
+                                // incremental zoom ratio since, clamped 1x..4x. Tracking the ratio
+                                // explicitly keeps slow pinches steady - a small spread of 1.2x
+                                // lands exactly on 1.2x instead of being lost.
+                                if (!multi) {
+                                    pinchStartZoom = zoom
+                                    zoomAcc = 1f
+                                }
                                 multi = true
                                 moved = true
-                                if (!wasMulti) {
-                                    wasMulti = true
-                                    pinchStartZoom = zoom
-                                }
-                                val z = (pinchStartZoom * event.calculateZoom()).coerceIn(1f, 4f)
+                                dragSpring?.cancel()
+                                dragSpring = null
+                                dragX = 0f
+                                zoomAcc *= event.calculateZoom()
+                                val z = (pinchStartZoom * zoomAcc).coerceIn(1f, 4f)
                                 zoom = z
                                 val pan = event.calculatePan()
                                 if (z > 1f) {
@@ -782,7 +809,7 @@ fun VideoPlayerScreen(
                                 }
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             } else if (pressed == 1 && !multi) {
-                                val change = event.changes.first { it.pressed }
+                                val change = pressedChanges.first()
                                 val delta = change.positionChange()
                                 dx += delta.x
                                 dy += delta.y
@@ -793,6 +820,12 @@ fun VideoPlayerScreen(
                                     val maxY = (boxH * (zoom - 1f)) / 2f
                                     panX = (panX + delta.x).coerceIn(-maxX, maxX)
                                     panY = (panY + delta.y).coerceIn(-maxY, maxY)
+                                    change.consume()
+                                } else if (moved) {
+                                    // At 1x a horizontal drag pulls the clip along with the finger.
+                                    dragSpring?.cancel()
+                                    dragSpring = null
+                                    dragX = (dragX + delta.x).coerceIn(-boxW.toFloat(), boxW.toFloat())
                                     change.consume()
                                 }
                             }
@@ -812,11 +845,34 @@ fun VideoPlayerScreen(
                                 }
                             } else {
                                 lastTapMs = now
-                                chromeVisible = !chromeVisible
-                                if (chromeVisible) chromeTick++
+                                if (pinned) {
+                                    // Pinned chrome never hides on a tap.
+                                    chromeVisible = true
+                                } else {
+                                    chromeVisible = !chromeVisible
+                                    if (chromeVisible) chromeTick++
+                                }
                             }
-                        } else if (!multi && zoom <= 1f && abs(dx) > 80f && abs(dx) > abs(dy)) {
-                            goTo(if (dx < 0f) safeIndex + 1 else safeIndex - 1)
+                        } else if (!multi && zoom <= 1f && dragX != 0f) {
+                            // Swipe: past a quarter of the screen width the next / previous clip
+                            // slides in from the side it was pulled towards; a shorter pull
+                            // springs the clip back under the finger.
+                            if (abs(dragX) > boxW * 0.22f && abs(dragX) > abs(dy)) {
+                                val dir = if (dragX < 0f) 1 else -1
+                                val target = if (dir > 0) safeIndex + 1 else safeIndex - 1
+                                dragSpring?.cancel()
+                                dragSpring = null
+                                dragX = 0f
+                                goTo(target, dir)
+                            } else {
+                                val start = dragX
+                                dragSpring?.cancel()
+                                dragSpring = scope.launch {
+                                    Animatable(start).animateTo(0f, FluidMotion.standard()) {
+                                        dragX = value
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -824,7 +880,7 @@ fun VideoPlayerScreen(
 
         // Top chrome: one floating round back circle + the playlist title as plain text.
         AnimatedVisibility(
-            visible = chromeVisible,
+            visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
             exit = fadeOut(FluidMotion.standard<Float>()),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -915,7 +971,7 @@ fun VideoPlayerScreen(
                     contentAverage = avg,
                     size = 38.dp,
                     glyph = { tint, sw -> drawBackGlyph(tint, sw) },
-                    onClick = { goTo(safeIndex - 1) }
+                    onClick = { goTo(safeIndex - 1, -1) }
                 )
                 // Play / pause circle with a thin progress ring around it; tap the ring to seek.
                 Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
@@ -985,7 +1041,7 @@ fun VideoPlayerScreen(
                     contentAverage = avg,
                     size = 38.dp,
                     glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
-                    onClick = { goTo(safeIndex + 1) }
+                    onClick = { goTo(safeIndex + 1, 1) }
                 )
                 RoundGlyphButton(
                     spec = spec,
@@ -1011,6 +1067,20 @@ fun VideoPlayerScreen(
                         autoNext = !autoNext
                     }
                 )
+                // Pin: holds the chrome open (no auto-hide) while working through clips to trash.
+                RoundGlyphButton(
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    size = 38.dp,
+                    active = pinned,
+                    glyph = { tint, sw -> drawPinGlyph(tint, sw) },
+                    onClick = {
+                        pinned = !pinned
+                        chromeVisible = true
+                        chromeTick++
+                    }
+                )
                 // Trash: moves the current clip into FluidLens Trash (needs All files access).
                 RoundGlyphButton(
                     spec = spec,
@@ -1026,106 +1096,41 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Confirmation card before a clip moves to Trash, so a stray tap never deletes anything.
-        if (confirmDelete) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(colors.scrim)
-                    .combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { confirmDelete = false }
-                    )
-            )
-            LiquidSurface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
-                    .fillMaxWidth(),
-                radius = 30.dp,
-                spec = spec,
-                backdrop = backdrop,
-                contentAverage = avg,
-                contentPadding = PaddingValues(20.dp)
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Move to trash?",
-                        color = colors.ink,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "\u201C" + current.title + "\u201D moves to FluidLens Trash. Restore it any time from the bin on Home.",
-                        color = colors.inkSoft,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LiquidSurface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp),
-                            radius = 22.dp,
-                            spec = spec,
-                            backdrop = backdrop,
-                            contentAverage = avg,
-                            castShadow = false,
-                            onClick = { confirmDelete = false },
-                            contentPadding = PaddingValues(horizontal = 16.dp)
-                        ) {
-                            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Cancel", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                        LiquidSurface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp),
-                            radius = 22.dp,
-                            spec = spec,
-                            backdrop = backdrop,
-                            contentAverage = avg,
-                            castShadow = false,
-                            onClick = {
-                                val clip = current
-                                confirmDelete = false
-                                runCatching { player?.pause() }
-                                playing = false
-                                onTrash(listOf(clip.toFile()))
-                                queue.removeAll { it.id == clip.id }
-                                if (queue.isEmpty()) {
-                                    onDismiss()
-                                } else {
-                                    index = safeIndex.coerceAtMost(queue.lastIndex)
-                                    playing = true
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 16.dp)
-                        ) {
-                            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Move to trash", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+        // Trash confirmation: a solid light sheet over a dimmed scrim, never lost against the clip.
+        TrashConfirmSheet(
+            visible = confirmDelete,
+            title = current.title,
+            meta = current.album + "  \u00B7  " + current.durationLabel + "  \u00B7  " + current.date.toString(),
+            onCancel = { confirmDelete = false },
+            onConfirm = {
+                val clip = current
+                confirmDelete = false
+                runCatching { player?.pause() }
+                playing = false
+                enterDir = 0
+                onTrash(listOf(clip.toFile()))
+                queue.removeAll { it.id == clip.id }
+                if (queue.isEmpty()) {
+                    onDismiss()
+                } else {
+                    index = safeIndex.coerceAtMost(queue.lastIndex)
+                    playing = true
                 }
-            }
+            },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            VideoPoster(
+                video = current,
+                contentDescription = null,
+                modifier = it.squircle(16.dp),
+                placeholder = avg
+            )
         }
     }
 }
 
 /** Walks the context wrapper chain to find the Activity that owns the window. */
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null

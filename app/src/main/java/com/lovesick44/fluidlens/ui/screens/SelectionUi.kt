@@ -13,6 +13,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -45,12 +47,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -70,6 +75,7 @@ import com.lovesick44.fluidlens.ui.glass.drawLockGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlusGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSearchGlyph
+import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlinx.coroutines.launch
 
@@ -656,8 +662,11 @@ class ChipOption(
 )
 
 /**
- * Horizontal row of glass pill chips that slides out from under the top bar. Used by the sort
- * and filter pickers on the Pics and Videos tabs; the chosen chip carries a tick.
+ * Single-row option strip that swallows the top bar while a picker is open: the top bar hides,
+ * these glass pills slide into its slot (one line only, never a second row under the bar) and
+ * the round close button pinned on the right brings the bar back. Used by the sort and filter
+ * pickers on Pics, Videos and Albums; the chosen chip carries a tick. The chips scroll sideways
+ * when there are more than fit, the close button always stays in reach.
  */
 @Composable
 fun TopChipSheet(
@@ -665,6 +674,8 @@ fun TopChipSheet(
     chips: List<ChipOption>,
     spec: GlassSpec,
     backdrop: BackdropDraw?,
+    contentAverage: Color,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalFluidColors.current
@@ -679,32 +690,209 @@ fun TopChipSheet(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = topContentInset() - 6.dp)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .statusBarsPadding()
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            chips.forEach { chip ->
-                LiquidSurface(
-                    modifier = Modifier.height(42.dp),
-                    radius = 21.dp,
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = chip.average,
-                    castShadow = false,
-                    onClick = chip.onClick,
-                    contentPadding = PaddingValues(horizontal = 16.dp)
-                ) {
-                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                chips.forEach { chip ->
+                    LiquidSurface(
+                        modifier = Modifier.height(46.dp),
+                        radius = 23.dp,
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = chip.average,
+                        castShadow = false,
+                        onClick = chip.onClick,
+                        contentPadding = PaddingValues(horizontal = 16.dp)
+                    ) {
+                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = (if (chip.selected) "\u2713 " else "") + chip.label,
+                                color = colors.ink,
+                                fontSize = 13.sp,
+                                fontWeight = if (chip.selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            GlassIconButton(
+                onClick = onClose,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = contentAverage,
+                glyph = { tint, sw -> drawCloseGlyph(tint, sw) }
+            )
+        }
+    }
+}
+
+/**
+ * Solid light confirmation sheet shown after tapping the trash circle in a viewer. Unlike the
+ * floating glass chrome around it, the sheet itself is opaque - a soft squircle card with crisp
+ * dark ink sitting on a dimmed scrim - so the destructive choice is unmistakable and never lost
+ * against the photo or clip underneath. [thumb] draws the item preview inside the rounded slot,
+ * [title] names the item and [meta] is one supporting line. Cancel keeps the item; Move to trash
+ * moves it into FluidLens Trash, from where it can be restored from the bin on Home.
+ */
+@Composable
+fun TrashConfirmSheet(
+    visible: Boolean,
+    title: String,
+    meta: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+    thumb: (@Composable (Modifier) -> Unit)? = null
+) {
+    val ink = Color(0xFF1D1B18)
+    val inkSoft = ink.copy(alpha = 0.60f)
+    val sheetBrush = remember { Brush.verticalGradient(listOf(Color(0xFFFCFBF8), Color(0xFFECE8E0))) }
+    // Back closes the sheet instead of leaving the viewer behind it.
+    BackHandler(enabled = visible) { onCancel() }
+    Box(modifier) {
+        // Dimmed scrim: swallows every touch so the viewer underneath stays put while deciding.
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(FluidMotion.standard<Float>()),
+            exit = fadeOut(FluidMotion.standard<Float>())
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0x9914110E))
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onCancel
+                    )
+            )
+        }
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInVertically(animationSpec = FluidMotion.pour<IntOffset>()) { it } +
+                fadeIn(FluidMotion.standard<Float>()),
+            exit = slideOutVertically(animationSpec = FluidMotion.standard<IntOffset>()) { it } +
+                fadeOut(FluidMotion.standard<Float>()),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp)
+                    .squircle(32.dp)
+                    .background(sheetBrush)
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 12.dp, bottom = 18.dp)
+            ) {
+                // Grabber.
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .squircle(2.dp)
+                        .background(ink.copy(alpha = 0.20f))
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (thumb != null) {
+                        Box(
+                            Modifier
+                                .size(58.dp)
+                                .squircle(16.dp)
+                                .background(ink.copy(alpha = 0.08f))
+                        ) {
+                            thumb(Modifier.fillMaxSize())
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = (if (chip.selected) "\u2713 " else "") + chip.label,
-                            color = colors.ink,
-                            fontSize = 13.sp,
-                            fontWeight = if (chip.selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false
+                            text = "Move to trash?",
+                            color = ink,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = title,
+                            color = ink,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (meta.isNotEmpty()) {
+                            Spacer(Modifier.height(1.dp))
+                            Text(
+                                text = meta,
+                                color = inkSoft,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "It moves to FluidLens Trash. Nothing is erased from the phone, and you can restore it any time from the bin on Home.",
+                    color = inkSoft,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Cancel: soft neutral pill that keeps the item where it is.
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .squircle(24.dp)
+                            .background(ink.copy(alpha = 0.08f))
+                            .combinedClickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onCancel
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Cancel", color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    // Move to trash: filled ink pill, the one unmistakable primary action.
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .squircle(24.dp)
+                            .background(ink)
+                            .combinedClickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onConfirm
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Move to trash", color = Color(0xFFF8F6F2), fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }

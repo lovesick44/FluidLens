@@ -17,15 +17,18 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
@@ -53,58 +56,69 @@ import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.BackdropDraw
+import com.lovesick44.fluidlens.ui.glass.GlassIconButton
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.drawCloseGlyph
 import com.lovesick44.fluidlens.ui.glass.squircle
-import com.lovesick44.fluidlens.ui.glass.topContentInset
 
 /**
- * Pinch directly on the grid to change its density (2..5 columns), the gesture every modern
- * gallery has: spreading two fingers grows the thumbnails (fewer, larger columns) and pinching
- * them together shrinks them (more, smaller columns). It listens in the Initial pass and only
- * consumes events while two fingers are down, so scrolling, tap selection and long-press drag
- * all keep working untouched.
+ * Pinch directly on a grid to change its density (1..5 columns): spreading two fingers grows the
+ * tiles (fewer, larger columns) and pinching them together shrinks them (more, smaller columns).
+ * The ratio is measured against the finger span captured when the pinch started, so it is stable
+ * and reacts after a 14% spread instead of needing a long pull; a reversed pinch steps back.
+ * Each full step of 1.14x changes the column count by one, and the gesture can step several times
+ * before the fingers lift. It listens in the Initial pass and only consumes events while two
+ * fingers are down, so scrolling, tap selection and long-press drag keep working untouched.
  */
 fun Modifier.pinchColumns(
     current: () -> Int,
     onChange: (Int) -> Unit,
-    min: Int = 2,
+    min: Int = 1,
     max: Int = 5
 ): Modifier = this.pointerInput(Unit) {
-    val step = 1.22f
+    val step = 1.14f
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        var acc = 1f
-        var cols = current()
+        var baseSpan = 0f
+        var baseCols = current()
         var event: PointerEvent
         do {
             event = awaitPointerEvent(PointerEventPass.Initial)
-            val pressed = event.changes.count { it.pressed }
-            if (pressed >= 2) {
-                val z = event.calculateZoom()
-                if (z != 1f) {
-                    acc *= z
-                    if (acc > step && cols > min) {
-                        cols -= 1
-                        onChange(cols)
-                        acc = 1f
-                    } else if (acc < 1f / step && cols < max) {
-                        cols += 1
-                        onChange(cols)
-                        acc = 1f
+            val pressed = event.changes.filter { it.pressed }
+            if (pressed.size >= 2) {
+                val span = (pressed.last().position - pressed.first().position).getDistance()
+                if (baseSpan == 0f) {
+                    baseSpan = span
+                    baseCols = current()
+                } else if (span > 0f && baseSpan > 0f) {
+                    var ratio = span / baseSpan
+                    var want = baseCols
+                    while (ratio >= step && want > min) {
+                        want--
+                        ratio /= step
                     }
+                    while (ratio <= 1f / step && want < max) {
+                        want++
+                        ratio *= step
+                    }
+                    want = want.coerceIn(min, max)
+                    if (want != current()) onChange(want)
                 }
                 event.changes.forEach { if (it.positionChanged()) it.consume() }
             } else {
-                acc = 1f
-                cols = current()
+                baseSpan = 0f
+                baseCols = current()
             }
         } while (event.changes.any { it.pressed })
     }
 }
 
 /**
- * Two-row glass sheet under the top bar: view mode (Grid / List) and grid size presets
- * (2 to 5 columns). Slides out from under the bar like the sort / filter chip sheets.
+ * Single-row layout strip that swallows the top bar, exactly like the sort and filter strips:
+ * view mode (Grid / List) and column presets (1 to 5) in one scrollable line, with the round
+ * close button pinned on the right. The column count applies to both modes - 1 column is the
+ * classic single row per line, 2 to 5 lay the same rows out in that many columns - so grid
+ * cards and list rows both honour it.
  */
 @Composable
 fun TopLayoutSheet(
@@ -116,6 +130,7 @@ fun TopLayoutSheet(
     contentAverage: Color,
     onMode: (Boolean) -> Unit,
     onColumns: (Int) -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     AnimatedVisibility(
@@ -126,29 +141,34 @@ fun TopLayoutSheet(
             slideOutVertically(animationSpec = FluidMotion.standard<IntOffset>()) { -it / 2 },
         modifier = modifier
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = topContentInset() - 6.dp)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .statusBarsPadding()
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LayoutChip("Grid", !listMode, spec, backdrop, contentAverage) { onMode(false) }
                 LayoutChip("List", listMode, spec, backdrop, contentAverage) { onMode(true) }
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                (2..5).forEach { n ->
-                    LayoutChip(n.toString() + " cols", columns == n, spec, backdrop, contentAverage) { onColumns(n) }
+                (1..5).forEach { n ->
+                    LayoutChip(if (n == 1) "1 col" else n.toString() + " cols", columns == n, spec, backdrop, contentAverage) { onColumns(n) }
                 }
             }
+            Spacer(Modifier.width(8.dp))
+            GlassIconButton(
+                onClick = onClose,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = contentAverage,
+                glyph = { tint, sw -> drawCloseGlyph(tint, sw) }
+            )
         }
     }
 }
@@ -164,8 +184,8 @@ private fun LayoutChip(
 ) {
     val colors = LocalFluidColors.current
     LiquidSurface(
-        modifier = Modifier.height(40.dp),
-        radius = 20.dp,
+        modifier = Modifier.height(46.dp),
+        radius = 23.dp,
         spec = spec,
         backdrop = backdrop,
         contentAverage = contentAverage,
@@ -215,66 +235,141 @@ fun MediaListRow(
             .crossfade(false)
             .build()
     }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(66.dp)
-            .graphicsLayer {
-                val s = if (selected) 0.97f else 1f
-                scaleX = s
-                scaleY = s
+    // The row adapts to the width it is given: a wide cell (1 or 2 columns) keeps the full
+    // thumbnail-title-meta row, a narrow cell (3 to 5 columns) stacks the thumbnail above the
+    // title so the text never gets squeezed out.
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        if (maxWidth < 148.dp) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val s = if (selected) 0.94f else 1f
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .squircle(16.dp)
+                    .background(colors.ink.copy(alpha = 0.06f))
+                    .combinedClickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onClick,
+                        onLongClick = onLongClick
+                    )
+                    .padding(5.dp)
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .squircle(12.dp)
+                        .background(placeholder)
+                ) {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                    if (selected) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                        ) {
+                            GlassCheckBead(
+                                spec = spec,
+                                backdrop = backdrop,
+                                contentAverage = contentAverage
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    text = title,
+                    color = colors.ink,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    text = meta,
+                    color = colors.inkSoft,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+                Spacer(Modifier.height(2.dp))
             }
-            .squircle(20.dp)
-            .background(colors.ink.copy(alpha = 0.06f))
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier
-                .size(50.dp)
-                .squircle(15.dp)
-                .background(placeholder)
-        ) {
-            AsyncImage(
-                model = request,
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize()
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = colors.ink,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = meta,
-                color = colors.inkSoft,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (selected) {
-            Spacer(Modifier.width(8.dp))
-            GlassCheckBead(
-                spec = spec,
-                backdrop = backdrop,
-                contentAverage = contentAverage
-            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(66.dp)
+                    .graphicsLayer {
+                        val s = if (selected) 0.97f else 1f
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .squircle(20.dp)
+                    .background(colors.ink.copy(alpha = 0.06f))
+                    .combinedClickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onClick,
+                        onLongClick = onLongClick
+                    )
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(50.dp)
+                        .squircle(15.dp)
+                        .background(placeholder)
+                ) {
+                    AsyncImage(
+                        model = request,
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = colors.ink,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = meta,
+                        color = colors.inkSoft,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (selected) {
+                    Spacer(Modifier.width(8.dp))
+                    GlassCheckBead(
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = contentAverage
+                    )
+                }
+            }
         }
     }
 }

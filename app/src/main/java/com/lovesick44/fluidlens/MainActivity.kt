@@ -371,10 +371,21 @@ private fun AppScaffold(
                 )
                 DockTab.ALBUMS -> AlbumsScreen(
                     photos = photos,
+                    videos = videos,
                     tones = tones,
                     spec = spec,
                     onOpenAlbum = { name: String ->
-                        photos.firstOrNull { it.album == name }?.let { opened = it }
+                        // An album can hold photos only, clips only, or both: open its newest item.
+                        val hit = photos.firstOrNull { it.album == name }
+                        if (hit != null) {
+                            opened = hit
+                        } else {
+                            val clip = videos.firstOrNull { it.album == name }
+                            if (clip != null) {
+                                videoPlaylist = videos.filter { it.album == name }
+                                playingVideo = clip
+                            }
+                        }
                     },
                     onSearch = { searchOpen = true },
                     onSettings = { settingsOpen = true },
@@ -483,12 +494,11 @@ private fun AppScaffold(
 
         // Real video player overlay (opened from a Videos card).
         val video = playingVideo
+        // Fade only: the player starts full-frame at the top, never sliding up from below.
         AnimatedVisibility(
             visible = video != null,
-            enter = fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()) +
-                slideInVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.pour<androidx.compose.ui.unit.IntOffset>()) { it / 6 },
-            exit = fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>()) +
-                slideOutVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.standard<androidx.compose.ui.unit.IntOffset>()) { it / 8 }
+            enter = fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()),
+            exit = fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>())
         ) {
             if (video != null) {
                 VideoPlayerScreen(
@@ -506,12 +516,11 @@ private fun AppScaffold(
 
         // Detail overlay (topmost): pours in over everything; reverse on dismiss.
         val current = opened
+        // Fade only: the viewer starts full-frame at the top, never sliding up from below.
         AnimatedVisibility(
             visible = current != null,
-            enter = fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()) +
-                slideInVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.pour<androidx.compose.ui.unit.IntOffset>()) { it / 6 },
-            exit = fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>()) +
-                slideOutVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.standard<androidx.compose.ui.unit.IntOffset>()) { it / 8 }
+            enter = fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()),
+            exit = fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>())
         ) {
             if (current != null) {
                 PhotoDetailScreen(
@@ -521,7 +530,14 @@ private fun AppScaffold(
                     onDismiss = { opened = null },
                     onNext = onDetailNext,
                     onPrev = onDetailPrev,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    allFilesGranted = allFilesGranted,
+                    onRequestAllFiles = requestAllFiles,
+                    onTrash = { files ->
+                        onTrashFiles(files)
+                        // Last photo gone (or the reload will empty the scope): leave the viewer.
+                        if (photos.size <= 1) opened = null
+                    }
                 )
             }
         }

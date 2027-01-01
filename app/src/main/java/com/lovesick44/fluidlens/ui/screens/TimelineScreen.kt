@@ -2,6 +2,7 @@
 
 package com.lovesick44.fluidlens.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -110,7 +111,8 @@ fun TimelineScreen(
     onTrash: (List<GalleryFile>) -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
-    // Layout: grid or list, and the grid column count (2..5) chosen in the layout sheet.
+    // Layout: grid or list, and the column count (1..5) chosen in the layout strip or by pinch;
+    // the count applies to both modes, 1 column = classic single column of rows.
     var listMode by rememberSaveable { mutableStateOf(false) }
     var gridCols by rememberSaveable { mutableIntStateOf(3) }
     var layoutOpen by remember { mutableStateOf(false) }
@@ -118,6 +120,12 @@ fun TimelineScreen(
     var filterOpen by remember { mutableStateOf(false) }
     var sortOrder by remember { mutableStateOf(MediaSort.NEWEST) }
     var sortOpen by remember { mutableStateOf(false) }
+    // Back closes the open top-bar picker (filter / sort / layout) before it leaves the tab.
+    BackHandler(enabled = (filterOpen || sortOpen || layoutOpen) && !selecting) {
+        filterOpen = false
+        sortOpen = false
+        layoutOpen = false
+    }
     // Selection: long-press selects, tap toggles while anything is selected, tap opens otherwise.
     val selected = remember { mutableStateListOf<Long>() }
     var sheetMode by remember { mutableStateOf<TransferMode?>(null) }
@@ -179,59 +187,14 @@ fun TimelineScreen(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val areaHeight = maxHeight
-        if (listMode) {
-            LazyColumn(
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topInset, bottom = bottomInset),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                if (filtered.isEmpty()) {
-                    item(key = "empty") {
-                        EmptyNote(
-                            title = if (photos.isEmpty()) "No photos yet" else "Nothing in this album",
-                            body = if (photos.isEmpty()) {
-                                "Photos on this device will appear here, tinted glass and all, as soon as the gallery has some."
-                            } else {
-                                "This album is empty right now. Pick another filter to see the rest of the gallery."
-                            },
-                            spec = spec,
-                            backdrop = backdrop,
-                            contentAverage = colors.rimBase,
-                            modifier = Modifier.padding(top = 8.dp)
-                        )
-                    }
-                }
-                columnItemsIndexed(filtered, key = { _, photo -> photo.id }) { _, photo ->
-                    val tone = tones[photo.key]
-                    val isSelected = selected.contains(photo.id)
-                    val toggle = {
-                        if (isSelected) selected.remove(photo.id)
-                        else if (!selected.contains(photo.id)) selected.add(photo.id)
-                    }
-                    MediaListRow(
-                        model = photo.uri,
-                        isVideo = false,
-                        title = photo.title,
-                        meta = photo.album + "  \u00B7  " + photo.date.toString() + "  \u00B7  " + photo.sizeLabel,
-                        selected = isSelected,
-                        placeholder = tone.average,
-                        contentAverage = tone.average,
-                        spec = spec,
-                        backdrop = backdrop,
-                        onClick = { if (selecting) toggle() else onOpen(photo, filtered.indexOf(photo)) },
-                        onLongClick = { toggle() }
-                    )
-                }
-            }
-        } else {
         LazyVerticalGrid(
             columns = GridCells.Fixed(gridCols),
             state = gridState,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (listMode) 8.dp else 6.dp),
+            verticalArrangement = Arrangement.spacedBy(if (listMode) 8.dp else 6.dp),
             contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
+                start = if (listMode) 10.dp else 12.dp,
+                end = if (listMode) 10.dp else 12.dp,
                 top = topInset,
                 bottom = bottomInset
             ),
@@ -259,6 +222,28 @@ fun TimelineScreen(
                 if (row.month != null) {
                     // Month band: the floating glass title pill above names the month.
                     Box(Modifier.fillMaxWidth().height(26.dp))
+                } else if (listMode) {
+                    // List mode: real rows, laid out in gridCols columns (1 = classic single column).
+                    val photo = row.photo ?: return@itemsIndexed
+                    val tone = tones[photo.key]
+                    val isSelected = selected.contains(photo.id)
+                    val toggle = {
+                        if (isSelected) selected.remove(photo.id)
+                        else if (!selected.contains(photo.id)) selected.add(photo.id)
+                    }
+                    MediaListRow(
+                        model = photo.uri,
+                        isVideo = false,
+                        title = photo.title,
+                        meta = photo.album + "  \u00B7  " + photo.date.toString() + "  \u00B7  " + photo.sizeLabel,
+                        selected = isSelected,
+                        placeholder = tone.average,
+                        contentAverage = tone.average,
+                        spec = spec,
+                        backdrop = backdrop,
+                        onClick = { if (selecting) toggle() else onOpen(photo, row.photoIndex) },
+                        onLongClick = { toggle() }
+                    )
                 } else {
                     val photo = row.photo ?: return@itemsIndexed
                     val interaction = remember(photo.id) { MutableInteractionSource() }
@@ -313,7 +298,6 @@ fun TimelineScreen(
                 }
             }
         }
-        }
 
         // Top bar: month title pill + filter / search / gear icon pills. While selecting, the
         // bar swaps to the cancel-count pill plus floating round glyph buttons (all / move / copy).
@@ -350,7 +334,8 @@ fun TimelineScreen(
                 modifier = Modifier.align(Alignment.TopCenter),
                 onCancel = { selected.clear() }
             )
-        } else {
+        } else if (!filterOpen && !sortOpen && !layoutOpen) {
+            // The top bar steps aside while a picker is open: the picker takes over its slot.
             ScreenTopBar(
                 title = "Pics",
                 subtitle = filtered.size.toString(),
@@ -380,7 +365,7 @@ fun TimelineScreen(
             )
         }
 
-        // Filter chip sheet: slides out from under the top bar, one pill chip per album.
+        // Filter strip: swallows the top bar, one pill chip per album, close button on the right.
         val filterChips = remember(filterAlbum, albums, photos) {
             val chips = ArrayList<ChipOption>()
             chips += ChipOption("All", filterAlbum == null, colors.rimBase) {
@@ -401,6 +386,8 @@ fun TimelineScreen(
             chips = filterChips,
             spec = spec,
             backdrop = backdrop,
+            contentAverage = barAvg,
+            onClose = { filterOpen = false },
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
@@ -418,10 +405,12 @@ fun TimelineScreen(
             chips = sortChips,
             spec = spec,
             backdrop = backdrop,
+            contentAverage = barAvg,
+            onClose = { sortOpen = false },
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
-        // Layout sheet: Grid / List mode plus 2-5 column grid size presets.
+        // Layout strip: Grid / List mode plus 1-5 column presets, all in one line.
         TopLayoutSheet(
             visible = layoutOpen && !selecting && !sortOpen && !filterOpen,
             listMode = listMode,
@@ -431,6 +420,7 @@ fun TimelineScreen(
             contentAverage = barAvg,
             onMode = { listMode = it },
             onColumns = { gridCols = it },
+            onClose = { layoutOpen = false },
             modifier = Modifier.align(Alignment.TopCenter)
         )
 

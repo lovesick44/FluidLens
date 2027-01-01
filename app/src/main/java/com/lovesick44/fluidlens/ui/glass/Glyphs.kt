@@ -458,6 +458,23 @@ fun DrawScope.drawRestoreGlyph(tint: Color, stroke: Float) {
     drawPath(tray, tint, style = sw)
 }
 
+/** Pin glyph: a pushpin with a flat head bar, tapered body and needle pointing down. */
+fun DrawScope.drawPinGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawLine(tint, Offset(w * 0.26f, h * 0.16f), Offset(w * 0.74f, h * 0.16f), strokeWidth = stroke, cap = StrokeCap.Round)
+    val body = Path().apply {
+        moveTo(w * 0.32f, h * 0.16f)
+        lineTo(w * 0.34f, h * 0.48f)
+        lineTo(w * 0.50f, h * 0.64f)
+        lineTo(w * 0.66f, h * 0.48f)
+        lineTo(w * 0.68f, h * 0.16f)
+    }
+    drawPath(body, tint, style = sw)
+    drawLine(tint, Offset(w * 0.50f, h * 0.64f), Offset(w * 0.50f, h * 0.90f), strokeWidth = stroke, cap = StrokeCap.Round)
+}
+
 /** Layout glyph: four rounded tiles in a 2 x 2 grid (grid / list / size picker). */
 fun DrawScope.drawLayoutGlyph(tint: Color, stroke: Float) {
     val w = size.width
