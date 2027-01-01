@@ -124,6 +124,8 @@ fun LiquidSurface(
     onLongClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = NoPadding,
     highlightTilt: Offset = Offset.Zero,
+    /** Superellipse exponent for this surface's outline: 4.5 squircle (default), 2 = exact circle. */
+    exponent: Float = spec.exponent,
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors: FluidColors = LocalFluidColors.current
@@ -189,7 +191,7 @@ fun LiquidSurface(
             .then(clickModifier)
             .drawBehind {
                 if (!castShadow) return@drawBehind
-                val path = squirclePath(size, with(density) { radiusAnim.toPx() }, spec.exponent).apply {
+                val path = squirclePath(size, with(density) { radiusAnim.toPx() }, exponent).apply {
                     translate(Offset(0f, spec.shadowOffsetY.toPx()))
                 }
                 val paint = AndroidPaint().apply {
@@ -208,14 +210,14 @@ fun LiquidSurface(
             Box(
                 Modifier
                     .matchParentSize()
-                    .squircle(radiusAnim, spec.exponent)
+                    .squircle(radiusAnim, exponent)
                     .graphicsLayer {
                         if (effect != null && shader != null) {
                             runCatching {
                                 shader.setFloatUniform("resolution", boxSize.width.toFloat(), boxSize.height.toFloat())
                                 shader.setFloatUniform("strength", strengthPx)
                                 shader.setFloatUniform("dispersion", dispersionValue)
-                                shader.setFloatUniform("exponent", spec.exponent)
+                                shader.setFloatUniform("exponent", exponent)
                             }
                         }
                         renderEffect = effect
@@ -228,12 +230,12 @@ fun LiquidSurface(
         }
         // 3. milk veil
         val veil = if (colors.dark) Color.Black.copy(alpha = spec.tintDark) else Color.White.copy(alpha = spec.tintLight)
-        Box(Modifier.matchParentSize().squircle(radiusAnim, spec.exponent).background(veil))
+        Box(Modifier.matchParentSize().squircle(radiusAnim, exponent).background(veil))
         // 4. rim + specular highlight (under content so labels stay crisp)
-        Canvas(Modifier.matchParentSize().squircle(radiusAnim, spec.exponent)) {
+        Canvas(Modifier.matchParentSize().squircle(radiusAnim, exponent)) {
             drawLiquidOverlay(
                 radiusPx = radiusAnim.toPx(),
-                exponent = spec.exponent,
+                exponent = exponent,
                 avg = contentAverage,
                 spec = spec,
                 tilt = highlightTilt

@@ -15,15 +15,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,11 +56,14 @@ import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 
+/** Broad queries (e.g. one letter) are capped so typing never composes hundreds of image rows. */
+private const val SEARCH_MAX_RESULTS = 60
+
 /**
- * Search page (revamped): a compact glass capsule field with the new lens glyph and a round
- * clear button, plus the Esc button at the RIGHT end of the header. With an empty field it shows
- * a 4-column RECENT grid and ALBUMS chips carrying their photo counts; typing switches to a live
- * result list over the real gallery (thumb, name, album - month, PHOTO tag).
+ * Search page (revamped): a glass capsule field with the lens glyph, a round clear button and a
+ * true-circle Esc button on the right. With an empty field it shows a 4-column RECENT grid and
+ * ALBUMS chips carrying their photo counts; typing switches to a lazy result list (thumb, name,
+ * album - month, PHOTO tag) that only composes the rows on screen and caps broad matches.
  */
 @Composable
 fun SearchScreen(
@@ -72,20 +77,26 @@ fun SearchScreen(
     val colors = LocalFluidColors.current
     var query by remember { mutableStateOf("") }
     val typed = query.isNotBlank()
-    val results = remember(query, photos) {
-        if (query.isBlank()) emptyList()
-        else photos.filter {
-            it.title.contains(query, ignoreCase = true) ||
-                it.album.contains(query, ignoreCase = true) ||
-                it.date.toString().contains(query) ||
-                it.monthLabel.contains(query, ignoreCase = true)
+    // Only the matches that will be drawn are kept, as (index in photos, photo) pairs.
+    val matches = remember(query, photos) {
+        if (query.isBlank()) {
+            emptyList()
+        } else {
+            photos.withIndex().filter { (_, p) ->
+                p.title.contains(query, ignoreCase = true) ||
+                    p.album.contains(query, ignoreCase = true) ||
+                    p.monthLabel.contains(query, ignoreCase = true) ||
+                    p.date.toString().contains(query)
+            }
         }
     }
+    val shown = remember(matches) { matches.take(SEARCH_MAX_RESULTS) }
     val albumCounts = remember(photos) {
         photos.map { it.album }.filter { it.isNotBlank() }
             .groupingBy { it }.eachCount()
             .toList().sortedBy { it.first.lowercase() }
     }
+    val recent = remember(photos) { photos.take(16).withIndex().toList() }
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
     val backdropColors = photos.take(12).map { tones[it.key].average }
@@ -93,6 +104,14 @@ fun SearchScreen(
     val libraryAvg = averageColors(
         if (backdropColors.isEmpty()) listOf(colors.rimBase) else backdropColors
     )
+    val ink = colors.ink
+    val inkSoft = colors.inkSoft
+    val fieldStyle = remember(ink) {
+        TextStyle(color = ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
+    }
+    val hintStyle = remember(inkSoft) {
+        TextStyle(color = inkSoft.copy(alpha = 0.82f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
+    }
 
     Box(
         modifier = modifier
@@ -126,31 +145,32 @@ fun SearchScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Canvas(Modifier.size(16.dp)) {
-                            drawSearchGlyph(colors.ink.copy(alpha = 0.66f), this.size.width * 0.095f)
+                            drawSearchGlyph(ink.copy(alpha = 0.66f), this.size.width * 0.095f)
                         }
                         Spacer(Modifier.width(8.dp))
-                        Box(Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
                             if (query.isEmpty()) {
                                 Text(
                                     text = "Search photos, videos, albums",
-                                    color = colors.inkSoft.copy(alpha = 0.82f),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = hintStyle
                                 )
                             }
                             BasicTextField(
                                 value = query,
                                 onValueChange = { query = it },
                                 singleLine = true,
-                                textStyle = TextStyle(
-                                    color = colors.ink,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                cursorBrush = SolidColor(colors.ink),
-                                modifier = Modifier.fillMaxWidth()
+                                textStyle = fieldStyle,
+                                cursorBrush = SolidColor(ink),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.CenterStart)
                             )
                         }
                         if (query.isNotEmpty()) {
@@ -159,7 +179,7 @@ fun SearchScreen(
                                 modifier = Modifier
                                     .size(24.dp)
                                     .squircle(12.dp)
-                                    .background(colors.ink.copy(alpha = 0.09f))
+                                    .background(ink.copy(alpha = 0.09f))
                                     .combinedClickable(
                                         interactionSource = clearInteraction,
                                         indication = null,
@@ -168,7 +188,7 @@ fun SearchScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Canvas(Modifier.size(11.dp)) {
-                                    drawCloseGlyph(colors.ink.copy(alpha = 0.78f), 2.dp.toPx())
+                                    drawCloseGlyph(ink.copy(alpha = 0.78f), 2.dp.toPx())
                                 }
                             }
                         }
@@ -182,185 +202,209 @@ fun SearchScreen(
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
 
             // ---- Body ----
             if (!typed) {
-                Column(
+                LazyColumn(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    SearchNote("RECENT")
-                    val recent = photos.take(16)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        recent.chunked(4).forEach { rowPhotos ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                rowPhotos.forEach { photo ->
-                                    val index = photos.indexOf(photo).coerceAtLeast(0)
-                                    val tone = tones[photo.key]
-                                    val interaction = remember(photo.id) { MutableInteractionSource() }
-                                    Box(
-                                        Modifier
-                                            .weight(1f)
-                                            .aspectRatio(1f)
-                                            .squircle(17.dp)
-                                            .combinedClickable(
-                                                interactionSource = interaction,
-                                                indication = null,
-                                                onClick = { onOpen(photo, index) }
-                                            )
-                                    ) {
-                                        GalleryImage(
-                                            model = photo.uri,
-                                            contentDescription = photo.title,
-                                            modifier = Modifier.fillMaxSize(),
-                                            placeholder = tone.average
-                                        )
-                                    }
-                                }
-                                repeat(4 - rowPhotos.size) {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-
-                    if (albumCounts.isNotEmpty()) {
-                        SearchNote("ALBUMS", trailing = albumCounts.size.toString())
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            albumCounts.forEach { (album, count) ->
-                                LiquidSurface(
-                                    modifier = Modifier.height(34.dp),
-                                    radius = 17.dp,
-                                    spec = spec,
-                                    backdrop = backdrop,
-                                    contentAverage = libraryAvg,
-                                    castShadow = false,
-                                    onClick = { query = album },
-                                    contentPadding = PaddingValues(horizontal = 13.dp)
+                    item(key = "recent-note") { SearchNote("RECENT") }
+                    item(key = "recent-grid") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            recent.chunked(4).forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = album,
-                                            color = colors.ink.copy(alpha = 0.86f),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            text = count.toString(),
-                                            color = colors.ink.copy(alpha = 0.5f),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
+                                    rowItems.forEach { entry ->
+                                        val photo = entry.value
+                                        val index = entry.index
+                                        val tone = tones[photo.key]
+                                        val interaction = remember(photo.id) { MutableInteractionSource() }
+                                        Box(
+                                            Modifier
+                                                .weight(1f)
+                                                .aspectRatio(1f)
+                                                .squircle(17.dp)
+                                                .combinedClickable(
+                                                    interactionSource = interaction,
+                                                    indication = null,
+                                                    onClick = { onOpen(photo, index) }
+                                                )
+                                        ) {
+                                            GalleryImage(
+                                                model = photo.uri,
+                                                contentDescription = photo.title,
+                                                modifier = Modifier.fillMaxSize(),
+                                                placeholder = tone.average
+                                            )
+                                        }
+                                    }
+                                    repeat(4 - rowItems.size) {
+                                        Spacer(Modifier.weight(1f))
                                     }
                                 }
                             }
                         }
                     }
-                    Spacer(Modifier.height(bottomInset))
+                    if (albumCounts.isNotEmpty()) {
+                        item(key = "albums-note") { SearchNote("ALBUMS", trailing = albumCounts.size.toString()) }
+                        item(key = "albums-chips") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                albumCounts.forEach { (album, count) ->
+                                    LiquidSurface(
+                                        modifier = Modifier.height(34.dp),
+                                        radius = 17.dp,
+                                        spec = spec,
+                                        backdrop = backdrop,
+                                        contentAverage = libraryAvg,
+                                        castShadow = false,
+                                        onClick = { query = album },
+                                        contentPadding = PaddingValues(horizontal = 13.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxHeight()
+                                                .padding(horizontal = 0.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = album,
+                                                color = ink.copy(alpha = 0.86f),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(
+                                                text = count.toString(),
+                                                color = ink.copy(alpha = 0.5f),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item(key = "bottom-space") { Spacer(Modifier.height(bottomInset + 12.dp)) }
                 }
             } else {
-                Column(
+                LazyColumn(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    SearchNote(
-                        text = when (results.size) {
-                            0 -> "NO RESULTS"
-                            1 -> "1 RESULT"
-                            else -> results.size.toString() + " RESULTS"
-                        }
-                    )
-                    if (results.isEmpty()) {
-                        EmptyNote(
-                            title = "No matches",
-                            body = "Nothing in your library matches \"" + query + "\". Try a photo name, an album, or a date like 2027 or Jan.",
-                            spec = spec,
-                            backdrop = backdrop,
-                            contentAverage = libraryAvg
+                    item(key = "results-note") {
+                        SearchNote(
+                            text = when (matches.size) {
+                                0 -> "NO RESULTS"
+                                1 -> "1 RESULT"
+                                else -> matches.size.toString() + " RESULTS"
+                            }
                         )
+                    }
+                    if (matches.isEmpty()) {
+                        item(key = "no-results") {
+                            EmptyNote(
+                                title = "No matches",
+                                body = "Nothing matches \"" + query + "\". Try a photo name, an album, or a date like 2027 or Jan.",
+                                spec = spec,
+                                backdrop = backdrop,
+                                contentAverage = libraryAvg
+                            )
+                        }
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            results.forEach { photo ->
-                                val index = photos.indexOf(photo).coerceAtLeast(0)
-                                val tone = tones[photo.key]
-                                val interaction = remember(photo.id) { MutableInteractionSource() }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .squircle(20.dp)
-                                        .background(colors.ink.copy(alpha = 0.05f))
-                                        .combinedClickable(
-                                            interactionSource = interaction,
-                                            indication = null,
-                                            onClick = { onOpen(photo, index) }
-                                        )
-                                        .padding(start = 7.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                        items(shown, key = { it.value.id }) { entry ->
+                            val photo = entry.value
+                            val index = entry.index
+                            val tone = tones[photo.key]
+                            val interaction = remember(photo.id) { MutableInteractionSource() }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .squircle(20.dp)
+                                    .background(ink.copy(alpha = 0.05f))
+                                    .combinedClickable(
+                                        interactionSource = interaction,
+                                        indication = null,
+                                        onClick = { onOpen(photo, index) }
+                                    )
+                                    .padding(start = 7.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(46.dp)
+                                        .squircle(13.dp)
                                 ) {
-                                    Box(
-                                        Modifier
-                                            .size(46.dp)
-                                            .squircle(13.dp)
-                                    ) {
-                                        GalleryImage(
-                                            model = photo.uri,
-                                            contentDescription = photo.title,
-                                            modifier = Modifier.fillMaxSize(),
-                                            placeholder = tone.average
-                                        )
-                                    }
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = photo.title,
-                                            color = colors.ink,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            text = photo.album + "  \u00B7  " + photo.monthLabel,
-                                            color = colors.inkSoft,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "PHOTO",
-                                        color = colors.inkSoft,
-                                        fontSize = 8.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 0.8.sp,
-                                        maxLines = 1,
-                                        softWrap = false
+                                    GalleryImage(
+                                        model = photo.uri,
+                                        contentDescription = photo.title,
+                                        modifier = Modifier.fillMaxSize(),
+                                        placeholder = tone.average
                                     )
                                 }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = photo.title,
+                                        color = ink,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = photo.album + "  \u00B7  " + photo.monthLabel,
+                                        color = inkSoft,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "PHOTO",
+                                    color = inkSoft,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.8.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        if (matches.size > shown.size) {
+                            item(key = "more") {
+                                Text(
+                                    text = "Showing the first " + shown.size + " of " + matches.size + " matches. Keep typing to narrow it down.",
+                                    color = inkSoft,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(start = 4.dp, top = 2.dp, end = 4.dp)
+                                )
                             }
                         }
                     }
-                    Spacer(Modifier.height(bottomInset))
+                    item(key = "bottom-space-2") { Spacer(Modifier.height(bottomInset + 12.dp)) }
                 }
             }
         }
@@ -374,7 +418,7 @@ private fun SearchNote(text: String, trailing: String? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 7.dp),
+            .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

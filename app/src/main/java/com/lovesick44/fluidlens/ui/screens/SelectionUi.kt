@@ -59,7 +59,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -99,6 +101,8 @@ fun EscButton(
     size: Dp = 40.dp
 ) {
     val colors = LocalFluidColors.current
+    // exponent = 2 turns the superellipse into an exact circle, so the Esc button is truly round;
+    // the label fills the surface and centres on its line box (no font padding offset).
     LiquidSurface(
         modifier = modifier.size(size),
         radius = size / 2,
@@ -107,17 +111,27 @@ fun EscButton(
         contentAverage = contentAverage,
         castShadow = false,
         onClick = onClick,
-        contentPadding = PaddingValues(0.dp)
+        contentPadding = PaddingValues(0.dp),
+        exponent = 2f
     ) {
-        Text(
-            text = "Esc",
-            color = colors.ink,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.align(Alignment.Center)
-        )
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = "Esc",
+                maxLines = 1,
+                softWrap = false,
+                style = TextStyle(
+                    color = colors.ink,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    lineHeight = 11.sp,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    lineHeightStyle = LineHeightStyle(
+                        alignment = LineHeightStyle.Alignment.Center,
+                        trim = LineHeightStyle.Trim.Both
+                    )
+                )
+            )
+        }
     }
 }
 

@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -146,7 +147,12 @@ fun TrashScreen(
         )
     }
 
-    Box(modifier.fillMaxSize()) {
+    // Opaque page background: Trash is an overlay on top of the tab content, so it must cover it.
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(colors.backdrop, colors.backdropDeep)))
+    ) {
         if (items.isEmpty()) {
             Column(
                 modifier = Modifier
