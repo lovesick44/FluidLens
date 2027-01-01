@@ -66,6 +66,7 @@ import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.formatDuration
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.data.toFile
+import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
