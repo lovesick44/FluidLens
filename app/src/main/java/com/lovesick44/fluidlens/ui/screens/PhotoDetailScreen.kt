@@ -97,6 +97,7 @@ import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -215,7 +216,10 @@ fun PhotoDetailScreen(
     var transitioning by remember { mutableStateOf(false) }
     var outgoing by remember { mutableStateOf<OutgoingPhoto?>(null) }
 
-    var dragXAnim = remember(photo.id) { Animatable(0f) }
+    // Swipe offset in px (1:1 with the finger) plus a spring-back job; plain state instead of an
+    // Animatable because the gesture coroutine runs in a restricted pointer-input scope.
+    var dragX by remember(photo.id) { mutableFloatStateOf(0f) }
+    var dragSpring by remember(photo.id) { mutableStateOf<Job?>(null) }
     var dragY by remember(photo.id) { mutableFloatStateOf(0f) }
     var sheetOpen by remember(photo.id) { mutableStateOf(false) }
     // Zoom: pinch with two fingers, double-tap to toggle 1x / 2.2x, drag to pan while zoomed.
@@ -252,8 +256,10 @@ fun PhotoDetailScreen(
                 val clamped = startX.coerceIn(-w, w)
                 val incomingStart = dir * w + clamped
                 val speed = abs(flingVx).coerceAtMost(with(density) { 9000.dp.toPx() })
+                dragSpring?.cancel()
+                dragSpring = null
+                dragX = 0f
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    dragXAnim.snapTo(0f)
                     slideX.snapTo(incomingStart)
                     slideX.animateTo(
                         targetValue = 0f,
@@ -367,7 +373,7 @@ fun PhotoDetailScreen(
 
         // Peeking neighbours: while the photo is dragged sideways at 1x the next and previous
         // photos slide in from the edges under the same offset, so the pager reads as a strip.
-        val liveDrag = dragXAnim.value
+        val liveDrag = dragX
         if (!transitioning && leaving == null && zoom <= 1f && abs(liveDrag) > 0.5f && boxW > 0) {
             val w = boxW.toFloat()
             nextRef?.let { n ->
@@ -453,7 +459,9 @@ fun PhotoDetailScreen(
                                 if (!multi) {
                                     pinchStartZoom = zoom
                                     zoomAcc = 1f
-                                    dragXAnim.snapTo(0f)
+                                    dragSpring?.cancel()
+                                    dragSpring = null
+                                    dragX = 0f
                                 }
                                 multi = true
                                 moved = true
@@ -489,7 +497,9 @@ fun PhotoDetailScreen(
                                     // Axis lock on the first clear movement.
                                     if (axis == 0) axis = if (abs(dx) > abs(dy)) 1 else 2
                                     if (axis == 1) {
-                                        dragXAnim.snapTo((dragXAnim.value + delta.x).coerceIn(-boxW.toFloat(), boxW.toFloat()))
+                                        dragSpring?.cancel()
+                                        dragSpring = null
+                                        dragX = (dragX + delta.x).coerceIn(-boxW.toFloat(), boxW.toFloat())
                                     } else {
                                         dragY = (dragY + delta.y).coerceIn(-420f, 260f)
                                     }
@@ -524,7 +534,7 @@ fun PhotoDetailScreen(
                             val w = boxW.toFloat()
                             val vx = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
                             if (axis == 1) {
-                                val travelled = dragXAnim.value
+                                val travelled = dragX
                                 // Commit when the photo travelled a fifth of the screen (at least
                                 // 64 dp) or was flicked faster than 600 dp/s; otherwise spring it
                                 // back to the centre under a standard spring.
@@ -533,9 +543,14 @@ fun PhotoDetailScreen(
                                 val commit = abs(travelled) > commitDist || abs(vx) > commitFling
                                 if (commit) {
                                     val dir = if (travelled < 0f || (travelled == 0f && vx < 0f)) 1 else -1
-                                    navigate(dir, travelled.toFloat(), vx)
+                                    navigate(dir, travelled, vx)
                                 } else {
-                                    dragXAnim.animateTo(0f, FluidMotion.standard())
+                                    // Too short and too slow: spring the photo back under a standard spring.
+                                    val start = dragX
+                                    dragSpring?.cancel()
+                                    dragSpring = scope.launch {
+                                        Animatable(start).animateTo(0f, FluidMotion.standard()) { dragX = value }
+                                    }
                                 }
                             } else if (axis == 2) {
                                 if (dragY < -110f) {
@@ -553,7 +568,7 @@ fun PhotoDetailScreen(
                 }
                 .graphicsLayer {
                     val w = boxW.toFloat()
-                    val baseX = if (transitioning) slideX.value else dragXAnim.value
+                    val baseX = if (transitioning) slideX.value else dragX
                     val swipeScale = if (zoom > 1f || w <= 0f) 1f else 1f - 0.055f * (abs(baseX) / w).coerceIn(0f, 1f)
                     scaleX = imageScale * zoom * swipeScale
                     scaleY = imageScale * zoom * swipeScale
