@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Warm-to-cool liquid backdrop, the always-light scene palette of FluidLens. -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="8"
+                android:startY="6"
+                android:endX="100"
+                android:endY="102"
+                android:startColor="#FFFFE1BE"
+                android:centerColor="#FFF1DCE8"
+                android:endColor="#FF9BC3EA" />
+        </aapt:attr>
+    </path>
+    <!-- Soft light bloom in the upper left. -->
+    <path android:pathData="M26,22 m-44,0 a44,44 0 1,0 88,0 a44,44 0 1,0 -88,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="26"
+                android:centerY="22"
+                android:gradientRadius="46"
+                android:startColor="#8CFFFFFF"
+                android:endColor="#00FFFFFF" />
+        </aapt:attr>
+    </path>
+    <!-- Deeper blue pool in the lower right. -->
+    <path android:pathData="M88,88 m-42,0 a42,42 0 1,0 84,0 a42,42 0 1,0 -84,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="88"
+                android:centerY="88"
+                android:gradientRadius="44"
+                android:startColor="#6687B9EA"
+                android:endColor="#0087B9EA" />
+        </aapt:attr>
+    </path>
+</vector>

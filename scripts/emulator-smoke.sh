@@ -65,6 +65,16 @@ step "screen ${SW}x${SH}"
 timeout 180 adb install -r "$APK" > "$OUT/install.txt" 2>&1 || { echo "INSTALL FAILED"; cat "$OUT/install.txt"; exit 1; }
 step "installed"
 
+# Launcher: confirm the adaptive Fluid Lens icon is installed and renders (home screen + app drawer).
+timeout 30 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1
+sleep 3
+shot launcher-home
+timeout 30 adb shell input swipe $((SW / 2)) $((SH * 82 / 100)) $((SW / 2)) $((SH * 30 / 100)) 300 >/dev/null 2>&1
+sleep 2
+shot launcher-apps
+timeout 30 adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1
+sleep 1
+
 # Continuous logcat to a host-side file so the device's last words survive an emulator death.
 (timeout 1500 adb logcat -v threadtime > "$OUT/logcat-stream.txt" 2>&1 &)
 

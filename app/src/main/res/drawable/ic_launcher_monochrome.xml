@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Themed (monochrome) variant: lens ring with a filled droplet. -->
+    <path
+        android:pathData="M54,53 m-24,0 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0"
+        android:strokeWidth="4.2"
+        android:strokeColor="#FFFFFFFF" />
+    <path
+        android:pathData="M54,39.5 C54,39.5 45,49 45,56 C45,61 48.9,65 54,65 C59.1,65 63,61 63,56 C63,49 54,39.5 54,39.5 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>
