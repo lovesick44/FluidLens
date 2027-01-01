@@ -12,8 +12,8 @@ android {
         applicationId = "com.lovesick44.fluidlens"
         minSdk = 34
         targetSdk = 35
-        versionCode = 37
-        versionName = "0.8.4"
+        versionCode = 38
+        versionName = "0.8.5"
     }
 
     signingConfigs {
@@ -73,6 +73,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-video:2.7.0")
+    // Media3 ExoPlayer: hardware-accelerated video playback with decoder fallback, the same
+    // engine the MIT gallery-android uses for its viewer.
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-common:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.palette:palette:1.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")

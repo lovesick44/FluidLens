@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -301,72 +302,50 @@ fun bottomContentInset(): Dp =
  * Keeps the phone's status and navigation bars in step with the viewer chrome, the way the
  * system gallery does: while [visible] is true they are shown and while false they are hidden.
  * A tap reveals the chrome and the phone bars together, tapping again (or the auto-hide timer)
- * hides both, and pinning keeps both open. Bars shown this way take their real layout space, so
- * content padded with statusBarsPadding / navigationBarsPadding moves clear of them. Leaving the
- * composition restores the bars for the screen underneath.
+ * hides both, and pinning keeps both open. Leaving the composition restores the bars for the
+ * screen underneath.
+ *
+ * Same shape as the MIT gallery-android's ImmersiveMode: one effect keyed on the flag, the
+ * transient-swipe behaviour always set, show() when the chrome is up and hide() when it is not.
+ * The viewer chrome is hidden whenever the bars are hidden, so the live `systemBars` insets
+ * (used by viewerTopChrome below) always describe the bar state the chrome is drawn in.
  */
 @Composable
 fun SystemBarsWithChrome(visible: Boolean) {
     val view = LocalView.current
-    val controller = remember(view) {
-        view.context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, view) }
-    }
-    DisposableEffect(view) {
-        val previousBehavior = controller?.systemBarsBehavior
-        onDispose {
-            if (controller != null) {
-                if (previousBehavior != null) controller.systemBarsBehavior = previousBehavior
-                controller.show(WindowInsetsCompat.Type.systemBars())
-                // Re-dispatch here too, so the tab screens under the viewer get real insets back.
-                ViewCompat.requestApplyInsets(view)
-            }
-        }
-    }
-    LaunchedEffect(controller, visible) {
+    DisposableEffect(view, visible) {
+        val controller = view.context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, view) }
         if (controller != null) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (visible) {
-                // Reveal the bars as real bars. BEHAVIOR_DEFAULT makes show() show them
-                // properly (with the transient swipe behavior still set, show() only peeks them
-                // as an overlay). Ask for a fresh inset dispatch too, so everything that pads
-                // from WindowInsets (the viewer chrome uses viewerTopChrome / viewerBottomInset)
-                // gets the bar heights immediately.
-                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
                 controller.show(WindowInsetsCompat.Type.systemBars())
-                ViewCompat.requestApplyInsets(view)
             } else {
                 controller.hide(WindowInsetsCompat.Type.systemBars())
-                // While hidden the bars can still be peeked with an edge swipe; taps drive the rest.
-                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             }
+        }
+        onDispose {
+            // Leaving the composition (or flipping the flag) puts the bars back for whatever
+            // comes next; the next effect run hides them again if the chrome stays hidden.
+            controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 }
 
 /**
- * Top inset for the full-screen viewer chrome: the phone's status bar, merged with the display
- * cutout, whichever is taller. ONE value, applied once.
- *
- * The bar height comes from the framework's "ignoring visibility" variant
- * (`statusBarsIgnoringVisibility`): it keeps reporting the real height while the bar is hidden,
- * so the chrome never jumps when the bars fade in and out. That is the same inset type the
- * MIT-licensed gallery-android uses for its video-player controls, and it replaces the
- * remembered-height fallback v0.8.3 tried.
- *
- * Do NOT pair this with displayCutoutPadding(): on punch-hole phones the cutout and the status
- * bar are the same strip, and adding both (v0.8.3) pushed the pin / title / Esc row a whole bar
- * height too low.
+ * Top inset for the full-screen viewer chrome: the phone's status bar merged with any display
+ * cutout, from the live `systemBars` insets (the same source Material3's TopAppBar uses and the
+ * MIT-licensed gallery-android relies on). One padding, applied once. Do NOT add a separate
+ * display-cutout padding on top of it: on punch-hole phones the cutout and the status bar are
+ * the same strip, and stacking both pushed the pin / title / Esc row a whole bar height too low.
  */
 @Composable
-fun Modifier.viewerTopChrome(): Modifier {
-    val density = LocalDensity.current
-    val topPx = max(
-        WindowInsets.statusBarsIgnoringVisibility.getTop(density),
-        WindowInsets.displayCutout.getTop(density)
+fun Modifier.viewerTopChrome(): Modifier =
+    // Same insets as a Material3 TopAppBar (WindowInsets.systemBars, top + sides): the live
+    // status-bar / cutout height plus the horizontal cutout/side insets, applied once. The chrome
+    // is only drawn while the phone bars are shown, exactly like gallery-android's TopAppBar.
+    windowInsetsPadding(
+        WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
     )
-    return this
-        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-        .padding(top = with(density) { topPx.toDp() })
-}
 
 /**
  * Bottom inset for the viewer chrome: the navigation bar (also ignoring visibility, so it holds
