@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,9 +46,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.toGlassLight
+import com.lovesick44.fluidlens.ui.screens.findActivity
 import kotlin.math.max
 import kotlin.math.min
 
@@ -349,4 +355,50 @@ fun rememberViewerTopLift(titleHeight: Dp = 30.dp): Dp {
         val liftPx = allowed.coerceIn(0f, max(0f, cap))
         with(density) { liftPx.toDp() }
     }
+}
+
+/**
+ * Keeps the phone's status and navigation bars in step with the viewer chrome, the way the
+ * system gallery does: while [visible] is true they are shown and while false they are hidden.
+ * A tap reveals the chrome and the phone bars together, tapping again (or the auto-hide timer)
+ * hides both, and pinning keeps both open. Bars shown this way take their real layout space, so
+ * content padded with statusBarsPadding / navigationBarsPadding moves clear of them. Leaving the
+ * composition restores the bars for the screen underneath.
+ */
+@Composable
+fun SystemBarsWithChrome(visible: Boolean) {
+    val view = LocalView.current
+    val controller = remember(view) {
+        view.context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, view) }
+    }
+    DisposableEffect(view) {
+        val previousBehavior = controller?.systemBarsBehavior
+        if (controller != null) {
+            // While hidden the bars can still be peeked with an edge swipe; taps drive the rest.
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        onDispose {
+            if (controller != null) {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+                if (previousBehavior != null) controller.systemBarsBehavior = previousBehavior
+            }
+        }
+    }
+    LaunchedEffect(controller, visible) {
+        if (controller != null) {
+            if (visible) controller.show(WindowInsetsCompat.Type.systemBars())
+            else controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+}
+
+/**
+ * True while the phone's status bar is actually on screen. Viewers use this to drop their
+ * camera-notch lift while the status bar owns the top strip, so the top chrome sits below the
+ * status bar instead of sliding up into its area.
+ */
+@Composable
+fun rememberStatusBarVisible(): Boolean {
+    val density = LocalDensity.current
+    return WindowInsets.statusBars.getTop(density) > 0
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.lovesick44.fluidlens"
         minSdk = 34
         targetSdk = 35
-        versionCode = 30
-        versionName = "0.7.2"
+        versionCode = 31
+        versionName = "0.7.3"
     }
 
     signingConfigs {

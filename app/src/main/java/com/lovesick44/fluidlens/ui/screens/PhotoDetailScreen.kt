@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -62,16 +61,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.lovesick44.fluidlens.data.ExifEraseResult
 import com.lovesick44.fluidlens.data.ExifEraser
 import com.lovesick44.fluidlens.data.GalleryFile
@@ -85,6 +80,7 @@ import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.SystemBarsWithChrome
 import com.lovesick44.fluidlens.ui.glass.drawBackGlyph
 import com.lovesick44.fluidlens.ui.glass.drawForwardGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
@@ -92,6 +88,7 @@ import com.lovesick44.fluidlens.ui.glass.drawPinGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.drawRotateGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
+import com.lovesick44.fluidlens.ui.glass.rememberStatusBarVisible
 import com.lovesick44.fluidlens.ui.glass.rememberViewerTopLift
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
@@ -151,27 +148,8 @@ fun PhotoDetailScreen(
     val colors = LocalFluidColors.current
     val tone = tones[photo.key]
     val context = LocalContext.current
-    val view = LocalView.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-
-    // Immersive full screen: hide the status and navigation bars while the viewer is open and
-    // bring them back when it closes, mirroring the video player.
-    DisposableEffect(view) {
-        val window = view.context.findActivity()?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        val previousBehavior = controller?.systemBarsBehavior
-        if (controller != null) {
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-        }
-        onDispose {
-            if (controller != null) {
-                controller.show(WindowInsetsCompat.Type.systemBars())
-                if (previousBehavior != null) controller.systemBarsBehavior = previousBehavior
-            }
-        }
-    }
 
     // Enter "pour" progress: 0 = thumbnail-sized, 1 = full. Runs once when the viewer opens so
     // swiping between photos stays steady instead of re-pouring on every photo.
@@ -189,6 +167,10 @@ fun PhotoDetailScreen(
     // Pin: holds the chrome open (no auto-hide) and a tap no longer hides it, which is handy
     // while working through a run of photos to trash.
     var pinned by remember { mutableStateOf(false) }
+    // Phone status / navigation bars follow the chrome, like the system gallery: a tap reveals
+    // the chrome and the phone bars together, tapping again (or the auto-hide timer) hides
+    // both, and pin keeps both open. Leaving the viewer restores the bars.
+    SystemBarsWithChrome(chromeVisible)
     // Orientation: each tap of the rotate button turns the photo a further 90 degrees, so the
     // photo turns inside the full-screen frame (0..3 quarter turns). Resets per photo.
     var quarterTurns by remember(photo.id) { mutableIntStateOf(0) }
@@ -201,6 +183,10 @@ fun PhotoDetailScreen(
     // (see rememberViewerTopLift) so it stays clear of the notch on any phone.
     val topLift = rememberViewerTopLift()
     val topLiftPx = with(density) { topLift.roundToPx() }
+    // While the phone's status bar is on screen it owns the top strip: the row is already padded
+    // below it by statusBarsPadding, and the notch lift is dropped so the row never slides up
+    // into the status bar's area.
+    val statusBarVisible = rememberStatusBarVisible()
 
     // --- Pager state (shared across photo swaps within this viewer) -------------------------
     var boxW by remember { mutableIntStateOf(0) }
@@ -618,8 +604,9 @@ fun PhotoDetailScreen(
 
         // Top chrome, as in the approved player preview: pin on the left (holds the chrome open),
         // the title centred between pin and the round Esc button on the right (no back arrow);
-        // auto-hides. Cutout padding keeps it clear of the camera hole with the status bar hidden,
-        // then the computed lift raises the row a few px - never into the cutout.
+        // auto-hides. With the status bar hidden, cutout padding keeps it clear of the camera hole
+        // and the computed lift raises the row a few px - never into the cutout. When the status
+        // bar is revealed (tap) the row is padded below it and the lift is dropped.
         AnimatedVisibility(
             visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -631,7 +618,7 @@ fun PhotoDetailScreen(
                     .displayCutoutPadding()
                     .statusBarsPadding()
                     .padding(top = 1.dp, start = 12.dp, end = 12.dp)
-                    .offset { IntOffset(0, -topLiftPx) }
+                    .offset { IntOffset(0, if (statusBarVisible) 0 else -topLiftPx) }
                     .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {

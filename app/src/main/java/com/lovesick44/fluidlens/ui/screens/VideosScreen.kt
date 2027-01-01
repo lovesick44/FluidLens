@@ -92,7 +92,6 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -105,9 +104,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryVideo
@@ -126,6 +122,7 @@ import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
+import com.lovesick44.fluidlens.ui.glass.SystemBarsWithChrome
 import com.lovesick44.fluidlens.ui.glass.VideoPoster
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.drawBackGlyph
@@ -141,6 +138,7 @@ import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipNextGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipPrevGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
+import com.lovesick44.fluidlens.ui.glass.rememberStatusBarVisible
 import com.lovesick44.fluidlens.ui.glass.rememberViewerTopLift
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
@@ -504,33 +502,17 @@ fun VideoPlayerScreen(
 ) {
     val colors = LocalFluidColors.current
     val context = LocalContext.current
-    val view = LocalView.current
     val density = LocalDensity.current
     // Dynamic top-bar lift from this device's screen + camera-cutout geometry, like the photo
     // viewer, so the pin / name / Esc row never touches the notch.
     val topLift = rememberViewerTopLift(titleHeight = 34.dp)
     val topLiftPx = with(density) { topLift.roundToPx() }
+    // While the phone's status bar is on screen the top chrome sits below it and the notch lift
+    // is dropped, so the row never slides up into the status bar's area.
+    val statusBarVisible = rememberStatusBarVisible()
     val chromeBrush = remember { sceneBrush(listOf(Color(0xFF3B332B), Color(0xFF1E1A16), Color(0xFF0E0C0A))) }
     val backdrop = remember(chromeBrush) { sceneBackdrop(chromeBrush) }
     val avg = remember { Color(0xFF6A5E52) }
-
-    // Immersive full screen: hide the status and navigation bars while the player is open and
-    // bring them back when it closes.
-    DisposableEffect(view) {
-        val window = view.context.findActivity()?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        val previousBehavior = controller?.systemBarsBehavior
-        if (controller != null) {
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-        }
-        onDispose {
-            if (controller != null) {
-                controller.show(WindowInsetsCompat.Type.systemBars())
-                if (previousBehavior != null) controller.systemBarsBehavior = previousBehavior
-            }
-        }
-    }
 
     // The playlist is every video of the current scope; the tapped clip is the starting point.
     // It lives in a snapshot list so the trash button can remove the current clip and move on.
@@ -562,6 +544,10 @@ fun VideoPlayerScreen(
     var chromeVisible by remember { mutableStateOf(true) }
     var chromeTick by remember { mutableIntStateOf(0) }
     var pinned by remember { mutableStateOf(false) }
+    // Phone status / navigation bars follow the chrome, like the system gallery and the photo
+    // viewer: a tap reveals the chrome and the phone bars together, tapping again (or the
+    // auto-hide timer) hides both, and pin keeps both open.
+    SystemBarsWithChrome(chromeVisible)
     // Orientation: each tap of the rotate button turns the clip a further 90 degrees.
     var quarterTurns by remember(video.id) { mutableIntStateOf(0) }
     // Info sheet: swipe up on the video opens the floating media info card; swipe down on the
@@ -587,8 +573,10 @@ fun VideoPlayerScreen(
         chromeVisible = true
         chromeTick++
     }
-    LaunchedEffect(chromeVisible, chromeTick, pinned) {
-        if (chromeVisible && !pinned) {
+    // Paused while the trash confirmation or the info sheet is open (as in the photo viewer),
+    // so the chrome and the phone bars stay put until the sheet closes.
+    LaunchedEffect(chromeVisible, chromeTick, pinned, confirmDelete, sheetOpen) {
+        if (chromeVisible && !pinned && !confirmDelete && !sheetOpen) {
             delay(hideSec * 1000L)
             chromeVisible = false
         }
@@ -1112,7 +1100,7 @@ fun VideoPlayerScreen(
                     .statusBarsPadding()
                     .displayCutoutPadding()
                     .padding(start = 12.dp, end = 12.dp, top = 1.dp)
-                    .offset { IntOffset(0, -topLiftPx) },
+                    .offset { IntOffset(0, if (statusBarVisible) 0 else -topLiftPx) },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RoundGlyphButton(
