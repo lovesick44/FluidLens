@@ -4,6 +4,11 @@ package com.lovesick44.fluidlens.ui.screens
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -47,10 +52,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryOps
+import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.BackdropDraw
@@ -63,6 +70,7 @@ import com.lovesick44.fluidlens.ui.glass.drawLockGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlusGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSearchGlyph
+import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlinx.coroutines.launch
 
 /** Which real disk operation the destination picker will run. */
@@ -631,6 +639,71 @@ fun TextPromptSheet(
                             size = 48.dp,
                             glyph = { tint, sw -> drawCheckGlyph(tint, sw) },
                             onClick = { onConfirm(text) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One option in a [TopChipSheet]: a glass pill chip tinted with [average]. */
+class ChipOption(
+    val label: String,
+    val selected: Boolean,
+    val average: Color,
+    val onClick: () -> Unit
+)
+
+/**
+ * Horizontal row of glass pill chips that slides out from under the top bar. Used by the sort
+ * and filter pickers on the Pics and Videos tabs; the chosen chip carries a tick.
+ */
+@Composable
+fun TopChipSheet(
+    visible: Boolean,
+    chips: List<ChipOption>,
+    spec: GlassSpec,
+    backdrop: BackdropDraw?,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalFluidColors.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(FluidMotion.standard<Float>()) +
+            slideInVertically(animationSpec = FluidMotion.pour<IntOffset>()) { -it / 2 },
+        exit = fadeOut(FluidMotion.standard<Float>()) +
+            slideOutVertically(animationSpec = FluidMotion.standard<IntOffset>()) { -it / 2 },
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = topContentInset() - 6.dp)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            chips.forEach { chip ->
+                LiquidSurface(
+                    modifier = Modifier.height(42.dp),
+                    radius = 21.dp,
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = chip.average,
+                    castShadow = false,
+                    onClick = chip.onClick,
+                    contentPadding = PaddingValues(horizontal = 16.dp)
+                ) {
+                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = (if (chip.selected) "\u2713 " else "") + chip.label,
+                            color = colors.ink,
+                            fontSize = 13.sp,
+                            fontWeight = if (chip.selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

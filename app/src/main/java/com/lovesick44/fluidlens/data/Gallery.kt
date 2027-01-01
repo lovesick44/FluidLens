@@ -92,6 +92,13 @@ fun parentFolderOf(path: String): String {
     return if (i > 0) path.substring(0, i) else ""
 }
 
+/** Sort orders offered by the Pics and Videos tabs. */
+enum class MediaSort(val label: String) {
+    NEWEST("Newest first"),
+    OLDEST("Oldest first"),
+    NAME("Name A-Z")
+}
+
 /** Formats seconds as m:ss. */
 fun formatDuration(totalSec: Int): String {
     val s = totalSec.coerceAtLeast(0)

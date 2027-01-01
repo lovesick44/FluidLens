@@ -104,6 +104,8 @@ fun ScreenTopBar(
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     onSearch: (() -> Unit)? = null,
+    sortActive: Boolean = false,
+    onSort: (() -> Unit)? = null,
     filterActive: Boolean = false,
     onFilter: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
@@ -176,6 +178,17 @@ fun ScreenTopBar(
                 backdrop = backdrop,
                 contentAverage = contentAverage,
                 glyph = { tint, sw -> drawSearchGlyph(tint, sw) }
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        if (onSort != null) {
+            GlassIconButton(
+                onClick = onSort,
+                active = sortActive,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = contentAverage,
+                glyph = { tint, sw -> drawSortGlyph(tint, sw) }
             )
             Spacer(Modifier.width(8.dp))
         }

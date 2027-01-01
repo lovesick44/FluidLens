@@ -150,13 +150,6 @@ fun MomentsScreen(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.6.sp
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = monthLabel,
-                            color = colors.ink,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold
-                        )
                         Spacer(Modifier.height(14.dp))
                         // One colour pill per album that appears in the month.
                         Row(
@@ -296,13 +289,11 @@ fun MomentsScreen(
 
         ScreenTopBar(
             title = "Moments",
-            subtitle = if (photos.isEmpty()) null else monthLabel,
             spec = spec,
             backdrop = backdrop,
             contentAverage = monthAvg,
             modifier = Modifier.align(Alignment.TopCenter),
-            onSearch = onSearch,
-            onSettings = onSettings
+            onSearch = onSearch
         )
     }
 }

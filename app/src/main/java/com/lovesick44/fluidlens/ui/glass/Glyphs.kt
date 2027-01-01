@@ -406,3 +406,18 @@ fun DrawScope.drawLoopGlyph(tint: Color, stroke: Float, one: Boolean = false) {
     if (one) drawCircle(tint, radius = w * 0.075f, center = Offset(w * 0.50f, h * 0.52f))
 }
 
+/** Sort glyph: a down arrow beside an up arrow. */
+fun DrawScope.drawSortGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = stroke * 0.95f
+    // Down arrow (left).
+    drawLine(tint, Offset(w * 0.32f, h * 0.14f), Offset(w * 0.32f, h * 0.86f), strokeWidth = sw, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.32f, h * 0.86f), Offset(w * 0.13f, h * 0.65f), strokeWidth = sw, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.32f, h * 0.86f), Offset(w * 0.51f, h * 0.65f), strokeWidth = sw, cap = StrokeCap.Round)
+    // Up arrow (right).
+    drawLine(tint, Offset(w * 0.70f, h * 0.86f), Offset(w * 0.70f, h * 0.14f), strokeWidth = sw, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.70f, h * 0.14f), Offset(w * 0.51f, h * 0.35f), strokeWidth = sw, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.70f, h * 0.14f), Offset(w * 0.89f, h * 0.35f), strokeWidth = sw, cap = StrokeCap.Round)
+}
+

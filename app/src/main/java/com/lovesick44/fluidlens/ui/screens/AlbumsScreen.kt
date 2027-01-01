@@ -213,29 +213,29 @@ fun AlbumsScreen(
                             .align(Alignment.BottomStart)
                             .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
                             .fillMaxWidth()
-                            .height(62.dp),
-                        radius = 24.dp,
+                            .height(18.dp),
+                        radius = 9.dp,
                         spec = spec,
                         backdrop = headerBackdrop,
                         contentAverage = albumAvg,
                         castShadow = false,
-                        contentPadding = PaddingValues(horizontal = 14.dp)
+                        contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
-                        Box(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = album.name,
                                 color = colors.ink,
-                                fontSize = 14.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
-                                modifier = Modifier.align(Alignment.CenterStart)
+                                modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = album.photos.size.toString(),
                                 color = colors.inkSoft,
-                                fontSize = 11.sp,
+                                fontSize = 8.sp,
                                 fontWeight = FontWeight.Medium,
-                                modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 8.dp)
+                                maxLines = 1
                             )
                         }
                     }
@@ -314,8 +314,7 @@ fun AlbumsScreen(
                 backdrop = backdrop,
                 contentAverage = libraryAvg,
                 modifier = Modifier.align(Alignment.TopCenter),
-                onSearch = onSearch,
-                onSettings = onSettings
+                onSearch = onSearch
             )
         }
 

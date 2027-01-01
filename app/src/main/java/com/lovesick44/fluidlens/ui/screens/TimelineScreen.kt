@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryPhoto
+import com.lovesick44.fluidlens.data.MediaSort
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.sceneBrush
@@ -105,6 +106,8 @@ fun TimelineScreen(
     val colors = LocalFluidColors.current
     var filterAlbum by remember { mutableStateOf<String?>(null) }
     var filterOpen by remember { mutableStateOf(false) }
+    var sortOrder by remember { mutableStateOf(MediaSort.NEWEST) }
+    var sortOpen by remember { mutableStateOf(false) }
     // Selection: long-press selects, tap toggles while anything is selected, tap opens otherwise.
     val selected = remember { mutableStateListOf<Long>() }
     var sheetMode by remember { mutableStateOf<TransferMode?>(null) }
@@ -113,8 +116,13 @@ fun TimelineScreen(
         photos.filter { selected.contains(it.id) }.map { it.toFile() }
     }
     val albums = remember(photos) { photos.map { it.album }.distinct() }
-    val filtered = remember(photos, filterAlbum) {
-        if (filterAlbum == null) photos else photos.filter { it.album == filterAlbum }
+    val filtered = remember(photos, filterAlbum, sortOrder) {
+        val base = if (filterAlbum == null) photos else photos.filter { it.album == filterAlbum }
+        when (sortOrder) {
+            MediaSort.NEWEST -> base.sortedByDescending { it.date }
+            MediaSort.OLDEST -> base.sortedBy { it.date }
+            MediaSort.NAME -> base.sortedBy { it.title.lowercase() }
+        }
     }
     val rows = remember(filtered) {
         val out = mutableListOf<TimelineRow>()
@@ -279,77 +287,66 @@ fun TimelineScreen(
             )
         } else {
             ScreenTopBar(
-                title = visibleMonth.ifEmpty { "Pics" },
+                title = "Pics",
                 subtitle = filtered.size.toString(),
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = barAvg,
                 modifier = Modifier.align(Alignment.TopCenter),
                 onSearch = onSearch,
+                sortActive = sortOrder != MediaSort.NEWEST,
+                onSort = {
+                    sortOpen = !sortOpen
+                    filterOpen = false
+                },
                 filterActive = filterAlbum != null,
-                onFilter = { filterOpen = !filterOpen },
-                onSettings = onSettings
+                onFilter = {
+                    filterOpen = !filterOpen
+                    sortOpen = false
+                }
             )
         }
 
-        // Filter chip sheet: slides out from under the top bar, pill chips per album.
-        AnimatedVisibility(
-            visible = filterOpen && !selecting,
-            enter = fadeIn(FluidMotion.standard<Float>()) +
-                slideInVertically(animationSpec = FluidMotion.pour<IntOffset>()) { -it / 2 },
-            exit = fadeOut(FluidMotion.standard<Float>()) +
-                slideOutVertically(animationSpec = FluidMotion.standard<IntOffset>()) { -it / 2 },
+        // Filter chip sheet: slides out from under the top bar, one pill chip per album.
+        val filterChips = remember(filterAlbum, albums, photos) {
+            val chips = ArrayList<ChipOption>()
+            chips += ChipOption("All", filterAlbum == null, colors.rimBase) {
+                filterAlbum = null
+                filterOpen = false
+            }
+            albums.forEach { album ->
+                val avg = averageColors(photos.filter { it.album == album }.map { tones[it.key].average })
+                chips += ChipOption(album, filterAlbum == album, avg) {
+                    filterAlbum = album
+                    filterOpen = false
+                }
+            }
+            chips
+        }
+        TopChipSheet(
+            visible = filterOpen && !selecting && !sortOpen,
+            chips = filterChips,
+            spec = spec,
+            backdrop = backdrop,
             modifier = Modifier.align(Alignment.TopCenter)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = topInset - 6.dp)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val chipBackdrop = backdrop
-                val chipBackdrops = remember(backdrop) { backdrop }
-                val chips: List<Triple<String, String?, Color>> =
-                    listOf<Triple<String, String?, Color>>(Triple("All", null, colors.rimBase)) +
-                        albums.map { album ->
-                            Triple(
-                                album,
-                                album,
-                                averageColors(photos.filter { it.album == album }.map { tones[it.key].average })
-                            )
-                        }
-                chips.forEach { (label: String, album: String?, avg: Color) ->
-                    val isOn = filterAlbum == album
-                    LiquidSurface(
-                        modifier = Modifier.height(42.dp),
-                        radius = 21.dp,
-                        spec = spec,
-                        backdrop = chipBackdrops,
-                        contentAverage = avg,
-                        castShadow = false,
-                        onClick = {
-                            filterAlbum = album
-                            filterOpen = false
-                        },
-                        contentPadding = PaddingValues(horizontal = 16.dp)
-                    ) {
-                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = (if (isOn) "\u2713 " else "") + label,
-                                color = colors.ink,
-                                fontSize = 13.sp,
-                                fontWeight = if (isOn) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+        )
+
+        // Sort chip sheet: newest / oldest / name.
+        val sortChips = remember(sortOrder) {
+            MediaSort.entries.map { order ->
+                ChipOption(order.label, sortOrder == order, colors.rimBase) {
+                    sortOrder = order
+                    sortOpen = false
                 }
             }
         }
+        TopChipSheet(
+            visible = sortOpen && !selecting && !filterOpen,
+            chips = sortChips,
+            spec = spec,
+            backdrop = backdrop,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         // Right-edge glass rod scrubber: floats over the photos and only shows while scrubbing.
         val scrubColor = if (scrubIndex in filtered.indices) tones[filtered[scrubIndex].key].average else colors.rimBase

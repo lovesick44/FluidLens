@@ -4,6 +4,9 @@ package com.lovesick44.fluidlens.ui.screens
 
 import android.media.MediaPlayer
 import android.widget.VideoView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -57,6 +60,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryVideo
+import com.lovesick44.fluidlens.data.MediaSort
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.formatDuration
@@ -64,6 +68,7 @@ import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.data.toFile
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
+import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
@@ -110,6 +115,21 @@ fun VideosScreen(
     val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
     val barAvg = backdropColors.firstOrNull() ?: colors.rimBase
 
+    // Sort / filter (by album) state for the grid, driven by the two top-bar icon buttons.
+    var filterAlbum by remember { mutableStateOf<String?>(null) }
+    var filterOpen by remember { mutableStateOf(false) }
+    var sortOrder by remember { mutableStateOf(MediaSort.NEWEST) }
+    var sortOpen by remember { mutableStateOf(false) }
+    val albums = remember(videos) { videos.map { it.album }.distinct() }
+    val shown = remember(videos, filterAlbum, sortOrder) {
+        val base = if (filterAlbum == null) videos else videos.filter { it.album == filterAlbum }
+        when (sortOrder) {
+            MediaSort.NEWEST -> base.sortedByDescending { it.date }
+            MediaSort.OLDEST -> base.sortedBy { it.date }
+            MediaSort.NAME -> base.sortedBy { it.title.lowercase() }
+        }
+    }
+
     // Selection: long-press selects, tap toggles while anything is selected, tap plays otherwise.
     val selected = remember { mutableStateListOf<Long>() }
     var sheetMode by remember { mutableStateOf<TransferMode?>(null) }
@@ -131,7 +151,7 @@ fun VideosScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            if (videos.isEmpty()) {
+            if (shown.isEmpty()) {
                 item(key = "empty", span = { GridItemSpan(3) }) {
                     EmptyNote(
                         title = "No videos to pour",
@@ -148,7 +168,7 @@ fun VideosScreen(
                     )
                 }
             }
-            items(videos, key = { it.id }) { video ->
+            items(shown, key = { it.id }) { video ->
                 val interaction = remember(video.id) { MutableInteractionSource() }
                 val tone = tones[video.key]
                 val isSelected = selected.contains(video.id)
@@ -224,15 +244,65 @@ fun VideosScreen(
         } else {
             ScreenTopBar(
                 title = "Videos",
-                subtitle = videos.size.toString() + " clips",
+                subtitle = shown.size.toString() + " clips",
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = barAvg,
                 modifier = Modifier.align(Alignment.TopCenter),
                 onSearch = onSearch,
-                onSettings = onSettings
+                sortActive = sortOrder != MediaSort.NEWEST,
+                onSort = {
+                    sortOpen = !sortOpen
+                    filterOpen = false
+                },
+                filterActive = filterAlbum != null,
+                onFilter = {
+                    filterOpen = !filterOpen
+                    sortOpen = false
+                }
             )
         }
+
+        // Album filter chips.
+        val filterChips = remember(filterAlbum, albums, videos) {
+            val chips = ArrayList<ChipOption>()
+            chips += ChipOption("All", filterAlbum == null, colors.rimBase) {
+                filterAlbum = null
+                filterOpen = false
+            }
+            albums.forEach { album ->
+                val avg = averageColors(videos.filter { it.album == album }.map { tones[it.key].average })
+                chips += ChipOption(album, filterAlbum == album, avg) {
+                    filterAlbum = album
+                    filterOpen = false
+                }
+            }
+            chips
+        }
+        TopChipSheet(
+            visible = filterOpen && !selecting && !sortOpen,
+            chips = filterChips,
+            spec = spec,
+            backdrop = backdrop,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+
+        // Sort chips: newest / oldest / name.
+        val sortChips = remember(sortOrder) {
+            MediaSort.entries.map { order ->
+                ChipOption(order.label, sortOrder == order, colors.rimBase) {
+                    sortOrder = order
+                    sortOpen = false
+                }
+            }
+        }
+        TopChipSheet(
+            visible = sortOpen && !selecting && !filterOpen,
+            chips = sortChips,
+            spec = spec,
+            backdrop = backdrop,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         // Destination picker for moving / copying the selected videos.
         val mode = sheetMode
@@ -307,6 +377,19 @@ fun VideoPlayerScreen(
     var autoNext by remember(video.id) { mutableStateOf(true) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var completionTick by remember { mutableIntStateOf(0) }
+    // Player chrome auto-hides after a moment; tapping the video toggles it back on.
+    var chromeVisible by remember { mutableStateOf(true) }
+    var chromeTick by remember { mutableIntStateOf(0) }
+    val poke: () -> Unit = {
+        chromeVisible = true
+        chromeTick++
+    }
+    LaunchedEffect(chromeVisible, chromeTick) {
+        if (chromeVisible) {
+            delay(3000)
+            chromeVisible = false
+        }
+    }
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
     val videoView = remember(context) {
@@ -384,6 +467,7 @@ fun VideoPlayerScreen(
     }
 
     val togglePlay: () -> Unit = {
+        poke()
         if (playing) {
             playing = false
             runCatching { videoView.pause() }
@@ -407,195 +491,237 @@ fun VideoPlayerScreen(
             factory = { videoView },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp)
-                .squircle(36.dp)
+                .padding(8.dp)
+                .squircle(32.dp)
         )
 
-        // Top glass chrome: back pill + playlist counter / title pill.
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 14.dp, end = 14.dp, top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            LiquidSurface(
-                modifier = Modifier.height(44.dp),
-                radius = 22.dp,
-                spec = spec,
-                backdrop = backdrop,
-                contentAverage = avg,
-                castShadow = false,
-                onClick = onDismiss,
-                contentPadding = PaddingValues(horizontal = 16.dp)
-            ) {
-                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("‹", color = colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Back", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        // Tap anywhere on the video to toggle the chrome; a tap while visible restarts the timer.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures {
+                        chromeVisible = !chromeVisible
+                        if (chromeVisible) chromeTick++
+                    }
                 }
-            }
-            Spacer(Modifier.width(8.dp))
-            LiquidSurface(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp),
-                radius = 22.dp,
-                spec = spec,
-                backdrop = backdrop,
-                contentAverage = avg,
-                castShadow = false,
-                contentPadding = PaddingValues(horizontal = 16.dp)
-            ) {
-                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = (index + 1).toString() + " / " + items.size + "  ·  " + current.title,
-                        color = colors.ink,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
+        )
 
-        // Centre play / pause glass bead.
-        LiquidSurface(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .size(88.dp),
-            radius = 44.dp,
-            spec = spec,
-            backdrop = backdrop,
-            contentAverage = avg,
-            castShadow = false,
-            onClick = togglePlay
+        // Top glass chrome: back pill + playlist counter / title pill; fades out when idle.
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(FluidMotion.standard<Float>()),
+            exit = fadeOut(FluidMotion.standard<Float>()),
+            modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.size(32.dp)) {
-                    if (playing) drawPauseGlyph(colors.ink, 2.dp.toPx()) else drawPlayGlyph(colors.ink, 2.dp.toPx())
-                }
-            }
-        }
-
-        // Bottom: playlist control pills above the transport pill.
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Floating round glyph buttons: previous / next / loop / auto-next (no text labels).
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    glyph = { tint, sw -> drawBackGlyph(tint, sw) },
-                    onClick = {
-                        if (items.isNotEmpty()) {
-                            playing = true
-                            index = (index - 1 + items.size) % items.size
-                        }
-                    }
-                )
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
-                    onClick = {
-                        if (items.isNotEmpty()) {
-                            playing = true
-                            index = (index + 1) % items.size
-                        }
-                    }
-                )
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    active = loopMode != LoopMode.OFF,
-                    glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
-                    onClick = { loopMode = loopMode.next() }
-                )
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    active = autoNext,
-                    glyph = { tint, sw -> drawSkipNextGlyph(tint, sw) },
-                    onClick = { autoNext = !autoNext }
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            // Transport pill: album / time + seekable progress track.
-            LiquidSurface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(76.dp),
-                radius = 38.dp,
-                spec = spec,
-                backdrop = backdrop,
-                contentAverage = avg,
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+                    .statusBarsPadding()
+                    .padding(start = 10.dp, end = 10.dp, top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                LiquidSurface(
+                    modifier = Modifier.height(34.dp),
+                    radius = 17.dp,
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    castShadow = false,
+                    onClick = onDismiss,
+                    contentPadding = PaddingValues(horizontal = 12.dp)
+                ) {
+                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("‹", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Back", color = colors.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                LiquidSurface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp),
+                    radius = 17.dp,
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    castShadow = false,
+                    contentPadding = PaddingValues(horizontal = 12.dp)
+                ) {
+                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = current.album.uppercase(),
-                            color = colors.inkSoft,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.2.sp,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = formatDuration((positionMs / 1000L).toInt()) + " / " + formatDuration((durationMs / 1000L).toInt()),
+                            text = (index + 1).toString() + " / " + items.size + "  ·  " + current.title,
                             color = colors.ink,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(10.dp)
-                            .squircle(5.dp)
-                            .background(colors.ink.copy(alpha = 0.16f))
-                            .pointerInput(current.id) {
-                                detectTapGestures { offset ->
-                                    val frac = (offset.x / size.width).coerceIn(0f, 1f)
-                                    if (durationMs > 0L) {
-                                        val target = (frac * durationMs).toLong()
-                                        positionMs = target
-                                        runCatching { videoView.seekTo(target.toInt()) }
-                                        if (!playing) {
-                                            playing = true
-                                            runCatching { videoView.start() }
+                }
+            }
+        }
+
+        // Centre play / pause glass bead (smaller, fades with the chrome).
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(FluidMotion.standard<Float>()),
+            exit = fadeOut(FluidMotion.standard<Float>()),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            LiquidSurface(
+                modifier = Modifier.size(60.dp),
+                radius = 30.dp,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = avg,
+                castShadow = false,
+                onClick = togglePlay
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.size(22.dp)) {
+                        if (playing) drawPauseGlyph(colors.ink, 2.dp.toPx()) else drawPlayGlyph(colors.ink, 2.dp.toPx())
+                    }
+                }
+            }
+        }
+
+        // Bottom: playlist control buttons above the transport pill; fades with the chrome.
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(FluidMotion.standard<Float>()),
+            exit = fadeOut(FluidMotion.standard<Float>()),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Floating round glyph buttons: previous / next / loop / auto-next (no text labels).
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RoundGlyphButton(
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = avg,
+                        size = 36.dp,
+                        glyph = { tint, sw -> drawBackGlyph(tint, sw) },
+                        onClick = {
+                            poke()
+                            if (items.isNotEmpty()) {
+                                playing = true
+                                index = (index - 1 + items.size) % items.size
+                            }
+                        }
+                    )
+                    RoundGlyphButton(
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = avg,
+                        size = 36.dp,
+                        glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
+                        onClick = {
+                            poke()
+                            if (items.isNotEmpty()) {
+                                playing = true
+                                index = (index + 1) % items.size
+                            }
+                        }
+                    )
+                    RoundGlyphButton(
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = avg,
+                        size = 36.dp,
+                        active = loopMode != LoopMode.OFF,
+                        glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
+                        onClick = {
+                            poke()
+                            loopMode = loopMode.next()
+                        }
+                    )
+                    RoundGlyphButton(
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = avg,
+                        size = 36.dp,
+                        active = autoNext,
+                        glyph = { tint, sw -> drawSkipNextGlyph(tint, sw) },
+                        onClick = {
+                            poke()
+                            autoNext = !autoNext
+                        }
+                    )
+                }
+                Spacer(Modifier.height(5.dp))
+                // Transport pill: album / time + seekable progress track.
+                LiquidSurface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                    radius = 28.dp,
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = current.album.uppercase(),
+                                color = colors.inkSoft,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.1.sp,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = formatDuration((positionMs / 1000L).toInt()) + " / " + formatDuration((durationMs / 1000L).toInt()),
+                                color = colors.ink,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(7.dp)
+                                .squircle(3.5.dp)
+                                .background(colors.ink.copy(alpha = 0.16f))
+                                .pointerInput(current.id) {
+                                    detectTapGestures { offset ->
+                                        poke()
+                                        val frac = (offset.x / size.width).coerceIn(0f, 1f)
+                                        if (durationMs > 0L) {
+                                            val target = (frac * durationMs).toLong()
+                                            positionMs = target
+                                            runCatching { videoView.seekTo(target.toInt()) }
+                                            if (!playing) {
+                                                playing = true
+                                                runCatching { videoView.start() }
+                                            }
                                         }
                                     }
                                 }
-                            }
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(progress.coerceIn(0.03f, 1f))
-                                .height(10.dp)
-                                .squircle(5.dp)
-                                .background(colors.ink)
-                        )
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(progress.coerceIn(0.03f, 1f))
+                                    .height(7.dp)
+                                    .squircle(3.5.dp)
+                                    .background(colors.ink)
+                            )
+                        }
                     }
                 }
             }

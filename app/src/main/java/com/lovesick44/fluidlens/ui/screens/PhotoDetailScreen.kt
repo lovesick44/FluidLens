@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -92,14 +93,14 @@ fun PhotoDetailScreen(
     val imageScale = 0.74f + 0.26f * p
     val imageOffsetY = 90.dp * (1f - p)
 
-    var chromeVisible by remember(photo.id) { mutableStateOf(true) }
+    var chromeVisible by remember { mutableStateOf(true) }
     // Slideshow persists across photos (keyed to the overlay, not the photo id).
     var slideshow by remember { mutableStateOf(false) }
-    // Chrome auto-hides after a moment, except while a slideshow is playing: controls stay up.
-    LaunchedEffect(photo.id, slideshow) {
-        chromeVisible = true
-        if (!slideshow) {
-            delay(2800)
+    var chromeTick by remember { mutableIntStateOf(0) }
+    // Chrome always auto-hides after a short moment, slideshow included; a tap brings it back.
+    LaunchedEffect(chromeTick, slideshow) {
+        if (chromeVisible) {
+            delay(2600)
             chromeVisible = false
         }
     }
@@ -163,6 +164,7 @@ fun PhotoDetailScreen(
                     indication = null,
                     onClick = {
                         chromeVisible = !chromeVisible
+                        if (chromeVisible) chromeTick++
                     }
                 )
         ) {
@@ -187,41 +189,41 @@ fun PhotoDetailScreen(
             Row(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(top = 10.dp, start = 14.dp, end = 14.dp)
+                    .padding(top = 6.dp, start = 10.dp, end = 10.dp)
                     .fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LiquidSurface(
-                    modifier = Modifier.height(44.dp),
-                    radius = 22.dp,
+                    modifier = Modifier.height(34.dp),
+                    radius = 17.dp,
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = tone.average,
                     castShadow = false,
                     onClick = onDismiss,
-                    contentPadding = PaddingValues(horizontal = 16.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("\u2039", color = colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Medium)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Library", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("\u2039", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Library", color = colors.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 LiquidSurface(
-                    modifier = Modifier.height(44.dp),
-                    radius = 22.dp,
+                    modifier = Modifier.height(34.dp),
+                    radius = 17.dp,
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = tone.average,
                     castShadow = false,
-                    contentPadding = PaddingValues(horizontal = 16.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = photo.title,
                             color = colors.ink,
-                            fontSize = 14.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1
                         )
@@ -230,17 +232,19 @@ fun PhotoDetailScreen(
             }
         }
 
-        // Bottom glass chrome: previous / slideshow play-pause / next; shows and hides together
-        // with the top chrome. A plain show/hide (no slide animation) keeps the layer count low
-        // while the info sheet pours up over it.
-        if (chromeVisible) {
+        // Bottom glass chrome: previous / slideshow play-pause / next; fades with the top chrome.
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(FluidMotion.standard<Float>()),
+            exit = fadeOut(FluidMotion.standard<Float>()),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
             Row(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 18.dp)
-                    .padding(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(bottom = 12.dp)
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RoundGlyphButton(
@@ -249,7 +253,7 @@ fun PhotoDetailScreen(
                     contentAverage = tone.average,
                     glyph = { tint, sw -> drawBackGlyph(tint, sw) },
                     onClick = onPrev,
-                    size = 52.dp
+                    size = 40.dp
                 )
                 // Slideshow toggle: play glyph when off, pause glyph when running (full ink while on).
                 RoundGlyphButton(
@@ -258,7 +262,7 @@ fun PhotoDetailScreen(
                     contentAverage = tone.average,
                     glyph = { tint, sw -> if (slideshow) drawPauseGlyph(tint, sw) else drawPlayGlyph(tint, sw) },
                     onClick = { slideshow = !slideshow },
-                    size = 56.dp,
+                    size = 42.dp,
                     active = slideshow
                 )
                 RoundGlyphButton(
@@ -267,7 +271,7 @@ fun PhotoDetailScreen(
                     contentAverage = tone.average,
                     glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
                     onClick = onNext,
-                    size = 52.dp
+                    size = 40.dp
                 )
             }
         }
