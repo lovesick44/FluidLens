@@ -555,6 +555,57 @@ fun DrawScope.drawPinGlyph(tint: Color, stroke: Float, pinned: Boolean = false) 
 }
 
 /** Layout glyph: four rounded tiles in a 2 x 2 grid (grid / list / size picker). */
+fun DrawScope.drawOpenGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawLine(
+        color = tint,
+        start = Offset(w * 0.26f, h * 0.74f),
+        end = Offset(w * 0.74f, h * 0.26f),
+        strokeWidth = stroke,
+        cap = StrokeCap.Round
+    )
+    val head = Path().apply {
+        moveTo(w * 0.38f, h * 0.26f)
+        lineTo(w * 0.74f, h * 0.26f)
+        lineTo(w * 0.74f, h * 0.62f)
+    }
+    drawPath(head, tint, style = sw)
+}
+
+fun DrawScope.drawShuffleGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val laneA = Path().apply {
+        moveTo(w * 0.08f, h * 0.26f)
+        lineTo(w * 0.24f, h * 0.26f)
+        lineTo(w * 0.64f, h * 0.74f)
+        lineTo(w * 0.82f, h * 0.74f)
+    }
+    val laneB = Path().apply {
+        moveTo(w * 0.08f, h * 0.74f)
+        lineTo(w * 0.24f, h * 0.74f)
+        lineTo(w * 0.64f, h * 0.26f)
+        lineTo(w * 0.82f, h * 0.26f)
+    }
+    drawPath(laneA, tint, style = sw)
+    drawPath(laneB, tint, style = sw)
+    val headTop = Path().apply {
+        moveTo(w * 0.70f, h * 0.12f)
+        lineTo(w * 0.86f, h * 0.26f)
+        lineTo(w * 0.70f, h * 0.40f)
+    }
+    val headBottom = Path().apply {
+        moveTo(w * 0.70f, h * 0.60f)
+        lineTo(w * 0.86f, h * 0.74f)
+        lineTo(w * 0.70f, h * 0.88f)
+    }
+    drawPath(headTop, tint, style = sw)
+    drawPath(headBottom, tint, style = sw)
+}
+
 fun DrawScope.drawLayoutGlyph(tint: Color, stroke: Float) {
     val w = size.width
     val h = size.height

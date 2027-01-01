@@ -238,6 +238,8 @@ private fun AppScaffold(
         if (Prefs.rememberTab) Prefs.setLastTab(context, tab.name)
     }
     var opened by remember { mutableStateOf<GalleryPhoto?>(null) }
+    // True while the next open of the detail viewer should start in slideshow mode (Moments play).
+    var slideshowStart by remember { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(launchScreen == "settings") }
     var searchOpen by rememberSaveable { mutableStateOf(launchScreen == "search") }
     var playingVideo by remember { mutableStateOf<GalleryVideo?>(null) }
@@ -324,7 +326,7 @@ private fun AppScaffold(
     // Back cascade: detail -> player -> search -> settings -> non-Home tab -> Home. Registered
     // before the overlays and sheets below so that a sheet's own BackHandler (composed later)
     // takes priority while it is open.
-    BackHandler(enabled = opened != null) { opened = null }
+    BackHandler(enabled = opened != null) { opened = null; slideshowStart = false }
     BackHandler(enabled = opened == null && playingVideo != null) { playingVideo = null }
     BackHandler(enabled = opened == null && playingVideo == null && searchOpen) { searchOpen = false }
     BackHandler(enabled = opened == null && playingVideo == null && !searchOpen && settingsOpen) { settingsOpen = false }
@@ -346,7 +348,10 @@ private fun AppScaffold(
                     videos = videos,
                     tones = tones,
                     spec = spec,
-                    onOpen = { photo: GalleryPhoto, _: Int -> opened = photo },
+                    onOpen = { photo: GalleryPhoto, _: Int ->
+                        slideshowStart = false
+                        opened = photo
+                    },
                     onNavigate = { target: DockTab -> tab = target },
                     onSearch = { searchOpen = true },
                     onSettings = { settingsOpen = true },
@@ -363,7 +368,7 @@ private fun AppScaffold(
                     photos = photos,
                     tones = tones,
                     spec = spec,
-                    onOpen = { photo, _ -> opened = photo },
+                    onOpen = { photo, _ -> slideshowStart = false; opened = photo },
                     onOpenTrash = { trashOpen = true },
                     folders = folders,
                     allFilesGranted = allFilesGranted,
@@ -399,6 +404,7 @@ private fun AppScaffold(
                         // An album can hold photos only, clips only, or both: open its newest item.
                         val hit = photos.firstOrNull { it.album == name }
                         if (hit != null) {
+                            slideshowStart = false
                             opened = hit
                         } else {
                             val clip = videos.firstOrNull { it.album == name }
@@ -421,7 +427,17 @@ private fun AppScaffold(
                     photos = photos,
                     tones = tones,
                     spec = spec,
-                    onOpen = { photo: GalleryPhoto, _: Int -> opened = photo },
+                    onOpen = { photo: GalleryPhoto, _: Int ->
+                        slideshowStart = false
+                        opened = photo
+                    },
+                    onOpenSlideshow = { photo: GalleryPhoto, _: Int ->
+                        slideshowStart = true
+                        opened = photo
+                    },
+                    onOpenPics = { tab = DockTab.PICS },
+                    onSearch = { searchOpen = true },
+                    onSettings = { settingsOpen = true },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -457,7 +473,7 @@ private fun AppScaffold(
                 photos = photos,
                 tones = tones,
                 spec = spec,
-                onOpen = { photo, _ -> opened = photo },
+                onOpen = { photo, _ -> slideshowStart = false; opened = photo },
                 onBack = { searchOpen = false },
                 modifier = Modifier.fillMaxSize()
             )
@@ -555,7 +571,7 @@ private fun AppScaffold(
                     photo = current,
                     tones = tones,
                     spec = spec,
-                    onDismiss = { opened = null },
+                    onDismiss = { opened = null; slideshowStart = false },
                     onNext = onDetailNext,
                     onPrev = onDetailPrev,
                     modifier = Modifier.fillMaxSize(),
@@ -564,10 +580,11 @@ private fun AppScaffold(
                     onTrash = { files ->
                         onTrashFiles(files)
                         // Last photo gone (or the reload will empty the scope): leave the viewer.
-                        if (photos.size <= 1) opened = null
+                        if (photos.size <= 1) { opened = null; slideshowStart = false }
                     },
                     slideshowSec = Prefs.slideshowSec,
-                    hideSec = Prefs.hideSec
+                    hideSec = Prefs.hideSec,
+                    startSlideshow = slideshowStart
                 )
             }
         }

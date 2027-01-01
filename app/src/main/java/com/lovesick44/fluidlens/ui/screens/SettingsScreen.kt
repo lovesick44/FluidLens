@@ -302,8 +302,8 @@ fun SettingsScreen(
                     {
                         InfoSetting(
                             title = "Version",
-                            sub = "Fluid Lens 0.6.2 - reads your device gallery, debug build",
-                            value = "0.6.2"
+                            sub = "Fluid Lens 0.6.3 - reads your device gallery, debug build",
+                            value = "0.6.3"
                         )
                     }
                 ))

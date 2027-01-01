@@ -46,15 +46,21 @@ import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
+import com.lovesick44.fluidlens.ui.glass.drawBackGlyph
+import com.lovesick44.fluidlens.ui.glass.drawForwardGlyph
+import com.lovesick44.fluidlens.ui.glass.drawOpenGlyph
+import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
+import com.lovesick44.fluidlens.ui.glass.drawShuffleGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 
 /**
- * Moments — the creative fifth tab. A month pill picks the digest; the "This month in colour" card
- * distils that month's real photos into up to five colour pills (one palette average per album),
- * and below it each album with photos in the month gets a pill card showing its cover and a
- * glass caption whose mood word comes from the cover's palette.
+ * Moments — the creative fifth tab. A month pill picks the digest (stepped with the round
+ * previous / next month arrows); the "This month in colour" card distils that month's real photos
+ * into up to five colour pills (one palette average per album) and carries a slideshow button and
+ * a shuffle button. Below it each album with photos in the month gets a pill card showing its
+ * cover, a round open button and a glass caption whose mood word comes from the cover's palette.
  */
 @Composable
 fun MomentsScreen(
@@ -63,6 +69,8 @@ fun MomentsScreen(
     spec: GlassSpec,
     onOpen: (GalleryPhoto, Int) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSlideshow: (GalleryPhoto, Int) -> Unit = { _, _ -> },
+    onOpenPics: () -> Unit = {},
     onSearch: () -> Unit = {},
     onSettings: () -> Unit = {}
 ) {
@@ -74,7 +82,7 @@ fun MomentsScreen(
     val months = remember(photos) { photos.map { it.monthLabel to it.monthKey }.distinct() }
     var selectedMonth by remember(photos) { mutableStateOf(months.firstOrNull()?.second ?: "") }
     val activeMonth = if (months.any { it.second == selectedMonth }) selectedMonth else (months.firstOrNull()?.second ?: "")
-    val monthLabel = months.firstOrNull { it.second == activeMonth }?.first ?: "This month"
+    val activeIndex = months.indexOfFirst { it.second == activeMonth }
     val monthPhotos = remember(photos, activeMonth) { photos.filter { it.monthKey == activeMonth } }
     val albumGroups = remember(monthPhotos) { monthPhotos.groupBy { it.album }.toList() }
     val swatches: List<Color> = albumGroups.take(5).map { entry ->
@@ -97,43 +105,71 @@ fun MomentsScreen(
                     body = "Once the gallery has photos, Moments distils each month into its colours and one highlight card per album.",
                     spec = spec,
                     backdrop = backdrop,
-                    contentAverage = colors.rimBase
+                    contentAverage = colors.rimBase,
+                    actionLabel = "Open Pics",
+                    onAction = onOpenPics
                 )
             } else {
-                // ---- Month pills ----
+                // ---- Month strip: previous arrow, scrollable pills, next arrow ----
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    months.forEach { (label: String, key: String) ->
-                        val isOn = key == activeMonth
-                        LiquidSurface(
-                            modifier = Modifier.height(34.dp),
-                            radius = 17.dp,
-                            spec = spec,
-                            backdrop = backdrop,
-                            contentAverage = monthAvg,
-                            castShadow = false,
-                            onClick = { selectedMonth = key },
-                            contentPadding = PaddingValues(horizontal = 13.dp)
-                        ) {
-                            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = (if (isOn) "\u2713 " else "") + label,
-                                    color = colors.ink,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isOn) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                    RoundGlyphButton(
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = monthAvg,
+                        glyph = { tint, sw -> drawBackGlyph(tint, sw) },
+                        onClick = {
+                            months.getOrNull(activeIndex - 1)?.let { selectedMonth = it.second }
+                        },
+                        size = 32.dp
+                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        months.forEach { (label: String, key: String) ->
+                            val isOn = key == activeMonth
+                            LiquidSurface(
+                                modifier = Modifier.height(34.dp),
+                                radius = 17.dp,
+                                spec = spec,
+                                backdrop = backdrop,
+                                contentAverage = monthAvg,
+                                castShadow = false,
+                                onClick = { selectedMonth = key },
+                                contentPadding = PaddingValues(horizontal = 13.dp)
+                            ) {
+                                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = (if (isOn) "\u2713 " else "") + label,
+                                        color = colors.ink,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isOn) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
+                    RoundGlyphButton(
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = monthAvg,
+                        glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
+                        onClick = {
+                            months.getOrNull(activeIndex + 1)?.let { selectedMonth = it.second }
+                        },
+                        size = 32.dp
+                    )
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
 
                 // ---- "This month in colour" card ----
                 LiquidSurface(
@@ -145,13 +181,43 @@ fun MomentsScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
                 ) {
                     Column(Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "THIS MONTH IN COLOUR",
-                            color = colors.inkSoft,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.5.sp
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "THIS MONTH IN COLOUR",
+                                color = colors.inkSoft,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            // Slideshow: open the month's first photo with auto-advance already on.
+                            RoundGlyphButton(
+                                spec = spec,
+                                backdrop = monthBackdrop,
+                                contentAverage = monthAvg,
+                                glyph = { tint, sw -> drawPlayGlyph(tint, sw) },
+                                onClick = {
+                                    monthPhotos.firstOrNull()?.let { onOpenSlideshow(it, photos.indexOf(it)) }
+                                },
+                                size = 32.dp
+                            )
+                            // Shuffle: jump to the first photo of a random album in the month.
+                            RoundGlyphButton(
+                                spec = spec,
+                                backdrop = monthBackdrop,
+                                contentAverage = monthAvg,
+                                glyph = { tint, sw -> drawShuffleGlyph(tint, sw) },
+                                onClick = {
+                                    val pick = albumGroups.randomOrNull()?.second?.firstOrNull()
+                                    if (pick != null) onOpen(pick, photos.indexOf(pick))
+                                },
+                                size = 32.dp
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
                         // One glossy colour droplet per album that appears in the month.
                         Row(
@@ -162,13 +228,13 @@ fun MomentsScreen(
                                 Box(
                                     Modifier
                                         .weight(1f)
-                                        .height(28.dp)
-                                        .squircle(14.dp)
+                                        .height(30.dp)
+                                        .squircle(15.dp)
                                         .background(col)
                                         .background(
                                             Brush.verticalGradient(
                                                 listOf(
-                                                    Color.White.copy(alpha = 0.42f),
+                                                    Color.White.copy(alpha = 0.45f),
                                                     Color.White.copy(alpha = 0.0f)
                                                 )
                                             )
@@ -187,16 +253,31 @@ fun MomentsScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
 
                 // ---- One moment card per album in the month ----
-                Text(
-                    text = "Moments",
-                    color = colors.ink,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 6.dp, bottom = 10.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 6.dp, end = 4.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Text(
+                        text = "Moments",
+                        color = colors.ink,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = albumGroups.size.toString() +
+                            (if (albumGroups.size == 1) " HIGHLIGHT" else " HIGHLIGHTS"),
+                        color = colors.inkSoft,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.4.sp
+                    )
+                }
                 if (monthPhotos.isEmpty()) {
                     Text(
                         text = "No moments this month yet.",
@@ -230,6 +311,30 @@ fun MomentsScreen(
                                 contentDescription = cover.title,
                                 modifier = Modifier.fillMaxSize(),
                                 placeholder = coverTone.average
+                            )
+                            // Bottom shade so the caption pill and cover read clearly.
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            0.52f to Color.Transparent,
+                                            1f to Color(0x4D140E08)
+                                        )
+                                    )
+                            )
+                            // Round open button, top-right over the cover.
+                            RoundGlyphButton(
+                                spec = spec,
+                                backdrop = cardBackdrop,
+                                contentAverage = coverTone.average,
+                                glyph = { tint, sw -> drawOpenGlyph(tint, sw) },
+                                onClick = { onOpen(cover, coverIndex) },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(10.dp),
+                                size = 32.dp
                             )
                             // Compact single-line caption pill, bottom-left, refracting the cover.
                             LiquidSurface(
@@ -279,7 +384,10 @@ fun MomentsScreen(
             spec = spec,
             backdrop = backdrop,
             contentAverage = monthAvg,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier.align(Alignment.TopCenter),
+            subtitle = photos.size.toString() + " photos",
+            onSearch = onSearch,
+            onSettings = onSettings
         )
     }
 }

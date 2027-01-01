@@ -111,7 +111,8 @@ fun PhotoDetailScreen(
     onRequestAllFiles: () -> Unit = {},
     onTrash: (List<GalleryFile>) -> Unit = {},
     slideshowSec: Int = 4,
-    hideSec: Int = 5
+    hideSec: Int = 5,
+    startSlideshow: Boolean = false
 ) {
     val colors = LocalFluidColors.current
     val tone = tones[photo.key]
@@ -148,7 +149,7 @@ fun PhotoDetailScreen(
 
     var chromeVisible by remember { mutableStateOf(true) }
     // Slideshow persists across photos (keyed to the overlay, not the photo id).
-    var slideshow by remember { mutableStateOf(false) }
+    var slideshow by remember { mutableStateOf(startSlideshow) }
     var chromeTick by remember { mutableIntStateOf(0) }
     // Pin: holds the chrome open (no auto-hide) and a tap no longer hides it, which is handy
     // while working through a run of photos to trash.
