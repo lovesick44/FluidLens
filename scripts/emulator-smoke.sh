@@ -112,8 +112,9 @@ shot pics-select
 timeout 30 adb shell input tap $((SW * 54 / 100)) $((SH * 17 / 100)) >/dev/null 2>&1
 sleep 2
 shot pics-dest
-# First destination folder row ("Movies", sorted first) sits ~54% down the screen.
-timeout 30 adb shell input tap $((SW * 50 / 100)) $((SH * 54 / 100)) >/dev/null 2>&1
+# First destination folder row ("Movies", sorted first) sits ~42% down the screen (the sheet
+# floats above the dock).
+timeout 30 adb shell input tap $((SW * 50 / 100)) $((SH * 42 / 100)) >/dev/null 2>&1
 sleep 1
 shot pics-copied
 sleep 3
@@ -127,15 +128,15 @@ sleep 2
 timeout 30 adb shell input tap $((SW * 37 / 100)) $((SH * 17 / 100)) >/dev/null 2>&1
 sleep 2
 shot pics-move-dest
-timeout 30 adb shell input tap $((SW * 50 / 100)) $((SH * 54 / 100)) >/dev/null 2>&1
+timeout 30 adb shell input tap $((SW * 50 / 100)) $((SH * 42 / 100)) >/dev/null 2>&1
 sleep 3
 shot pics-moved
 step "images after move: $(timeout 20 adb shell content query --uri content://media/external/images/media --projection _data 2>/dev/null | grep -c 'Row:')"
 logs pics-ops
 alive pics
 
-# Merge: two albums selected (long-press first card, tap second), Merge pill (~38% across),
-# confirm the prompt with the default name (right-hand Merge pill, ~72% across, ~85% down).
+# Merge: two albums selected (long-press first card 1 of 4, tap the second card), Merge pill (~38%),
+# confirm the prompt with the default name (right-hand Merge pill, ~72% across, ~74% down).
 launch albums
 timeout 30 adb shell input swipe $((SW * 26 / 100)) $((SH * 30 / 100)) $((SW * 26 / 100)) $((SH * 30 / 100)) 1200 >/dev/null 2>&1
 sleep 2
@@ -145,7 +146,7 @@ shot albums-select
 timeout 30 adb shell input tap $((SW * 38 / 100)) $((SH * 17 / 100)) >/dev/null 2>&1
 sleep 2
 shot albums-merge-prompt
-timeout 30 adb shell input tap $((SW * 72 / 100)) $((SH * 85 / 100)) >/dev/null 2>&1
+timeout 30 adb shell input tap $((SW * 72 / 100)) $((SH * 74 / 100)) >/dev/null 2>&1
 sleep 3
 shot albums-merged
 sleep 2

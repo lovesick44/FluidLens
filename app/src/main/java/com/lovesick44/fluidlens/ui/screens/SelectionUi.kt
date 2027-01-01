@@ -244,6 +244,8 @@ fun DestinationSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
+                // Sit clear of the floating dock (72dp tall + 14dp gap above the navigation bar).
+                .padding(bottom = 92.dp)
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -549,6 +551,8 @@ fun TextPromptSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
+                // Sit clear of the floating dock (72dp tall + 14dp gap above the navigation bar).
+                .padding(bottom = 92.dp)
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
