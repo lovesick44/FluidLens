@@ -176,7 +176,9 @@ fun AlbumsScreen(
                 top = topInset,
                 bottom = bottomInset
             ),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .pinchColumns(current = { gridCols }, onChange = { gridCols = it })
         ) {
             if (albums.isEmpty()) {
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {

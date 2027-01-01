@@ -33,10 +33,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -137,6 +140,21 @@ fun TrashScreen(
                         )
                 ) {
                     TrashThumb(item = item, modifier = Modifier.fillMaxSize())
+                    // Age caption: how long ago this file was trashed, like other galleries' Recently Deleted.
+                    Text(
+                        text = trashAge(item.deletedAt),
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = TextStyle(
+                            shadow = Shadow(Color.Black.copy(alpha = 0.65f), Offset(0f, 1f), 4f)
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 8.dp, bottom = 6.dp)
+                    )
                     if (isSelected) {
                         Box(
                             Modifier
@@ -286,6 +304,17 @@ fun TrashScreen(
                 }
             }
         }
+    }
+}
+
+/** Short age caption for a trashed item: Today, Yesterday, 5d ago, 2mo ago. */
+private fun trashAge(deletedAt: Long): String {
+    val days = ((System.currentTimeMillis() - deletedAt) / 86_400_000L).toInt()
+    return when {
+        days <= 0 -> "Today"
+        days == 1 -> "Yesterday"
+        days < 30 -> days.toString() + "d ago"
+        else -> (days / 30).toString() + "mo ago"
     }
 }
 

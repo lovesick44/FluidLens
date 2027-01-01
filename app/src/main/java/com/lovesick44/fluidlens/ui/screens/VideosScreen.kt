@@ -221,7 +221,9 @@ fun VideosScreen(
             ),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .pinchColumns(current = { gridCols }, onChange = { gridCols = it })
         ) {
             if (shown.isEmpty()) {
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
@@ -741,7 +743,39 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Bottom chrome: one row of floating glass circles — prev, play/pause (inside a thin
+        // Zoom readout: the same small glass pill as the photo viewer, shown while zoomed past 1x.
+        AnimatedVisibility(
+            visible = zoom > 1.02f,
+            enter = fadeIn(FluidMotion.standard<Float>()),
+            exit = fadeOut(FluidMotion.standard<Float>()),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 52.dp)
+        ) {
+            LiquidSurface(
+                modifier = Modifier.height(30.dp),
+                radius = 15.dp,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = avg,
+                castShadow = false,
+                contentPadding = PaddingValues(horizontal = 12.dp)
+            ) {
+                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = zoomLabel(zoom),
+                        color = LocalFluidColors.current.ink,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+
+        // Bottom chrome: one row of floating glass circles - prev, play/pause (inside a thin
         // circular progress ring; tap the ring to seek), next, loop, auto-next. Fades with the rest.
         AnimatedVisibility(
             visible = chromeVisible,

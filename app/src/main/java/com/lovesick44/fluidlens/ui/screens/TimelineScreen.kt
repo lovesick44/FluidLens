@@ -235,7 +235,9 @@ fun TimelineScreen(
                 top = topInset,
                 bottom = bottomInset
             ),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .pinchColumns(current = { gridCols }, onChange = { gridCols = it })
         ) {
             if (rows.isEmpty()) {
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {

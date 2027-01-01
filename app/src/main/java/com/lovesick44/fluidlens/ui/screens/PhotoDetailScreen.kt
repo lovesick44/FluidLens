@@ -2,6 +2,9 @@
 
 package com.lovesick44.fluidlens.ui.screens
 
+import android.content.Context
+import android.media.ExifInterface
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -46,6 +49,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +63,8 @@ import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.lovesick44.fluidlens.ui.glass.drawBackGlyph
 import com.lovesick44.fluidlens.ui.glass.drawForwardGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
@@ -67,6 +73,7 @@ import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import kotlinx.coroutines.delay
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Full-screen Photo Detail for a real gallery photo. The image fills the screen edge to edge; the
@@ -153,6 +160,16 @@ fun PhotoDetailScreen(
         label = "sheetPour"
     )
     val backdrop = remember(tone) { sceneBackdrop(tone.brush()) }
+
+    // Real EXIF read straight from the file: camera body and the exposure triangle, when present.
+    val context = LocalContext.current
+    var cameraLine by remember(photo.id) { mutableStateOf("") }
+    var exposureLine by remember(photo.id) { mutableStateOf("") }
+    LaunchedEffect(photo.id) {
+        val exif = withContext(Dispatchers.IO) { readPhotoExif(context, photo.uri) }
+        cameraLine = exif.first
+        exposureLine = exif.second
+    }
 
     Box(
         modifier = modifier
@@ -316,6 +333,39 @@ fun PhotoDetailScreen(
             }
         }
 
+        // Zoom readout: a small glass pill under the top row that shows the live zoom level
+        // whenever the photo is magnified past 1x, whether by pinch or by double-tap.
+        AnimatedVisibility(
+            visible = zoom > 1.02f,
+            enter = fadeIn(FluidMotion.standard<Float>()),
+            exit = fadeOut(FluidMotion.standard<Float>()),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 52.dp)
+        ) {
+            LiquidSurface(
+                modifier = Modifier.height(30.dp),
+                radius = 15.dp,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = tone.average,
+                castShadow = false,
+                contentPadding = PaddingValues(horizontal = 12.dp)
+            ) {
+                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = zoomLabel(zoom),
+                        color = colors.ink,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+
         // Bottom glass chrome: previous / slideshow play-pause / next; single row, fades with the top.
         AnimatedVisibility(
             visible = chromeVisible,
@@ -360,9 +410,10 @@ fun PhotoDetailScreen(
             }
         }
 
-        // Glass info sheet: grabber, title, real metadata tiles (album / date / size) and the
-        // palette swatches Coil extracted. Pours up with sheetProgress and follows the finger.
-        val sheetHeight = 224.dp
+        // Glass info sheet: grabber, title, real metadata tiles (album / date / size, then camera /
+        // exposure when the file carries EXIF) and the palette swatches Coil extracted. Pours up
+        // with sheetProgress and follows the finger.
+        val sheetHeight = 282.dp
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -421,6 +472,17 @@ fun PhotoDetailScreen(
                         MetaTile("Date", photo.date.toString(), Modifier.weight(0.9f))
                         MetaTile("Size", photo.sizeLabel, Modifier.weight(0.7f))
                     }
+                    if (cameraLine.isNotEmpty() || exposureLine.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        // Second row: camera body and exposure triangle, straight from the EXIF tags.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MetaTile("Camera", cameraLine.ifEmpty { "Unknown" }, Modifier.weight(1f))
+                            MetaTile("Exposure", exposureLine.ifEmpty { "No EXIF" }, Modifier.weight(1.25f))
+                        }
+                    }
                     Spacer(Modifier.height(14.dp))
                     // Palette strip: the dominant colours Coil's palette found in this photo.
                     Row(
@@ -451,6 +513,47 @@ fun PhotoDetailScreen(
             }
         }
     }
+}
+
+/**
+ * Reads the camera make / model and the exposure triangle (aperture, shutter, ISO) from the
+ * photo's own EXIF tags. Returns empty strings when the file has none (screenshots, downloads).
+ */
+private fun readPhotoExif(context: Context, uri: Uri): Pair<String, String> {
+    var camera = ""
+    val parts = ArrayList<String>()
+    runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val exif = ExifInterface(stream)
+            val make = exif.getAttribute("Make")?.trim().orEmpty()
+            val model = exif.getAttribute("Model")?.trim().orEmpty()
+            camera = when {
+                model.isEmpty() -> make
+                make.isEmpty() || model.startsWith(make, ignoreCase = true) -> model
+                else -> make + " " + model
+            }
+            val fNumber = exif.getAttribute("FNumber")?.toFloatOrNull()
+            if (fNumber != null && fNumber > 0f) {
+                val whole = fNumber == fNumber.toInt().toFloat()
+                parts += "f/" + (if (whole) fNumber.toInt().toString() else String.format("%.1f", fNumber))
+            }
+            val exposure = exif.getAttribute("ExposureTime")?.toFloatOrNull()
+            if (exposure != null && exposure > 0f) {
+                parts += if (exposure < 1f) "1/" + (1f / exposure).roundToInt() + "s"
+                else String.format("%.1f", exposure) + "s"
+            }
+            val iso = (exif.getAttribute("PhotographicSensitivity")
+                ?: exif.getAttribute("ISOSpeedRatings"))?.toIntOrNull()
+            if (iso != null && iso > 0) parts += "ISO " + iso
+        }
+    }
+    return camera to parts.joinToString("  \u00B7  ")
+}
+
+/** "1.4x" style readout for the zoom pill; trims a trailing ".0" so 2x reads as "2x". */
+internal fun zoomLabel(zoom: Float): String {
+    val rounded = Math.round(zoom * 10f) / 10f
+    return if (rounded == rounded.toInt().toFloat()) rounded.toInt().toString() + "x" else rounded.toString() + "x"
 }
 
 /** Small soft tile inside the info sheet: uppercase micro-label above a single-line value. */

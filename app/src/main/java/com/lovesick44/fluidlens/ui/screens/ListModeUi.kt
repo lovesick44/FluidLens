@@ -10,6 +10,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +35,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +56,51 @@ import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
+
+/**
+ * Pinch directly on the grid to change its density (2..5 columns), the gesture every modern
+ * gallery has: spreading two fingers grows the thumbnails (fewer, larger columns) and pinching
+ * them together shrinks them (more, smaller columns). It listens in the Initial pass and only
+ * consumes events while two fingers are down, so scrolling, tap selection and long-press drag
+ * all keep working untouched.
+ */
+fun Modifier.pinchColumns(
+    current: () -> Int,
+    onChange: (Int) -> Unit,
+    min: Int = 2,
+    max: Int = 5
+): Modifier = this.pointerInput(Unit) {
+    val step = 1.22f
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var acc = 1f
+        var cols = current()
+        var event: PointerEvent
+        do {
+            event = awaitPointerEvent(PointerEventPass.Initial)
+            val pressed = event.changes.count { it.pressed }
+            if (pressed >= 2) {
+                val z = event.calculateZoom()
+                if (z != 1f) {
+                    acc *= z
+                    if (acc > step && cols > min) {
+                        cols -= 1
+                        onChange(cols)
+                        acc = 1f
+                    } else if (acc < 1f / step && cols < max) {
+                        cols += 1
+                        onChange(cols)
+                        acc = 1f
+                    }
+                }
+                event.changes.forEach { if (it.positionChanged()) it.consume() }
+            } else {
+                acc = 1f
+                cols = current()
+            }
+        } while (event.changes.any { it.pressed })
+    }
+}
 
 /**
  * Two-row glass sheet under the top bar: view mode (Grid / List) and grid size presets
