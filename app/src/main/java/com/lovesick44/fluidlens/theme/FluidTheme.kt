@@ -26,7 +26,9 @@ data class FluidColors(
     /** Text / glyph drawn on top of [ink] fills (dark discs, primary pills). */
     val onInk: Color = Color(0xFFF8F6F2),
     /** Positive status dot (permissions granted, checks). */
-    val success: Color = Color(0xFF3E9B55)
+    val success: Color = Color(0xFF3E9B55),
+    /** Full-bleed video player backdrop behind the clip (always dark, whatever the UI theme). */
+    val videoBackdrop: Color = Color(0xFF0B0A09)
 )
 
 val LightFluidColors = FluidColors(
@@ -61,10 +63,15 @@ object FluidMotion {
     const val STIFF_PRESS = 400f
     const val DAMP_POUR = 0.72f
     const val STIFF_POUR = 260f
+    const val DAMP_POP = 0.36f
+    const val STIFF_POP = 1500f
 
     fun <T> standard(): SpringSpec<T> = spring(dampingRatio = DAMP_STANDARD, stiffness = STIFF_STANDARD)
     fun <T> press(): SpringSpec<T> = spring(dampingRatio = DAMP_PRESS, stiffness = STIFF_PRESS)
     fun <T> pour(): SpringSpec<T> = spring(dampingRatio = DAMP_POUR, stiffness = STIFF_POUR)
+
+    /** Quick overshoot for glyph / toggle pops (the old ad-hoc 0.34-0.38 / medium spring). */
+    fun <T> pop(): SpringSpec<T> = spring(dampingRatio = DAMP_POP, stiffness = STIFF_POP)
 }
 
 /** Render quality presets for low-end devices. */

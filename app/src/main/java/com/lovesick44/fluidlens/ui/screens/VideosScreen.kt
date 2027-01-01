@@ -538,6 +538,11 @@ fun VideoPlayerScreen(
     var videoH by remember { mutableIntStateOf(0) }
     var completionTick by remember { mutableIntStateOf(0) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // Unreadable / undecodable clip: a quiet note instead of a silent black screen.
+    var playError by remember(current.id) { mutableStateOf(false) }
+    // The running slide-out job of a clip change, so cancelling it (trash mid-transition) can
+    // never leave a stale coroutine that writes index / inPlaceSwap after the queue changed.
+    var transitionJob by remember { mutableStateOf<Job?>(null) }
     // Player chrome auto-hides after a moment; tapping the video toggles it back on. The pin
     // button keeps the chrome pinned open (no auto-hide) and a tap no longer hides it, which is
     // handy while working through a run of clips to trash.
@@ -696,8 +701,13 @@ fun VideoPlayerScreen(
             runCatching { p.isLooping = loopMode == LoopMode.ONE }
             if (playing) runCatching { p.start() }
         }
+        playError = false
         mp.setOnCompletionListener { completionTick++ }
-        mp.setOnErrorListener { _, _, _ -> true }
+        mp.setOnErrorListener { _, _, _ ->
+            // Unreadable or undecodable clip: remember it so the player can show a note.
+            playError = true
+            true
+        }
         try {
             withContext(Dispatchers.IO) {
                 mp.setDataSource(context, current.uri)
@@ -708,7 +718,8 @@ fun VideoPlayerScreen(
         } catch (_: CancellationException) {
             // Expected when the clip changes or the player closes; finally cleans up.
         } catch (_: Exception) {
-            // Unreadable clip: keep the black surface and the chrome usable.
+            // Unreadable clip: keep the dark surface and the chrome usable, and say why it is blank.
+            playError = true
         } finally {
             runCatching { mp.setSurface(null) }
             runCatching { mp.release() }
@@ -741,6 +752,15 @@ fun VideoPlayerScreen(
     // auto-next is on and stops at the last clip.
     LaunchedEffect(completionTick) {
         if (completionTick == 0) return@LaunchedEffect
+        // A completion can fire while the previous clip's slide-out is still playing, or while the
+        // trash confirmation is open. Remember which clip finished, wait until the motion is done,
+        // then bail if the queue or the current clip moved on instead of acting on a stale index.
+        val completedId = queue.getOrNull(index)?.id
+        while (transitioning || confirmDelete) delay(50)
+        val i = index
+        if (completedId == null || i !in queue.indices || queue[i].id != completedId) {
+            return@LaunchedEffect
+        }
         when (loopMode) {
             LoopMode.ONE -> {
                 runCatching {
@@ -752,14 +772,14 @@ fun VideoPlayerScreen(
                 if (queue.isNotEmpty()) {
                     playing = true
                     if (queue.size > 1) enterDir = 1
-                    index = (safeIndex + 1) % queue.size
+                    index = (i + 1) % queue.size
                 }
             }
             LoopMode.OFF -> {
-                if (autoNext && safeIndex < queue.lastIndex) {
+                if (autoNext && i < queue.lastIndex) {
                     playing = true
                     enterDir = 1
-                    index = safeIndex + 1
+                    index = i + 1
                 } else {
                     playing = false
                     positionMs = durationMs
@@ -827,7 +847,8 @@ fun VideoPlayerScreen(
                     // Only carry a flick that points the way the clip is leaving.
                     val speed = if (flingVx * dir < 0f) flingVx.coerceIn(-maxSpeed, maxSpeed) else 0f
                     val targetClip = queue[next]
-                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    transitionJob?.cancel()
+                    transitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         slideX.snapTo(from)
                         slideX.animateTo(
                             targetValue = -dir * w,
@@ -849,7 +870,7 @@ fun VideoPlayerScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0A09))
+            .background(colors.videoBackdrop)
     ) {
         // Neighbour posters peeking from the edges under a drag or an exit slide: the same glued
         // strip as the photo viewer (next at +width, previous at -width, both riding the live
@@ -934,6 +955,17 @@ fun VideoPlayerScreen(
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 placeholder = avg
+            )
+        }
+
+        // Unreadable clip: a quiet note over the dark backdrop so the screen is not silently black.
+        if (playError) {
+            Text(
+                text = "Can't play this clip",
+                color = colors.onInk.copy(alpha = 0.82f),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.align(Alignment.Center)
             )
         }
 
@@ -1339,6 +1371,10 @@ fun VideoPlayerScreen(
             onConfirm = {
                 val clip = current
                 confirmDelete = false
+                // Stop a slide-out in flight before the queue changes underneath it.
+                transitionJob?.cancel()
+                transitionJob = null
+                transitioning = false
                 runCatching { player?.pause() }
                 playing = false
                 enterDir = 0

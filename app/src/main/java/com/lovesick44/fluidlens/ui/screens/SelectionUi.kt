@@ -209,7 +209,7 @@ fun RoundGlyphButton(
             firstToggle = false
         } else {
             pop.snapTo(0.55f)
-            pop.animateTo(1f, spring(dampingRatio = 0.34f, stiffness = Spring.StiffnessMedium))
+            pop.animateTo(1f, FluidMotion.pop())
         }
     }
     val tintAnim by animateColorAsState(
@@ -239,7 +239,7 @@ fun RoundGlyphButton(
             onClick()
             scope.launch {
                 pop.snapTo(0.78f)
-                pop.animateTo(1f, spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMedium))
+                pop.animateTo(1f, FluidMotion.pop())
             }
         }
     ) {

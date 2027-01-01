@@ -154,9 +154,11 @@ fun LiquidSurface(
         with(density) { radius.toPx() } >= minOf(boxSize.width, boxSize.height) / 2f - 0.5f
     val shapeExponent = if (pillShape) 2f else exponent
 
-    // Only build the AGSL shader when the spec actually uses it (LOW quality turns it off).
-    val shader = remember(spec.shaderEnabled) {
-        if (!spec.shaderEnabled) null else runCatching { RuntimeShader(REFRACT_AGSL) }.getOrNull()
+    // Only build the AGSL shader when the spec actually uses it (LOW quality turns it off) and
+    // this surface has a backdrop to refract; surfaces with no backdrop never compile it.
+    val hasBackdrop = backdrop != null
+    val shader = remember(spec.shaderEnabled, hasBackdrop) {
+        if (!spec.shaderEnabled || !hasBackdrop) null else runCatching { RuntimeShader(REFRACT_AGSL) }.getOrNull()
     }
 
     val blurPx = with(density) { if (spec.quality.blurAllowed) spec.blur.toPx() else 0f }
@@ -165,9 +167,11 @@ fun LiquidSurface(
     }
     val dispersionValue = spec.dispersion * spec.quality.dispersionScale
 
-    // The RenderEffect is rebuilt only when the shader, blur, quality or layer size change.
-    val effect: ComposeRenderEffect? = remember(shader, spec.shaderEnabled, blurPx, boxSize) {
-        if (shader == null || !spec.shaderEnabled || boxSize.width <= 0 || boxSize.height <= 0) {
+    // The RenderEffect is rebuilt only when the shader, blur or quality change. It does not
+    // depend on the layer size (the lens reads its size from the shader uniforms while drawing),
+    // so the first layout pass no longer rebuilds the effect and pops the glass on frame one.
+    val effect: ComposeRenderEffect? = remember(shader, spec.shaderEnabled, blurPx) {
+        if (shader == null || !spec.shaderEnabled) {
             null
         } else {
             runCatching {
@@ -251,16 +255,40 @@ fun LiquidSurface(
         // 3. milk veil
         val veil = if (colors.dark) Color.Black.copy(alpha = spec.tintDark) else Color.White.copy(alpha = spec.tintLight)
         Box(Modifier.matchParentSize().squircle(radiusAnim, shapeExponent).background(veil))
-        // 4. rim + specular highlight (under content so labels stay crisp)
-        Canvas(Modifier.matchParentSize().squircle(radiusAnim, shapeExponent)) {
-            drawLiquidOverlay(
-                radiusPx = radiusAnim.toPx(),
-                exponent = shapeExponent,
-                avg = contentAverage,
-                spec = spec,
-                tilt = highlightTilt
-            )
-        }
+        // 4. rim + specular highlight (under content so labels stay crisp). Path, gradient brushes
+        // and stroke are built once per (size, radius, exponent, tint, spec) in drawWithCache
+        // instead of allocating them on every frame of every animated surface.
+        Box(
+            Modifier
+                .matchParentSize()
+                .squircle(radiusAnim, shapeExponent)
+                .drawWithCache {
+                    val path = squirclePath(size, radiusAnim.toPx(), shapeExponent)
+                    val light = contentAverage.toGlassLight()
+                    val warm = light.shiftHue(26f, satur = 1.25f, value = 1.04f)
+                    val cool = light.shiftHue(-34f, satur = 1.2f, value = 0.98f)
+                    val rim = Brush.linearGradient(
+                        colors = listOf(warm.copy(alpha = 0.85f), Color.White.copy(alpha = 0.22f), cool.copy(alpha = 0.88f)),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height)
+                    )
+                    val rimStroke = Stroke(width = spec.rimWidth.toPx(), cap = StrokeCap.Round)
+                    val highlight = if (spec.highlightAlpha > 0f) {
+                        Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = spec.highlightAlpha), Color.Transparent),
+                            center = Offset(
+                                x = size.width * 0.26f + highlightTilt.x * 0.35f,
+                                y = size.height * 0.08f + highlightTilt.y * 0.35f
+                            ),
+                            radius = maxOf(size.width, size.height) * 0.72f
+                        )
+                    } else null
+                    onDrawBehind {
+                        drawPath(path, rim, style = rimStroke)
+                        if (highlight != null) drawRect(brush = highlight)
+                    }
+                }
+        )
         // 5. content. Wrap-content (not matchParentSize) so a surface constrained only by height
         // still sizes itself to its content's intrinsic width; fixed-size callers are unaffected.
         Box(Modifier.padding(contentPadding), content = content)

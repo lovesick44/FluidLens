@@ -187,10 +187,33 @@ object ExifEraser {
                 if (temp.renameTo(target)) {
                     true
                 } else {
-                    // Rename can fail on some FUSE mounts: fall back to an in-place overwrite.
-                    FileOutputStream(target).use { out -> out.write(bytes) }
-                    temp.delete()
-                    true
+                    // Rename can fail on some FUSE mounts. While the temp file still holds a full
+                    // copy of the new bytes, rewrite through the ContentResolver ("rwt") first,
+                    // then fall back to a plain overwrite; the temp is only dropped once one of
+                    // them succeeds, so a failed write is never left as the only copy.
+                    val viaResolver = runCatching {
+                        context.contentResolver.openOutputStream(uri, "rwt")?.use { out ->
+                            out.write(bytes)
+                            out.flush()
+                        } != null
+                    }.onFailure { Log.w(TAG, "Could not rewrite " + uri + " after rename failed", it) }
+                        .getOrDefault(false)
+                    if (viaResolver) {
+                        temp.delete()
+                        true
+                    } else {
+                        val direct = runCatching {
+                            FileOutputStream(target).use { out ->
+                                temp.inputStream().use { input -> input.copyTo(out) }
+                                out.flush()
+                                runCatching { out.fd.sync() }
+                            }
+                            true
+                        }.onFailure { Log.w(TAG, "Could not rewrite " + path + " from temp", it) }
+                            .getOrDefault(false)
+                        if (direct) temp.delete()
+                        direct
+                    }
                 }
             }.onFailure { Log.w(TAG, "Could not rewrite " + path, it) }.getOrDefault(false)
         }
@@ -267,8 +290,28 @@ object ExifEraser {
                         out.write(src, segEnd, src.size - segEnd)
                         return out.toByteArray()
                     }
+                    if (marker == 0xE0) {
+                        // JFIF APP0. Keep it only when it carries no thumbnail: a JFIF thumbnail is
+                        // an embedded RGB image that would otherwise survive "erase" as leftover
+                        // picture data. With one present, rewrite the segment as the bare 14-byte
+                        // JFIF header (density info kept, thumbnail dropped).
+                        val payload = p + 3
+                        val payloadLen = len - 2
+                        if (payloadLen >= 14 && ascii(src, payload, 5) == "JFIF\u0000") {
+                            if (u8(src[payload + 12]) == 0 && u8(src[payload + 13]) == 0) {
+                                out.write(src, i, segEnd - i)
+                            } else {
+                                out.write(0xFF)
+                                out.write(0xE0)
+                                out.write(0x00)
+                                out.write(0x10)
+                                out.write(src, payload, 14)
+                            }
+                        }
+                        i = segEnd
+                        continue
+                    }
                     val keep = when {
-                        marker == 0xE0 -> true                                  // JFIF
                         marker == 0xE2 -> ascii(src, p + 3, 11) == "ICC_PROFILE" // colour profile only
                         marker == 0xEE -> true                                  // APP14 Adobe transform
                         marker in 0xE1..0xEF -> false                           // EXIF / XMP / IPTC / maker

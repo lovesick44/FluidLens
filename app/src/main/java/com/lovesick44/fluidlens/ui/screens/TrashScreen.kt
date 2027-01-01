@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,7 +73,9 @@ import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What the forever-delete sheet will remove: specific ids, or everything when [all] is true. */
 private data class TrashPending(val ids: List<String>, val all: Boolean)
@@ -94,7 +97,10 @@ fun TrashScreen(
     val colors = LocalFluidColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var items by remember { mutableStateOf(TrashStore.list(context)) }
+    // The trash index is a file on disk: read it on IO and only show "Trash is empty" once the
+    // first read has actually finished (so a slow disk never flashes an empty state).
+    var items by remember { mutableStateOf(emptyList<TrashItem>()) }
+    var loaded by remember { mutableStateOf(false) }
     var gridMode by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var pending by remember { mutableStateOf<TrashPending?>(null) }
@@ -106,9 +112,15 @@ fun TrashScreen(
     val allIds = items.map { it.id }
     val allSelected = items.isNotEmpty() && selected.size == items.size
 
-    fun refresh() {
-        items = TrashStore.list(context)
-        val alive = items.map { it.id }.toSet()
+    LaunchedEffect(Unit) {
+        items = withContext(Dispatchers.IO) { TrashStore.list(context) }
+        loaded = true
+    }
+
+    suspend fun refresh() {
+        val listed = withContext(Dispatchers.IO) { TrashStore.list(context) }
+        items = listed
+        val alive = listed.map { it.id }.toSet()
         selected = selected.filter { it in alive }.toSet()
         onChanged()
     }
@@ -153,7 +165,7 @@ fun TrashScreen(
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(colors.backdrop, colors.backdropDeep)))
     ) {
-        if (items.isEmpty()) {
+        if (loaded && items.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()

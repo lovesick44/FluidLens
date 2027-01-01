@@ -24,6 +24,13 @@ data class TransferResult(
 )
 
 /**
+ * Outcome of moving one file. [COPIED_KEPT_ORIGINAL] is the copy fallback where the new copy is
+ * safely at the destination but the original could not be removed (and rolling back failed too):
+ * the destination is kept and the caller reports the original as left behind.
+ */
+internal enum class MoveOutcome { MOVED, COPIED_KEPT_ORIGINAL, FAILED }
+
+/**
  * Real disk operations: copy and move files or whole folders into another folder, merge folders
  * into one, create folders under Pictures. All of them write through [File] APIs, which needs
  * "All files access" (MANAGE_EXTERNAL_STORAGE), then update MediaStore by deleting stale rows and
@@ -127,13 +134,15 @@ object GalleryOps {
                         errors.add(f.name + ": could not copy")
                     }
                 } else {
-                    if (moveFile(src, target)) {
+                    val moved = moveFile(src, target)
+                    if (moved != MoveOutcome.FAILED) {
                         try {
                             context.contentResolver.delete(f.uri, null, null)
                         } catch (_: Exception) {
                         }
                         scans.add(target.absolutePath)
                         done++
+                        if (moved == MoveOutcome.COPIED_KEPT_ORIGINAL) errors.add(f.name + ": copied, original kept")
                     } else {
                         errors.add(f.name + ": could not move")
                     }
@@ -182,7 +191,8 @@ object GalleryOps {
                                 errors.add(src.name + ": could not copy")
                             }
                         } else {
-                            if (moveFile(src, target)) {
+                            val moved = moveFile(src, target)
+                            if (moved != MoveOutcome.FAILED) {
                                 try {
                                     context.contentResolver.delete(
                                         MediaStore.Files.getContentUri("external"),
@@ -193,6 +203,7 @@ object GalleryOps {
                                 }
                                 scans.add(target.absolutePath)
                                 done++
+                                if (moved == MoveOutcome.COPIED_KEPT_ORIGINAL) errors.add(src.name + ": copied, original kept")
                             } else {
                                 errors.add(src.name + ": could not move")
                             }
@@ -238,7 +249,8 @@ object GalleryOps {
                 for (src in files) {
                     try {
                         val target = uniqueFile(destDir, src.name)
-                        if (moveFile(src, target)) {
+                        val outcome = moveFile(src, target)
+                        if (outcome != MoveOutcome.FAILED) {
                             try {
                                 context.contentResolver.delete(
                                     MediaStore.Files.getContentUri("external"),
@@ -249,6 +261,7 @@ object GalleryOps {
                             }
                             scans.add(target.absolutePath)
                             moved++
+                            if (outcome == MoveOutcome.COPIED_KEPT_ORIGINAL) errors.add(src.name + ": copied, original kept")
                         } else {
                             errors.add(src.name + ": could not move")
                         }
@@ -318,27 +331,26 @@ object GalleryOps {
         }
     }
 
-    private fun moveFile(src: File, dst: File): Boolean {
-        if (src.renameTo(dst)) return true
+    private fun moveFile(src: File, dst: File): MoveOutcome {
+        if (src.renameTo(dst)) return MoveOutcome.MOVED
         return try {
             src.inputStream().use { input ->
                 dst.outputStream().use { output -> input.copyTo(output) }
             }
-            if (src.delete()) {
-                true
-            } else {
-                try {
-                    dst.delete()
-                } catch (_: Exception) {
-                }
-                false
+            when {
+                src.delete() -> MoveOutcome.MOVED
+                // Copy is safely at the destination: if it cannot be rolled back either, keep it
+                // and tell the caller the original was left behind rather than reporting a plain
+                // failure with two copies on disk.
+                dst.delete() -> MoveOutcome.FAILED
+                else -> MoveOutcome.COPIED_KEPT_ORIGINAL
             }
         } catch (_: Exception) {
             try {
                 dst.delete()
             } catch (_: Exception) {
             }
-            false
+            MoveOutcome.FAILED
         }
     }
 

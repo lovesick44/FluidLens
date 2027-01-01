@@ -177,6 +177,14 @@ class ToneStore {
         tones[key] = tone
         version++
     }
+
+    /** Drops tones for photos that are no longer in the gallery, so the store cannot grow forever. */
+    fun retain(keys: Set<String>) {
+        val stale = tones.keys.filter { it !in keys }
+        if (stale.isEmpty()) return
+        stale.forEach { tones.remove(it) }
+        version++
+    }
 }
 
 /** Reads the device gallery through MediaStore and derives tones through Coil's palette. */

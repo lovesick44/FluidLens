@@ -60,8 +60,10 @@ import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private val QUALITY_DESC = listOf(
@@ -110,7 +112,13 @@ fun SettingsScreen(
     val topInset = topContentInset()
     var cacheCleared by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val trashSize = remember { formatBytes(TrashStore.list(context).sumOf { File(it.trashedPath).length() }) }
+    // Trash size stats the index and every trashed file: do it on IO and fill the row in when ready.
+    var trashSize by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        trashSize = withContext(Dispatchers.IO) {
+            formatBytes(TrashStore.list(context).sumOf { File(it.trashedPath).length() })
+        }
+    }
     val keepDays = Prefs.keepDays
     val keepNote = when (keepDays) {
         0 -> "Nothing is purged automatically."
@@ -289,7 +297,7 @@ fun SettingsScreen(
             SettingsCard(spec, backdrop, avg) {
                 CardItems(listOf(
                     {
-                        InfoSetting("Trash size", "Files kept in FluidLens Trash", trashSize)
+                        InfoSetting("Trash size", "Files kept in FluidLens Trash", trashSize ?: "…")
                     },
                     {
                         ActionSetting(

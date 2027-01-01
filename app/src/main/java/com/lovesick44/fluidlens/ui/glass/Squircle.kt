@@ -55,7 +55,7 @@ fun squirclePath(size: Size, radius: Float, exponent: Float = 4.5f, steps: Int =
 }
 
 @Immutable
-class SquircleShape(val radius: Dp = 24.dp, val exponent: Float = 4.5f) : Shape {
+data class SquircleShape(val radius: Dp = 24.dp, val exponent: Float = 4.5f) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val r = with(density) { radius.toPx() }
         return Outline.Generic(squirclePath(size, r, exponent))

@@ -179,7 +179,11 @@ object TrashStore {
                 }
                 val id = UUID.randomUUID().toString()
                 val target = File(dir, id + "_" + src.name)
-                if (!moveFile(src, target)) {
+                val moved = moveFile(src, target)
+                if (moved != MoveOutcome.MOVED) {
+                    // Only a real move counts as trashed; a copied-but-original-kept fallback would
+                    // leave the photo visible in the gallery AND in trash, so undo the copy.
+                    if (moved == MoveOutcome.COPIED_KEPT_ORIGINAL) runCatching { target.delete() }
                     errors += f.name + ": could not move to trash"
                     continue
                 }
@@ -225,7 +229,9 @@ object TrashStore {
             val dir = dest.parentFile ?: return false
             if (!dir.exists()) dir.mkdirs()
             val target = uniqueFile(dir, dest.name)
-            if (!moveFile(src, target)) return false
+            // Restored means the copy reached the destination, even in the rare fallback where
+            // the trash copy itself could not be removed.
+            if (moveFile(src, target) == MoveOutcome.FAILED) return false
             val mime = if (t.isVideo) "video/*" else "image/*"
             runCatching {
                 MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mime), null)
@@ -274,19 +280,18 @@ object TrashStore {
         done
     }
 
-    private fun moveFile(src: File, dst: File): Boolean {
-        if (src.renameTo(dst)) return true
+    private fun moveFile(src: File, dst: File): MoveOutcome {
+        if (src.renameTo(dst)) return MoveOutcome.MOVED
         return try {
             src.inputStream().use { input -> dst.outputStream().use { output -> input.copyTo(output) } }
-            if (src.delete()) {
-                true
-            } else {
-                runCatching { dst.delete() }
-                false
+            when {
+                src.delete() -> MoveOutcome.MOVED
+                dst.delete() -> MoveOutcome.FAILED
+                else -> MoveOutcome.COPIED_KEPT_ORIGINAL
             }
         } catch (_: Exception) {
             runCatching { dst.delete() }
-            false
+            MoveOutcome.FAILED
         }
     }
 

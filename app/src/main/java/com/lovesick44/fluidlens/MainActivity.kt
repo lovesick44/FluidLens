@@ -1,6 +1,7 @@
 package com.lovesick44.fluidlens
 
 import android.Manifest
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -54,6 +55,7 @@ import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.DefaultGlassSpec
 import com.lovesick44.fluidlens.theme.FluidLensTheme
 import com.lovesick44.fluidlens.theme.GlassQuality
+import com.lovesick44.fluidlens.theme.LightFluidColors
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.DockTab
@@ -79,6 +81,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,9 +91,11 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
-        // Debug/smoke affordance:
+        // Debug/smoke affordance (debuggable builds only — a release build ignores the extra):
         // adb shell am start ... --es screen home|pics|timeline|videos|albums|moments|search|settings|detail|player
-        val launchScreen = intent?.getStringExtra("screen")
+        val launchScreen = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            intent?.getStringExtra("screen")
+        } else null
         setContent {
             FluidLensApp(launchScreen = launchScreen)
         }
@@ -100,10 +105,24 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun FluidLensApp(launchScreen: String? = null) {
     val context = LocalContext.current
-    // Read the persisted settings once, then purge trash past its retention window.
-    remember { Prefs.load(context.applicationContext); true }
+    // SharedPreferences parsing touches disk: load it on an IO thread and show the plain backdrop
+    // for the frame or two it takes, instead of stalling the app's first frame on main-thread IO.
+    var prefsLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        TrashStore.purgeOlderThan(context.applicationContext, Prefs.keepDays)
+        withContext(Dispatchers.IO) { Prefs.load(context.applicationContext) }
+        prefsLoaded = true
+    }
+    // Once settings are known, purge trash past its retention window (also off the main thread).
+    LaunchedEffect(prefsLoaded) {
+        if (prefsLoaded) {
+            withContext(Dispatchers.IO) {
+                TrashStore.purgeOlderThan(context.applicationContext, Prefs.keepDays)
+            }
+        }
+    }
+    if (!prefsLoaded) {
+        Box(Modifier.fillMaxSize().background(LightFluidColors.backdrop))
+        return
     }
     // Render quality is persisted in Prefs so a LOW / MEDIUM choice survives the next launch.
     val quality = Prefs.glassQuality
@@ -184,9 +203,16 @@ private fun AppScaffold(
         if (access) {
             if (imagesAccess) photos = GalleryRepository.loadPhotos(context)
             if (videosAccess) videos = GalleryRepository.loadVideos(context)
+            // Evict sampled tones for photos that are no longer in the gallery, so the store
+            // tracks the current library instead of growing for the life of the process.
+            val alive = photos.map { it.key }.toSet()
+            tones.retain(alive)
+            tonedKeys.retainAll(alive)
         } else {
             photos = emptyList()
             videos = emptyList()
+            tones.retain(emptySet())
+            tonedKeys.clear()
         }
     }
     // Destination folders for the move / copy picker: every folder holding photos or videos, plus Pictures.
