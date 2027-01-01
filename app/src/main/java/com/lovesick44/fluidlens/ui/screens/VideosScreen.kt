@@ -48,10 +48,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -508,7 +514,7 @@ fun VideoPlayerScreen(
                 }
         )
 
-        // Top glass chrome: back pill + playlist counter / title pill; fades out when idle.
+        // Top chrome: one floating round back circle + the playlist title as plain text.
         AnimatedVisibility(
             visible = chromeVisible,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -519,212 +525,157 @@ fun VideoPlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(start = 10.dp, end = 10.dp, top = 6.dp),
+                    .padding(start = 10.dp, end = 14.dp, top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LiquidSurface(
-                    modifier = Modifier.height(34.dp),
-                    radius = 17.dp,
+                RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = avg,
-                    castShadow = false,
+                    glyph = { tint, sw -> drawBackGlyph(tint, sw) },
                     onClick = onDismiss,
-                    contentPadding = PaddingValues(horizontal = 12.dp)
-                ) {
-                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("‹", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Back", color = colors.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-                LiquidSurface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(34.dp),
-                    radius = 17.dp,
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    castShadow = false,
-                    contentPadding = PaddingValues(horizontal = 12.dp)
-                ) {
-                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = (index + 1).toString() + " / " + items.size + "  ·  " + current.title,
-                            color = colors.ink,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                    size = 40.dp
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = (index + 1).toString() + " / " + items.size + "  ·  " + current.title,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 4f)),
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
-        // Centre play / pause glass bead (smaller, fades with the chrome).
-        AnimatedVisibility(
-            visible = chromeVisible,
-            enter = fadeIn(FluidMotion.standard<Float>()),
-            exit = fadeOut(FluidMotion.standard<Float>()),
-            modifier = Modifier.align(Alignment.Center)
-        ) {
-            LiquidSurface(
-                modifier = Modifier.size(60.dp),
-                radius = 30.dp,
-                spec = spec,
-                backdrop = backdrop,
-                contentAverage = avg,
-                castShadow = false,
-                onClick = togglePlay
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.size(22.dp)) {
-                        if (playing) drawPauseGlyph(colors.ink, 2.dp.toPx()) else drawPlayGlyph(colors.ink, 2.dp.toPx())
-                    }
-                }
-            }
-        }
-
-        // Bottom: playlist control buttons above the transport pill; fades with the chrome.
+        // Bottom chrome: one row of floating glass circles — prev, play/pause (inside a thin
+        // circular progress ring; tap the ring to seek), next, loop, auto-next. Fades with the rest.
         AnimatedVisibility(
             visible = chromeVisible,
             enter = fadeIn(FluidMotion.standard<Float>()),
             exit = fadeOut(FluidMotion.standard<Float>()),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            Column(
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(start = 8.dp, end = 8.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Floating round glyph buttons: previous / next / loop / auto-next (no text labels).
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RoundGlyphButton(
-                        spec = spec,
-                        backdrop = backdrop,
-                        contentAverage = avg,
-                        size = 36.dp,
-                        glyph = { tint, sw -> drawBackGlyph(tint, sw) },
-                        onClick = {
-                            poke()
-                            if (items.isNotEmpty()) {
-                                playing = true
-                                index = (index - 1 + items.size) % items.size
-                            }
-                        }
-                    )
-                    RoundGlyphButton(
-                        spec = spec,
-                        backdrop = backdrop,
-                        contentAverage = avg,
-                        size = 36.dp,
-                        glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
-                        onClick = {
-                            poke()
-                            if (items.isNotEmpty()) {
-                                playing = true
-                                index = (index + 1) % items.size
-                            }
-                        }
-                    )
-                    RoundGlyphButton(
-                        spec = spec,
-                        backdrop = backdrop,
-                        contentAverage = avg,
-                        size = 36.dp,
-                        active = loopMode != LoopMode.OFF,
-                        glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
-                        onClick = {
-                            poke()
-                            loopMode = loopMode.next()
-                        }
-                    )
-                    RoundGlyphButton(
-                        spec = spec,
-                        backdrop = backdrop,
-                        contentAverage = avg,
-                        size = 36.dp,
-                        active = autoNext,
-                        glyph = { tint, sw -> drawSkipNextGlyph(tint, sw) },
-                        onClick = {
-                            poke()
-                            autoNext = !autoNext
-                        }
-                    )
-                }
-                Spacer(Modifier.height(5.dp))
-                // Transport pill: album / time + seekable progress track.
-                LiquidSurface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                    radius = 28.dp,
+                RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = avg,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = current.album.uppercase(),
-                                color = colors.inkSoft,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.1.sp,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = formatDuration((positionMs / 1000L).toInt()) + " / " + formatDuration((durationMs / 1000L).toInt()),
-                                color = colors.ink,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
+                    size = 38.dp,
+                    glyph = { tint, sw -> drawBackGlyph(tint, sw) },
+                    onClick = {
+                        poke()
+                        if (items.isNotEmpty()) {
+                            playing = true
+                            index = (index - 1 + items.size) % items.size
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(7.dp)
-                                .squircle(3.5.dp)
-                                .background(colors.ink.copy(alpha = 0.16f))
-                                .pointerInput(current.id) {
-                                    detectTapGestures { offset ->
-                                        poke()
-                                        val frac = (offset.x / size.width).coerceIn(0f, 1f)
-                                        if (durationMs > 0L) {
-                                            val target = (frac * durationMs).toLong()
-                                            positionMs = target
-                                            runCatching { videoView.seekTo(target.toInt()) }
-                                            if (!playing) {
-                                                playing = true
-                                                runCatching { videoView.start() }
-                                            }
+                    }
+                )
+                // Play / pause circle with a thin progress ring around it; tap the ring to seek.
+                Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                    Canvas(
+                        Modifier
+                            .fillMaxSize()
+                            .pointerInput(current.id) {
+                                detectTapGestures { offset ->
+                                    poke()
+                                    val cx = size.width / 2f
+                                    val cy = size.height / 2f
+                                    var deg = Math.toDegrees(
+                                        kotlin.math.atan2((offset.y - cy).toDouble(), (offset.x - cx).toDouble())
+                                    ).toFloat()
+                                    deg = (deg + 450f) % 360f
+                                    val frac = (deg / 360f).coerceIn(0f, 1f)
+                                    if (durationMs > 0L) {
+                                        val target = (frac * durationMs).toLong()
+                                        positionMs = target
+                                        runCatching { videoView.seekTo(target.toInt()) }
+                                        if (!playing) {
+                                            playing = true
+                                            runCatching { videoView.start() }
                                         }
                                     }
                                 }
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth(progress.coerceIn(0.03f, 1f))
-                                    .height(7.dp)
-                                    .squircle(3.5.dp)
-                                    .background(colors.ink)
-                            )
+                            }
+                    ) {
+                        val sw = 3.dp.toPx()
+                        val inset = sw / 2f + 1.dp.toPx()
+                        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                        val topLeft = Offset(inset, inset)
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.32f),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = sw, cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            color = Color.White,
+                            startAngle = -90f,
+                            sweepAngle = 360f * progress.coerceIn(0f, 1f),
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = sw, cap = StrokeCap.Round)
+                        )
+                    }
+                    RoundGlyphButton(
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = avg,
+                        size = 42.dp,
+                        glyph = { tint, sw -> if (playing) drawPauseGlyph(tint, sw) else drawPlayGlyph(tint, sw) },
+                        onClick = togglePlay
+                    )
+                }
+                RoundGlyphButton(
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    size = 38.dp,
+                    glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
+                    onClick = {
+                        poke()
+                        if (items.isNotEmpty()) {
+                            playing = true
+                            index = (index + 1) % items.size
                         }
                     }
-                }
+                )
+                RoundGlyphButton(
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    size = 38.dp,
+                    active = loopMode != LoopMode.OFF,
+                    glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
+                    onClick = {
+                        poke()
+                        loopMode = loopMode.next()
+                    }
+                )
+                RoundGlyphButton(
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    size = 38.dp,
+                    active = autoNext,
+                    glyph = { tint, sw -> drawSkipNextGlyph(tint, sw) },
+                    onClick = {
+                        poke()
+                        autoNext = !autoNext
+                    }
+                )
             }
         }
     }

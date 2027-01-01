@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lovesick44.fluidlens.data.GalleryPhoto
@@ -177,58 +178,38 @@ fun PhotoDetailScreen(
             )
         }
 
-        // Top glass pill chrome: back chip + title; auto-hides.
+        // Top chrome: one floating round back circle + the title as plain text; auto-hides.
         AnimatedVisibility(
             visible = chromeVisible,
-            enter = fadeIn(FluidMotion.standard<Float>()) +
-                slideInVertically(animationSpec = FluidMotion.pour<androidx.compose.ui.unit.IntOffset>()) { -it },
-            exit = fadeOut(FluidMotion.standard<Float>()) +
-                slideOutVertically(animationSpec = FluidMotion.standard<androidx.compose.ui.unit.IntOffset>()) { -it },
+            enter = fadeIn(FluidMotion.standard<Float>()),
+            exit = fadeOut(FluidMotion.standard<Float>()),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
             Row(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(top = 6.dp, start = 10.dp, end = 10.dp)
+                    .padding(top = 6.dp, start = 10.dp, end = 14.dp)
                     .fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LiquidSurface(
-                    modifier = Modifier.height(34.dp),
-                    radius = 17.dp,
+                RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = tone.average,
-                    castShadow = false,
+                    glyph = { tint, sw -> drawBackGlyph(tint, sw) },
                     onClick = onDismiss,
-                    contentPadding = PaddingValues(horizontal = 12.dp)
-                ) {
-                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("\u2039", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Library", color = colors.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                LiquidSurface(
-                    modifier = Modifier.height(34.dp),
-                    radius = 17.dp,
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = tone.average,
-                    castShadow = false,
-                    contentPadding = PaddingValues(horizontal = 12.dp)
-                ) {
-                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = photo.title,
-                            color = colors.ink,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                }
+                    size = 40.dp
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = photo.title,
+                    color = colors.ink,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 

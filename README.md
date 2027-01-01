@@ -13,4 +13,4 @@ An Android gallery (Kotlin, Jetpack Compose, minSdk 34) built around the **Fluid
 
 Build: `gradle :app:assembleDebug` (debug-signed; CI builds the APK on every push and attaches it to tagged releases).
 
-Status: v0.4.3 — debug build. Changes are listed on the [releases page](https://github.com/lovesick44/FluidLens/releases).
+Status: v0.4.4 — debug build. Photo viewer and video player use a single row of floating glass circles at the top and bottom only (back circle + plain-title at top; prev / play-pause with a circular progress ring / next / loop / auto-next at bottom), and the chrome auto-hides — tap the photo or video to toggle it. Changes are listed on the [releases page](https://github.com/lovesick44/FluidLens/releases).
