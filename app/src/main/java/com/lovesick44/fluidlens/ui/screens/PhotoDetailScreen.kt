@@ -619,16 +619,36 @@ fun PhotoDetailScreen(
                     size = 43.dp,
                     active = pinned
                 )
-                Text(
-                    text = photo.title,
-                    color = colors.ink,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Media title in a glass pill: the light glass and dark ink stay readable
+                    // over any photo (plain dark text vanished on dark media).
+                    LiquidSurface(
+                        modifier = Modifier.height(30.dp),
+                        radius = 15.dp,
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = tone.average,
+                        castShadow = false,
+                        contentPadding = PaddingValues(horizontal = 14.dp)
+                    ) {
+                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = photo.title,
+                                color = colors.ink,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
                 EscButton(
                     spec = spec,
                     backdrop = backdrop,

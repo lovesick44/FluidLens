@@ -504,7 +504,7 @@ fun VideoPlayerScreen(
     val density = LocalDensity.current
     // Dynamic top-bar lift from this device's screen + camera-cutout geometry, like the photo
     // viewer, so the pin / name / Esc row never touches the notch.
-    val topLift = rememberViewerTopLift()
+    val topLift = rememberViewerTopLift(titleHeight = 34.dp)
     val topLiftPx = with(density) { topLift.roundToPx() }
     val chromeBrush = remember { sceneBrush(listOf(Color(0xFF3B332B), Color(0xFF1E1A16), Color(0xFF0E0C0A))) }
     val backdrop = remember(chromeBrush) { sceneBackdrop(chromeBrush) }
@@ -1122,30 +1122,48 @@ fun VideoPlayerScreen(
                         chromeTick++
                     }
                 )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = current.title,
-                        color = Color.White,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 4f))
-                    )
-                    Text(
-                        text = (safeIndex + 1).toString() + " / " + queue.size + "  \u00B7  " + current.album,
-                        color = Color.White.copy(alpha = 0.74f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 4f))
-                    )
+                    // Clip name + counter/album in a glass pill: dark ink on the light glass stays
+                    // readable over bright or dark video frames alike.
+                    LiquidSurface(
+                        modifier = Modifier.height(34.dp),
+                        radius = 17.dp,
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = avg,
+                        castShadow = false,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = current.title,
+                                color = colors.ink,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = (safeIndex + 1).toString() + " / " + queue.size + "  \u00B7  " + current.album,
+                                color = colors.ink.copy(alpha = 0.62f),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
                 }
                 EscButton(
                     spec = spec,

@@ -262,30 +262,38 @@ fun bottomContentInset(): Dp =
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 90.dp
 
 /**
- * Dynamic upward lift for the full-screen viewer top bars (pin / name / Esc in the photo viewer
- * and the video player), computed from the device's own screen and camera-cutout geometry so it
- * adapts to every phone instead of a fixed dp value.
+ * Dynamic upward lift for the full-screen viewer top bars (pin / name pill / Esc in the photo
+ * viewer and the video player), computed from the device's own screen and camera-cutout geometry
+ * so it adapts to every phone instead of a fixed dp value.
  *
- * The row already sits below the camera cutout safe inset (displayCutoutPadding), so the only
- * room to rise without touching the camera is the dead margin some punch-hole phones reserve
- * between the physical hole and the safe inset. The maths, calibrated on the POCO X7 Pro
- * (1220 x 2712 px, ~446 ppi -> 407 x 904 dp at density 3.0):
+ * The row is laid out below the display cutout safe inset (displayCutoutPadding) and is 43dp
+ * tall, while the media title pill centred in it is only [titleHeight] tall. The camera hole is
+ * centred horizontally too, but the pin and Esc buttons sit at the far left and right, away
+ * from it: only the title pill can ever come near the hole. So the row can rise until the TOP
+ * of the title pill reaches the hole bottom, which is half the difference between the row and
+ * the pill plus any spare margin the OEM left between the physical hole and the safe inset.
  *
- *   longEdge   = max(screen width, screen height) px        2712 px on the POCO
- *   safeTop    = display cutout safe inset top (px)         hole bottom + OEM margin
- *   holeBottom = lowest edge of the real cutout bounds (px) physical camera hole bottom
- *   clearance  = max(1 dp, longEdge * 0.0022)               ~ 2 dp kept free under the hole
- *   allowed    = baseGap + safeTop - holeBottom - clearance margin that can be reclaimed
- *   lift       = allowed clamped to 0 .. min(safeTop * 0.5, longEdge * 0.010)
+ * The maths, calibrated on the POCO X7 Pro (1220 x 2712 px, ~446 ppi -> 443 x 986 dp at
+ * density 2.75, long edge 2712 px):
  *
- * On the POCO X7 Pro the cap is ~27 px (~9 dp): the bar rises by that margin - always keeping
- * the clearance under the hole - and never more. Wide notches (holeBottom == safeTop), devices
- * without a cutout and landscape with side cutouts compute 0, so nothing moves there. The
- * values scale with the long edge of the screen, so bigger panels lift proportionally more and
- * small ones barely move.
+ *   longEdge    = max(screen width, screen height) px        2712 px on the POCO
+ *   safeTop     = display cutout safe inset top px           where the row sits today
+ *   holeBottom  = lowest edge of the real cutout bounds px   physical camera hole bottom
+ *   gap         = max(0, safeTop - holeBottom) px            spare OEM margin above the row
+ *   titleSlack  = (43dp - titleHeight) / 2                   ~ 6.5dp for a 30dp pill
+ *   clearance   = max(1dp, longEdge * 0.0014)                ~ 1.4dp kept free under the hole
+ *   lift        = (gap + titleSlack - clearance) clamped 0 .. min(safeTop * 0.75, longEdge * 0.016)
+ *
+ * On the POCO that is ~4.5 to 11 dp of lift depending on how much OEM margin the hole reports
+ * (the cap is ~15dp), always leaving the clearance under the hole, so the title pill rises a
+ * few px while staying clear of the camera. Wide notches and devices without a cutout compute
+ * 0, and every value scales with the long edge of the screen, so bigger panels lift
+ * proportionally more and smaller ones barely move. When the platform reports no cutout bounds
+ * the safe inset is treated as the hole bottom (the conservative case), which still lifts by
+ * the title slack.
  */
 @Composable
-fun rememberViewerTopLift(baseGap: Dp = 1.dp): Dp {
+fun rememberViewerTopLift(titleHeight: Dp = 30.dp): Dp {
     val view = LocalView.current
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -298,18 +306,22 @@ fun rememberViewerTopLift(baseGap: Dp = 1.dp): Dp {
             max(bounds.width(), bounds.height())
         }.getOrDefault(0)
     }
-    return remember(safeTopPx, longEdge, view, density, baseGap) {
+    return remember(safeTopPx, longEdge, view, density, titleHeight) {
         if (longEdge <= 0 || safeTopPx <= 0) return@remember 0.dp
         val rects = runCatching { ViewCompat.getRootWindowInsets(view)?.displayCutout?.boundingRects }
             .getOrNull().orEmpty()
-        // No real cutout bounds to measure against (not attached yet, or a device that reports
-        // none): keep the plain safe inset, never guess into the camera area.
-        if (rects.isEmpty()) return@remember 0.dp
-        val holeBottom = rects.maxOf { it.bottom }
-        val baseGapPx = with(density) { baseGap.toPx() }
-        val clearance = max(with(density) { 1.dp.toPx() }, longEdge * 0.0022f)
-        val allowed = baseGapPx + safeTopPx - holeBottom - clearance
-        val cap = min(safeTopPx * 0.5f, longEdge * 0.010f)
+        // Trust the reported hole bounds; with none reported, take the safe inset as the hole
+        // bottom so the lift never guesses past the camera.
+        val holeBottom = if (rects.isEmpty()) safeTopPx else rects.maxOf { it.bottom }
+        val gap = (safeTopPx - holeBottom).coerceAtLeast(0).toFloat()
+        // Row is 43dp tall, the centred title pill is [titleHeight] tall: this is how far the
+        // pill's top edge sits below the row's top edge on each side.
+        val rowHeightPx = with(density) { 43.dp.toPx() }
+        val titlePx = with(density) { titleHeight.toPx() }
+        val titleSlack = ((rowHeightPx - titlePx) / 2f).coerceAtLeast(0f)
+        val clearance = max(with(density) { 1.dp.toPx() }, longEdge * 0.0014f)
+        val allowed = gap + titleSlack - clearance
+        val cap = min(safeTopPx * 0.75f, longEdge * 0.016f)
         val liftPx = allowed.coerceIn(0f, max(0f, cap))
         with(density) { liftPx.toDp() }
     }
