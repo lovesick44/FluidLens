@@ -1,24 +1,41 @@
 package com.lovesick44.fluidlens.ui.glass
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
 import com.lovesick44.fluidlens.theme.FluidMotion
 
+/** Where visited-but-hidden tabs are parked (px): far outside any screen, but a safe int. */
+private const val OFF_SCREEN_X = 1 shl 20
+
 /**
- * AnimatedContent variant for full-screen tab content. The incoming screen "pours" in: it fades
- * in and drifts up a small distance ([slideDistance], ~2% of the height) on the standard spring,
- * while the outgoing screen fades and drifts the other way. Deliberately light — no scale, no
- * full-height slide and no SizeTransform: scaling or sliding two glass-heavy full-screen tabs
- * resamples the whole screen every frame, which is what made tab switching feel slow.
+ * Keep-alive tab host with the same "pour" feel as the old AnimatedContent version. The first
+ * time a tab is shown it composes from scratch; after that its composition STAYS ALIVE, parked
+ * off screen, so switching back to a visited tab is instant instead of re-building (and
+ * re-measuring, and re-loading) a whole glass-heavy screen on every dock tap. The incoming
+ * tab still pours in: it fades in and drifts up a small distance ([slideDistance], ~2% of the
+ * height) on the standard spring while the tab being left fades and drifts the other way.
+ * Deliberately light — no scale, no full-height slide: scaling or sliding two glass-heavy
+ * full-screen tabs resamples the whole screen every frame, which is what made tab switching
+ * feel slow.
+ *
+ * The pour progress and the hidden-tab parking are read only inside [Modifier.graphicsLayer] /
+ * [Modifier.offset] lambdas, so a running pour animates in the draw / placement phase with zero
+ * recomposition per frame, like the rest of the app's motion.
  */
 @Composable
 fun <S> PourAnimatedContent(
@@ -31,31 +48,64 @@ fun <S> PourAnimatedContent(
     // Each tab gets its own savable state bucket, so its scroll position, filter, sort and layout
     // survive the switch away and come straight back when the tab is selected again.
     val stateHolder = rememberSaveableStateHolder()
-    AnimatedContent(
-        targetState = targetState,
-        modifier = modifier,
-        transitionSpec = {
-            (
-                fadeIn(spring) +
-                    slideInVertically(
-                        animationSpec = FluidMotion.standard<IntOffset>(),
-                        initialOffsetY = { h -> slideDistance(h) }
-                    )
-                ) togetherWith (
-                fadeOut(spring) +
-                    slideOutVertically(
-                        animationSpec = FluidMotion.standard<IntOffset>(),
-                        targetOffsetY = { h -> -slideDistance(h) / 2 }
-                    )
-                )
-        },
-        // The tab identity is the key: switching between tabs never reuses the other tab's state.
-        contentKey = { it },
-        label = "pourContent"
-    ) { state ->
-        // SaveableStateProvider needs a non-null key; the states poured here are never null.
-        stateHolder.SaveableStateProvider(state as Any) {
-            content(state)
+    // The tab on screen right now, the one fading out behind it (null once the pour settles),
+    // and every tab that has ever been shown — their compositions are all kept alive.
+    var current by remember { mutableStateOf(targetState) }
+    var leaving by remember { mutableStateOf<S?>(null) }
+    val visited = remember { mutableStateListOf(targetState) }
+    // 0 = the incoming tab has just been tapped, 1 = the pour has settled.
+    val progress = remember { Animatable(1f) }
+
+    LaunchedEffect(targetState) {
+        if (targetState != current) {
+            // A rapid re-tap while a pour is still running snaps the running one shut first, so
+            // the tab that was half-way in pours back out from fully visible, exactly like the
+            // old AnimatedContent retarget.
+            if (leaving != null) progress.snapTo(1f)
+            leaving = current
+            current = targetState
+            if (targetState !in visited) visited += targetState
+            progress.snapTo(0f)
+            progress.animateTo(1f, spring)
+            leaving = null
+        }
+    }
+
+    Box(modifier) {
+        // The current tab is placed last so it draws (and receives taps) above the one fading
+        // out; hidden tabs are neither drawn nor hit-tested.
+        visited.sortedBy { it == current }.forEach { state ->
+            key(state) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        // Tabs that are not on screen are parked far off screen: still composed
+                        // and measured (so coming back is instant), but never drawn and never
+                        // hit-tested.
+                        .offset { IntOffset(if (state == current || state == leaving) 0 else OFF_SCREEN_X, 0) }
+                        .graphicsLayer {
+                            val p = progress.value
+                            val slide = slideDistance(size.height.toInt())
+                            when (state) {
+                                current -> {
+                                    alpha = p
+                                    translationY = (1f - p) * slide
+                                }
+                                leaving -> {
+                                    alpha = 1f - p
+                                    translationY = -p * slide / 2f
+                                }
+                                else -> alpha = 0f
+                            }
+                        }
+                ) {
+                    // SaveableStateProvider needs a non-null key; the states poured here are
+                    // never null.
+                    stateHolder.SaveableStateProvider(state as Any) {
+                        content(state)
+                    }
+                }
+            }
         }
     }
 }

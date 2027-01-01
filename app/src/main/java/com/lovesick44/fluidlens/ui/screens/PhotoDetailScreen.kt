@@ -28,12 +28,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,7 +61,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lovesick44.fluidlens.data.ExifEraseResult
@@ -88,10 +84,10 @@ import com.lovesick44.fluidlens.ui.glass.drawPinGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.drawRotateGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
-import com.lovesick44.fluidlens.ui.glass.rememberStatusBarVisible
-import com.lovesick44.fluidlens.ui.glass.rememberViewerTopLift
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
+import com.lovesick44.fluidlens.ui.glass.viewerBottomChromePadding
+import com.lovesick44.fluidlens.ui.glass.viewerTopChromePadding
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -179,14 +175,10 @@ fun PhotoDetailScreen(
     // "Move to trash?" confirm a different photo than the one it was opened for.
     var confirmDelete by remember(photo.id) { mutableStateOf(false) }
 
-    // Top bar lift: a few px up, computed from this device's screen and camera cutout geometry
-    // (see rememberViewerTopLift) so it stays clear of the notch on any phone.
-    val topLift = rememberViewerTopLift()
-    val topLiftPx = with(density) { topLift.roundToPx() }
-    // While the phone's status bar is on screen it owns the top strip: the row is already padded
-    // below it by statusBarsPadding, and the notch lift is dropped so the row never slides up
-    // into the status bar's area.
-    val statusBarVisible = rememberStatusBarVisible()
+    // The top row's height below the phone's status bar comes from the chrome state itself
+    // (viewerTopChromePadding), not from the live insets: after an immersive hide some devices
+    // bring the bar back without re-dispatching its insets, and inset-derived padding collapses
+    // to zero and the row lands under the clock.
 
     // --- Pager state (shared across photo swaps within this viewer) -------------------------
     var boxW by remember { mutableIntStateOf(0) }
@@ -616,9 +608,7 @@ fun PhotoDetailScreen(
             Row(
                 modifier = Modifier
                     .displayCutoutPadding()
-                    .statusBarsPadding()
-                    .padding(top = 1.dp, start = 12.dp, end = 12.dp)
-                    .offset { IntOffset(0, if (statusBarVisible) 0 else -topLiftPx) }
+                    .padding(top = viewerTopChromePadding(chromeVisible) + 1.dp, start = 12.dp, end = 12.dp)
                     .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -685,9 +675,7 @@ fun PhotoDetailScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .displayCutoutPadding()
-                .statusBarsPadding()
-                .padding(top = 52.dp)
-                .offset { IntOffset(0, if (statusBarVisible) 0 else -topLiftPx) }
+                .padding(top = viewerTopChromePadding(chromeVisible) + 52.dp)
         ) {
             LiquidSurface(
                 modifier = Modifier.height(30.dp),
@@ -724,8 +712,7 @@ fun PhotoDetailScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(bottom = 14.dp)
+                    .padding(bottom = viewerBottomChromePadding(chromeVisible) + 14.dp)
                     .padding(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically

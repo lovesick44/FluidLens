@@ -43,13 +43,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -100,7 +97,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -138,11 +134,11 @@ import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipNextGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipPrevGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
-import com.lovesick44.fluidlens.ui.glass.rememberStatusBarVisible
-import com.lovesick44.fluidlens.ui.glass.rememberViewerTopLift
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
+import com.lovesick44.fluidlens.ui.glass.viewerBottomChromePadding
+import com.lovesick44.fluidlens.ui.glass.viewerTopChromePadding
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -503,13 +499,10 @@ fun VideoPlayerScreen(
     val colors = LocalFluidColors.current
     val context = LocalContext.current
     val density = LocalDensity.current
-    // Dynamic top-bar lift from this device's screen + camera-cutout geometry, like the photo
-    // viewer, so the pin / name / Esc row never touches the notch.
-    val topLift = rememberViewerTopLift(titleHeight = 34.dp)
-    val topLiftPx = with(density) { topLift.roundToPx() }
-    // While the phone's status bar is on screen the top chrome sits below it and the notch lift
-    // is dropped, so the row never slides up into the status bar's area.
-    val statusBarVisible = rememberStatusBarVisible()
+    // The top chrome's height below the phone's status bar comes from the chrome state itself
+    // (viewerTopChromePadding), like the photo viewer: after an immersive hide some devices
+    // bring the bar back without re-dispatching its insets, and inset-derived padding collapses
+    // to zero and the row lands under the clock.
     val chromeBrush = remember { sceneBrush(listOf(Color(0xFF3B332B), Color(0xFF1E1A16), Color(0xFF0E0C0A))) }
     val backdrop = remember(chromeBrush) { sceneBackdrop(chromeBrush) }
     val avg = remember { Color(0xFF6A5E52) }
@@ -1129,10 +1122,8 @@ fun VideoPlayerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
                     .displayCutoutPadding()
-                    .padding(start = 12.dp, end = 12.dp, top = 1.dp)
-                    .offset { IntOffset(0, if (statusBarVisible) 0 else -topLiftPx) },
+                    .padding(start = 12.dp, end = 12.dp, top = viewerTopChromePadding(chromeVisible) + 1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RoundGlyphButton(
@@ -1209,10 +1200,8 @@ fun VideoPlayerScreen(
             exit = fadeOut(FluidMotion.standard<Float>()),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .statusBarsPadding()
                 .displayCutoutPadding()
-                .padding(top = 52.dp)
-                .offset { IntOffset(0, if (statusBarVisible) 0 else -topLiftPx) }
+                .padding(top = viewerTopChromePadding(chromeVisible) + 52.dp)
         ) {
             LiquidSurface(
                 modifier = Modifier.height(30.dp),
@@ -1259,10 +1248,8 @@ fun VideoPlayerScreen(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
-                        .statusBarsPadding()
                         .displayCutoutPadding()
-                        .padding(top = 64.dp, bottom = 74.dp, end = 12.dp)
-                        .offset { IntOffset(0, if (statusBarVisible) 0 else -topLiftPx) },
+                        .padding(top = viewerTopChromePadding(chromeVisible) + 64.dp, bottom = 74.dp, end = 12.dp),
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -1333,8 +1320,7 @@ fun VideoPlayerScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 18.dp)
+                        .padding(bottom = viewerBottomChromePadding(chromeVisible) + 18.dp, start = 16.dp, end = 16.dp)
                 )
             }
         }

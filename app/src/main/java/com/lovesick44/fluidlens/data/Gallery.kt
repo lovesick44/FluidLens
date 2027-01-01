@@ -178,6 +178,16 @@ class ToneStore {
         version++
     }
 
+    /**
+     * Writes a whole sampled batch and bumps the version once, so a landing batch costs one
+     * recomposition of its observers instead of one per photo.
+     */
+    fun putAll(entries: List<Pair<String, PhotoTone>>) {
+        if (entries.isEmpty()) return
+        entries.forEach { tones[it.first] = it.second }
+        version++
+    }
+
     /** Drops tones for photos that are no longer in the gallery, so the store cannot grow forever. */
     fun retain(keys: Set<String>) {
         val stale = tones.keys.filter { it !in keys }

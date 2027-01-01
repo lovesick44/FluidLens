@@ -2,6 +2,7 @@
 
 package com.lovesick44.fluidlens.ui.glass
 
+import android.content.res.Configuration
 import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -29,11 +30,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -377,6 +383,8 @@ fun SystemBarsWithChrome(visible: Boolean) {
             if (controller != null) {
                 if (previousBehavior != null) controller.systemBarsBehavior = previousBehavior
                 controller.show(WindowInsetsCompat.Type.systemBars())
+                // Re-dispatch here too, so the tab screens under the viewer get real insets back.
+                ViewCompat.requestApplyInsets(view)
             }
         }
     }
@@ -390,6 +398,12 @@ fun SystemBarsWithChrome(visible: Boolean) {
                 // show() show them properly, and the insets then push the content clear.
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
                 controller.show(WindowInsetsCompat.Type.systemBars())
+                // Some devices (seen on the owner's phone) still never re-dispatch the shown
+                // insets after an immersive hide: the clock comes back on screen but the window
+                // keeps reporting a 0 status bar inset. Ask for a fresh dispatch so the live
+                // insets catch up; the viewers also pad by the last known bar height as a
+                // safety net (see viewerTopChromePadding below).
+                ViewCompat.requestApplyInsets(view)
             } else {
                 controller.hide(WindowInsetsCompat.Type.systemBars())
                 // While hidden the bars can still be peeked with an edge swipe; taps drive the rest.
@@ -408,4 +422,61 @@ fun SystemBarsWithChrome(visible: Boolean) {
 fun rememberStatusBarVisible(): Boolean {
     val density = LocalDensity.current
     return WindowInsets.statusBars.getTop(density) > 0
+}
+
+/**
+ * The last heights the window really reported for the phone's status and navigation bars. While
+ * the bars are hidden (immersive viewers) both insets are 0 — that is expected — but on some
+ * devices a later show() also brings the bar back WITHOUT ever re-dispatching its insets, so
+ * for the rest of the viewer's life everything that pads from the live insets alone collapses
+ * to zero and the chrome rows land under the clock. The viewers pad from these remembered
+ * heights instead (see [viewerTopChromePadding] / [viewerBottomChromePadding]).
+ */
+private var lastStatusBarTopPx by mutableIntStateOf(0)
+private var lastNavBarBottomPx by mutableIntStateOf(0)
+
+/**
+ * Keeps [lastStatusBarTopPx] / [lastNavBarBottomPx] fresh whenever the system reports real
+ * bars. Composed once at the app root; the values only ever change when the insets genuinely do
+ * (bar heights are constant for a given device / orientation).
+ */
+@Composable
+fun TrackSystemBars() {
+    val density = LocalDensity.current
+    val statusTop = WindowInsets.statusBars.getTop(density)
+    val navBottom = WindowInsets.navigationBars.getBottom(density)
+    SideEffect {
+        if (statusTop > 0) lastStatusBarTopPx = statusTop
+        if (navBottom > 0) lastNavBarBottomPx = navBottom
+    }
+}
+
+/**
+ * Top padding for a viewer chrome row. [showing] is the viewer's own chrome state — the app
+ * shows and hides the phone bars in step with it, so it is the one reliable source of truth.
+ * While true the row pads below the greater of the live status bar inset and the last height
+ * the bar really had, so it stays under the clock even when the shown-state insets never
+ * arrive. While false the live insets are used as they are (a hidden bar insets 0 anyway).
+ */
+@Composable
+fun viewerTopChromePadding(showing: Boolean): Dp {
+    val density = LocalDensity.current
+    val live = WindowInsets.statusBars.getTop(density)
+    val px = if (showing) max(live, lastStatusBarTopPx) else live
+    return with(density) { px.toDp() }
+}
+
+/**
+ * Bottom padding for a viewer chrome row: the live navigation bar inset, with the same
+ * last-known fallback while the chrome is shown. Portrait only — in landscape the navigation
+ * bar sits at the side of the screen, where the remembered portrait height must not pad the
+ * bottom row.
+ */
+@Composable
+fun viewerBottomChromePadding(showing: Boolean): Dp {
+    val density = LocalDensity.current
+    val live = WindowInsets.navigationBars.getBottom(density)
+    val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+    val px = if (showing && portrait) max(live, lastNavBarBottomPx) else live
+    return with(density) { px.toDp() }
 }
