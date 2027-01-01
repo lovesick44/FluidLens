@@ -356,7 +356,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(58.dp)
-                                .squircle(21.dp)
+                                .squircle(29.dp, 2f)
                                 .background(colors.ink.copy(alpha = 0.05f))
                                 .combinedClickable(
                                     interactionSource = interaction,
@@ -447,7 +447,7 @@ private fun StatPill(
     val colors = LocalFluidColors.current
     LiquidSurface(
         modifier = modifier.height(58.dp),
-        radius = 22.dp,
+        radius = 29.dp,
         spec = spec,
         backdrop = backdrop,
         contentAverage = average,

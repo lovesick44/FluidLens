@@ -178,7 +178,7 @@ fun SearchScreen(
                             Box(
                                 modifier = Modifier
                                     .size(24.dp)
-                                    .squircle(12.dp)
+                                    .squircle(12.dp, 2f)
                                     .background(ink.copy(alpha = 0.09f))
                                     .combinedClickable(
                                         interactionSource = clearInteraction,
@@ -338,7 +338,7 @@ fun SearchScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .squircle(20.dp)
+                                    .squircle(30.dp, 2f)
                                     .background(ink.copy(alpha = 0.05f))
                                     .combinedClickable(
                                         interactionSource = interaction,

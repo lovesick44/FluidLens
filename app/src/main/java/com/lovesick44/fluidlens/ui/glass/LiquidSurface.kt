@@ -126,6 +126,9 @@ fun LiquidSurface(
     highlightTilt: Offset = Offset.Zero,
     /** Superellipse exponent for this surface's outline: 4.5 squircle (default), 2 = exact circle. */
     exponent: Float = spec.exponent,
+    /** When true (default) a surface whose radius reaches half its shorter side is drawn as a true
+     *  pill or circle (exponent 2) instead of a superellipse. The bottom dock opts out. */
+    pillCaps: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors: FluidColors = LocalFluidColors.current
@@ -144,6 +147,11 @@ fun LiquidSurface(
     )
     var rootOffset by remember { mutableStateOf(Offset.Zero) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    // Pill / circle caps: radius at half the shorter side is a true capsule (or an exact circle on
+    // a square button), never a boxy squircle; larger cards keep the superellipse outline.
+    val pillShape = pillCaps && boxSize.width > 0 && boxSize.height > 0 &&
+        with(density) { radius.toPx() } >= minOf(boxSize.width, boxSize.height) / 2f - 0.5f
+    val shapeExponent = if (pillShape) 2f else exponent
 
     val shader = remember { runCatching { RuntimeShader(REFRACT_AGSL) }.getOrNull() }
 
@@ -191,7 +199,7 @@ fun LiquidSurface(
             .then(clickModifier)
             .drawBehind {
                 if (!castShadow) return@drawBehind
-                val path = squirclePath(size, with(density) { radiusAnim.toPx() }, exponent).apply {
+                val path = squirclePath(size, with(density) { radiusAnim.toPx() }, shapeExponent).apply {
                     translate(Offset(0f, spec.shadowOffsetY.toPx()))
                 }
                 val paint = AndroidPaint().apply {
@@ -210,14 +218,14 @@ fun LiquidSurface(
             Box(
                 Modifier
                     .matchParentSize()
-                    .squircle(radiusAnim, exponent)
+                    .squircle(radiusAnim, shapeExponent)
                     .graphicsLayer {
                         if (effect != null && shader != null) {
                             runCatching {
                                 shader.setFloatUniform("resolution", boxSize.width.toFloat(), boxSize.height.toFloat())
                                 shader.setFloatUniform("strength", strengthPx)
                                 shader.setFloatUniform("dispersion", dispersionValue)
-                                shader.setFloatUniform("exponent", exponent)
+                                shader.setFloatUniform("exponent", shapeExponent)
                             }
                         }
                         renderEffect = effect
@@ -230,12 +238,12 @@ fun LiquidSurface(
         }
         // 3. milk veil
         val veil = if (colors.dark) Color.Black.copy(alpha = spec.tintDark) else Color.White.copy(alpha = spec.tintLight)
-        Box(Modifier.matchParentSize().squircle(radiusAnim, exponent).background(veil))
+        Box(Modifier.matchParentSize().squircle(radiusAnim, shapeExponent).background(veil))
         // 4. rim + specular highlight (under content so labels stay crisp)
-        Canvas(Modifier.matchParentSize().squircle(radiusAnim, exponent)) {
+        Canvas(Modifier.matchParentSize().squircle(radiusAnim, shapeExponent)) {
             drawLiquidOverlay(
                 radiusPx = radiusAnim.toPx(),
-                exponent = exponent,
+                exponent = shapeExponent,
                 avg = contentAverage,
                 spec = spec,
                 tilt = highlightTilt

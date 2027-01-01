@@ -565,7 +565,7 @@ fun PhotoDetailScreen(
                             Spacer(Modifier.width(8.dp))
                             Box(
                                 Modifier
-                                    .squircle(10.dp)
+                                    .squircle(12.dp, 2f)
                                     .background(colors.ink.copy(alpha = 0.09f))
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {

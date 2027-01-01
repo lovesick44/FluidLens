@@ -396,7 +396,7 @@ private fun ViewToggleButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .squircle(17.dp)
+            .squircle(17.dp, 2f)
             .background(if (active) Color(0xE6FFFFFF) else Color.Transparent)
             .combinedClickable(
                 interactionSource = interaction,
@@ -430,7 +430,7 @@ private fun TrashRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .squircle(20.dp)
+            .squircle(31.dp, 2f)
             .background(if (selected) colors.ink.copy(alpha = 0.12f) else colors.ink.copy(alpha = 0.05f))
             .combinedClickable(
                 interactionSource = interaction,
@@ -451,7 +451,7 @@ private fun TrashRow(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .size(19.dp)
-                        .squircle(10.dp)
+                        .squircle(10.dp, 2f)
                         .background(Color(0xFFFFFFFF))
                         .padding(4.dp),
                     contentAlignment = Alignment.Center
@@ -517,7 +517,7 @@ private fun TrashTile(
                 .align(Alignment.TopEnd)
                 .padding(6.dp)
                 .size(22.dp)
-                .squircle(11.dp)
+                .squircle(11.dp, 2f)
                 .background(if (selected) colors.ink else Color(0x99FFFFFF)),
             contentAlignment = Alignment.Center
         ) {

@@ -58,7 +58,6 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.GlassIconButton
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
-import com.lovesick44.fluidlens.ui.glass.drawCloseGlyph
 import com.lovesick44.fluidlens.ui.glass.squircle
 
 /**
@@ -162,12 +161,11 @@ fun TopLayoutSheet(
                 }
             }
             Spacer(Modifier.width(6.dp))
-            GlassIconButton(
-                onClick = onClose,
+            EscButton(
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = contentAverage,
-                glyph = { tint, sw -> drawCloseGlyph(tint, sw) }
+                onClick = onClose
             )
         }
     }
@@ -317,7 +315,7 @@ fun MediaListRow(
                         scaleX = s
                         scaleY = s
                     }
-                    .squircle(20.dp)
+                    .squircle(33.dp, 2f)
                     .background(colors.ink.copy(alpha = 0.06f))
                     .combinedClickable(
                         interactionSource = interaction,

@@ -135,7 +135,8 @@ fun DropletDock(
         spec = spec,
         backdrop = backdrop,
         contentAverage = contentAverage,
-        highlightTilt = highlightTilt
+        highlightTilt = highlightTilt,
+        pillCaps = false
     ) {
         // Weight: gravity gradient pooling at the bottom of the drop.
         Canvas(Modifier.matchParentSize().squircle(27.dp, spec.exponent)) {

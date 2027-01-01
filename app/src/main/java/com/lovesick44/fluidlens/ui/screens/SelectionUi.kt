@@ -87,7 +87,6 @@ import com.lovesick44.fluidlens.ui.glass.GlassIconButton
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.drawAlbumsGlyph
 import com.lovesick44.fluidlens.ui.glass.drawCheckGlyph
-import com.lovesick44.fluidlens.ui.glass.drawCloseGlyph
 import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
 import com.lovesick44.fluidlens.ui.glass.drawLockGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMergeGlyph
@@ -632,11 +631,10 @@ fun DestinationSheet(
                                 }
                             )
                             Spacer(Modifier.width(8.dp))
-                            RoundGlyphButton(
+                            EscButton(
                                 spec = spec,
                                 backdrop = backdrop,
                                 contentAverage = contentAverage,
-                                glyph = { tint, sw -> drawCloseGlyph(tint, sw) },
                                 onClick = { creating = false; newName = "" }
                             )
                         }
@@ -785,13 +783,12 @@ fun TextPromptSheet(
                             maxLines = 1,
                             modifier = Modifier.weight(1f)
                         )
-                        GlassIconButton(
-                            onClick = onDismiss,
-                            size = 36.dp,
+                        EscButton(
                             spec = spec,
                             backdrop = backdrop,
                             contentAverage = contentAverage,
-                            glyph = { tint, sw -> drawCloseGlyph(tint, sw) }
+                            onClick = onDismiss,
+                            size = 36.dp
                         )
                     }
                     Spacer(Modifier.height(14.dp))
@@ -825,13 +822,12 @@ fun TextPromptSheet(
                         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RoundGlyphButton(
+                        EscButton(
                             spec = spec,
                             backdrop = backdrop,
                             contentAverage = contentAverage,
-                            size = 48.dp,
-                            glyph = { tint, sw -> drawCloseGlyph(tint, sw) },
-                            onClick = onDismiss
+                            onClick = onDismiss,
+                            size = 48.dp
                         )
                         RoundGlyphButton(
                             spec = spec,
@@ -921,12 +917,11 @@ fun TopChipSheet(
                 }
             }
             Spacer(Modifier.width(6.dp))
-            GlassIconButton(
-                onClick = onClose,
+            EscButton(
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = contentAverage,
-                glyph = { tint, sw -> drawCloseGlyph(tint, sw) }
+                onClick = onClose
             )
         }
     }
@@ -1065,7 +1060,7 @@ fun TrashConfirmSheet(
                         Modifier
                             .weight(1f)
                             .height(44.dp)
-                            .squircle(22.dp)
+                            .squircle(22.dp, 2f)
                             .background(ink.copy(alpha = 0.08f))
                             .combinedClickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -1081,7 +1076,7 @@ fun TrashConfirmSheet(
                         Modifier
                             .weight(1f)
                             .height(44.dp)
-                            .squircle(22.dp)
+                            .squircle(22.dp, 2f)
                             .background(ink)
                             .combinedClickable(
                                 interactionSource = remember { MutableInteractionSource() },

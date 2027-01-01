@@ -302,8 +302,8 @@ fun SettingsScreen(
                     {
                         InfoSetting(
                             title = "Version",
-                            sub = "Fluid Lens 0.6.3 - reads your device gallery, debug build",
-                            value = "0.6.3"
+                            sub = "Fluid Lens 0.6.4 - reads your device gallery, debug build",
+                            value = "0.6.4"
                         )
                     }
                 ))
@@ -449,7 +449,7 @@ private fun GlassToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
     Box(
         modifier = Modifier
             .size(width = 44.dp, height = 26.dp)
-            .squircle(13.dp)
+            .squircle(13.dp, 2f)
             .background(lerp(colors.ink.copy(alpha = 0.16f), colors.ink, t))
             .combinedClickable(
                 interactionSource = interaction,
@@ -463,7 +463,7 @@ private fun GlassToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
                 .padding(3.dp)
                 .size(20.dp)
                 .graphicsLayer { translationX = 18.dp.toPx() * t }
-                .squircle(10.dp)
+                .squircle(10.dp, 2f)
                 .background(Color.White)
         )
     }
@@ -500,7 +500,7 @@ private fun GlassSegment(options: List<String>, selected: Int, onSelect: (Int) -
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .squircle(19.dp)
+            .squircle(18.dp, 2f)
             .background(colors.ink.copy(alpha = 0.08f))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -523,7 +523,7 @@ private fun GlassSegment(options: List<String>, selected: Int, onSelect: (Int) -
                         scaleX = scale
                         scaleY = scale
                     }
-                    .squircle(15.dp)
+                    .squircle(15.dp, 2f)
                     .background(if (on) Color(0xF2FFFFFF) else Color.Transparent)
                     .combinedClickable(
                         interactionSource = interaction,
@@ -591,7 +591,7 @@ private fun ActionPill(label: String, filled: Boolean, onClick: () -> Unit) {
                 scaleX = scale
                 scaleY = scale
             }
-            .squircle(16.dp)
+            .squircle(16.dp, 2f)
             .background(if (filled && !done) colors.ink else colors.ink.copy(alpha = 0.08f))
             .combinedClickable(
                 interactionSource = interaction,
@@ -647,7 +647,7 @@ private fun StatusSetting(
         Box(
             Modifier
                 .size(8.dp)
-                .squircle(4.dp)
+                .squircle(4.dp, 2f)
                 .background(if (ok) Color(0xFF3E9B55) else colors.ink.copy(alpha = 0.32f))
         )
         Spacer(Modifier.width(5.dp))
