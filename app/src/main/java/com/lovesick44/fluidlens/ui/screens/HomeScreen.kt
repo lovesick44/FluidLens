@@ -102,7 +102,8 @@ fun HomeScreen(
     val colors = LocalFluidColors.current
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
-    val backdropColors = photos.take(12).map { tones[it.key].average }
+    val tonesVersion = tones.version
+    val backdropColors = remember(photos, tonesVersion) { photos.take(12).map { tones[it.key].average } }
     val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
     val newest = photos.firstOrNull()
     val newestTone: PhotoTone? = if (newest != null) tones[newest.key] else null

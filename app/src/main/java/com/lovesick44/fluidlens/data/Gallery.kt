@@ -9,7 +9,10 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -163,9 +166,16 @@ fun moodOf(color: Color): String {
 @Stable
 class ToneStore {
     private val tones = mutableStateMapOf<String, PhotoTone>()
+
+    /** Bumped whenever a new tone lands, so screens can remember colour sums keyed on it. */
+    var version by mutableIntStateOf(0)
+        private set
+
     operator fun get(key: String): PhotoTone = tones[key] ?: NeutralTone
+
     fun put(key: String, tone: PhotoTone) {
         tones[key] = tone
+        version++
     }
 }
 

@@ -322,9 +322,10 @@ private fun AppScaffold(
         }
     }
 
-    val dockColors = photos.take(12).map { tones[it.key].average }
+    val dockTonesVersion = tones.version
+    val dockColors = remember(photos, dockTonesVersion) { photos.take(12).map { tones[it.key].average } }
     val dockBackdrop = remember(dockColors) { sceneBackdrop(sceneBrush(dockColors)) }
-    val dockAverage = averageColors(dockColors)
+    val dockAverage = remember(dockColors) { averageColors(dockColors) }
     val overlayProgress by animateFloatAsState(
         targetValue = if (overlayVisible) 1f else 0f,
         animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.pour(),

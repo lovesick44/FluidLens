@@ -39,6 +39,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -143,21 +145,33 @@ fun TimelineScreen(
     }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    val backdropColors = photos.take(9).map { tones[it.key].average }
+    val tonesVersion = tones.version
+    val backdropColors = remember(photos, tonesVersion) { photos.take(9).map { tones[it.key].average } }
     val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
 
-    // Current month label = the month of the first photo on screen (only tints the bar).
-    val visibleMonth: String = remember(gridState.firstVisibleItemIndex, filtered) {
-        filtered.getOrNull(gridState.firstVisibleItemIndex)?.monthLabel
-            ?: filtered.firstOrNull()?.monthLabel
-            ?: ""
+    // Current month label = the month of the first photo on screen (only tints the bar). Derived,
+    // so scrolling inside one month no longer recomposes the whole tab on every scroll frame.
+    val visibleMonth: String by remember(gridState, filtered) {
+        derivedStateOf {
+            filtered.getOrNull(gridState.firstVisibleItemIndex)?.monthLabel
+                ?: filtered.firstOrNull()?.monthLabel
+                ?: ""
+        }
     }
-    // Refraction strength grows with scroll (both index and inner offset contribute).
-    val scrollAmount = gridState.firstVisibleItemIndex * 40f + gridState.firstVisibleItemScrollOffset
-    val boostDp = (scrollAmount / 60f).coerceIn(0f, 12f).dp
-    val barAvg = averageColors(filtered.filter { it.monthLabel == visibleMonth }.map { tones[it.key].average })
+    // Refraction strength grows with scroll (both index and inner offset contribute). Derived and
+    // capped, so it only changes when a step is crossed, not on every single scroll frame.
+    val boostDp: Dp by remember(gridState) {
+        derivedStateOf {
+            val scrollAmount = gridState.firstVisibleItemIndex * 40f + gridState.firstVisibleItemScrollOffset
+            (scrollAmount / 60f).coerceIn(0f, 12f).dp
+        }
+    }
+    // Average colour of the visible month's photos: remembered, not recomputed per recomposition.
+    val barAvg = remember(visibleMonth, filtered, tonesVersion) {
+        averageColors(filtered.filter { it.monthLabel == visibleMonth }.map { tones[it.key].average })
+    }
 
     var scrubIndex by remember { mutableIntStateOf(-1) }
     var scrubProgress by remember { mutableFloatStateOf(0f) }
@@ -350,7 +364,7 @@ fun TimelineScreen(
         }
 
         // Filter strip: swallows the top bar, one pill chip per album, close button on the right.
-        val filterChips = remember(filterAlbum, albums, photos) {
+        val filterChips = remember(filterAlbum, albums, photos, tonesVersion) {
             val chips = ArrayList<ChipOption>()
             chips += ChipOption("All", filterAlbum == null, colors.rimBase) {
                 filterAlbum = null

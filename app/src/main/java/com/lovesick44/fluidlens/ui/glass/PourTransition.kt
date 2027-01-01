@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
@@ -103,6 +104,9 @@ fun <S> PourAnimatedContent(
     slideDistance: (Int) -> Int = { it / 40 },
     content: @Composable (S) -> Unit
 ) {
+    // Each tab gets its own savable state bucket, so its scroll position, filter, sort and layout
+    // survive the switch away and come straight back when the tab is selected again.
+    val stateHolder = rememberSaveableStateHolder()
     AnimatedContent(
         targetState = targetState,
         modifier = modifier,
@@ -123,7 +127,9 @@ fun <S> PourAnimatedContent(
         },
         label = "pourContent"
     ) { state ->
-        content(state)
+        stateHolder.SaveableStateProvider(state) {
+            content(state)
+        }
     }
 }
 

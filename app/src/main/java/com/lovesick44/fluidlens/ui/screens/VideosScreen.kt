@@ -1180,6 +1180,7 @@ fun VideoPlayerScreen(
                 .statusBarsPadding()
                 .displayCutoutPadding()
                 .padding(top = 52.dp)
+                .offset { IntOffset(0, if (statusBarVisible) 0 else -topLiftPx) }
         ) {
             LiquidSurface(
                 modifier = Modifier.height(30.dp),
@@ -1228,7 +1229,8 @@ fun VideoPlayerScreen(
                         .fillMaxHeight()
                         .statusBarsPadding()
                         .displayCutoutPadding()
-                        .padding(top = 64.dp, bottom = 74.dp, end = 12.dp),
+                        .padding(top = 64.dp, bottom = 74.dp, end = 12.dp)
+                        .offset { IntOffset(0, if (statusBarVisible) 0 else -topLiftPx) },
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {

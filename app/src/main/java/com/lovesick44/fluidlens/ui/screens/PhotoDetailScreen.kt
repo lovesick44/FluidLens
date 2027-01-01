@@ -687,6 +687,7 @@ fun PhotoDetailScreen(
                 .displayCutoutPadding()
                 .statusBarsPadding()
                 .padding(top = 52.dp)
+                .offset { IntOffset(0, if (statusBarVisible) 0 else -topLiftPx) }
         ) {
             LiquidSurface(
                 modifier = Modifier.height(30.dp),

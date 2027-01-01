@@ -373,21 +373,28 @@ fun SystemBarsWithChrome(visible: Boolean) {
     }
     DisposableEffect(view) {
         val previousBehavior = controller?.systemBarsBehavior
-        if (controller != null) {
-            // While hidden the bars can still be peeked with an edge swipe; taps drive the rest.
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
         onDispose {
             if (controller != null) {
-                controller.show(WindowInsetsCompat.Type.systemBars())
                 if (previousBehavior != null) controller.systemBarsBehavior = previousBehavior
+                controller.show(WindowInsetsCompat.Type.systemBars())
             }
         }
     }
     LaunchedEffect(controller, visible) {
         if (controller != null) {
-            if (visible) controller.show(WindowInsetsCompat.Type.systemBars())
-            else controller.hide(WindowInsetsCompat.Type.systemBars())
+            if (visible) {
+                // Reveal the bars as real bars that own their layout space. With the transient
+                // swipe behavior still set, show() only peeks them as an overlay that reports no
+                // insets - so statusBarsPadding() added nothing, the viewer kept its notch lift
+                // and its top row sat right on top of the status bar. BEHAVIOR_DEFAULT makes
+                // show() show them properly, and the insets then push the content clear.
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                // While hidden the bars can still be peeked with an edge swipe; taps drive the rest.
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
         }
     }
 }
