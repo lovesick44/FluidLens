@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
+import com.lovesick44.fluidlens.theme.toGlassLight
 import androidx.palette.graphics.Palette
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -116,7 +117,7 @@ fun PhotoTone.brush(): Brush {
         swatches.size >= 2 -> swatches.take(4)
         swatches.size == 1 -> listOf(swatches[0], swatches[0])
         else -> listOf(average, average)
-    }
+    }.map { it.toGlassLight() }
     return Brush.linearGradient(cols, Offset(0f, 0f), Offset(900f, 1200f))
 }
 
@@ -125,7 +126,7 @@ fun sceneBrush(colors: List<Color>): Brush {
     val cols = colors.ifEmpty { listOf(Color(0xFFE9E3D8), Color(0xFFD5CCC0)) }
     val step = maxOf(1, cols.size / 8)
     val picked = cols.filterIndexed { i, _ -> i % step == 0 }
-    val list = if (picked.size == 1) listOf(picked[0], picked[0]) else picked
+    val list = (if (picked.size == 1) listOf(picked[0], picked[0]) else picked).map { it.toGlassLight() }
     return Brush.linearGradient(list, Offset(0f, 0f), Offset(1200f, 2400f))
 }
 

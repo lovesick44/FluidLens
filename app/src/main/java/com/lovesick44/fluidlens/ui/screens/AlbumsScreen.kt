@@ -139,6 +139,28 @@ fun AlbumsScreen(
                 val coverTone = tones[album.cover.key]
                 val albumAvg = averageColors(album.photos.map { tones[it.key].average })
                 val headerBackdrop = remember(coverTone) { sceneBackdrop(coverTone.brush()) }
+                // Only selected cards may be dragged (to merge with a neighbour); otherwise the
+                // grid keeps the vertical drag so the album list actually scrolls.
+                val dragModifier = if (isSelected) {
+                    Modifier.pointerInput(album.name, selected.toList()) {
+                        detectDragGestures(
+                            onDragStart = {
+                                if (selected.contains(id)) {
+                                    dragId = id
+                                    dragPos = centers[id] ?: Offset.Zero
+                                }
+                            },
+                            onDrag = { change, amount ->
+                                if (dragId == id) {
+                                    change.consume()
+                                    dragPos += amount
+                                }
+                            },
+                            onDragEnd = { dragId = null },
+                            onDragCancel = { dragId = null }
+                        )
+                    }
+                } else Modifier
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -159,27 +181,7 @@ fun AlbumsScreen(
                                 scaleY = 1.04f
                             }
                         }
-                        .pointerInput(album.name, selected.toList()) {
-                            detectDragGestures(
-                                onDragStart = {
-                                    if (selected.contains(id)) {
-                                        dragId = id
-                                        dragPos = centers[id] ?: Offset.Zero
-                                    }
-                                },
-                                onDrag = { change, amount ->
-                                    if (dragId == id) {
-                                        change.consume()
-                                        dragPos += amount
-                                    }
-                                },
-                                onDragEnd = {
-                                    // Release commits: the selection set stays as is.
-                                    dragId = null
-                                },
-                                onDragCancel = { dragId = null }
-                            )
-                        }
+                        .then(dragModifier)
                         .combinedClickable(
                             interactionSource = interaction,
                             indication = null,

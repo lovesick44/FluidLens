@@ -19,6 +19,7 @@ import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.LocalGlassSpec
 import com.lovesick44.fluidlens.theme.shiftHue
+import com.lovesick44.fluidlens.theme.toGlassLight
 
 /**
  * Concave fillet (meniscus) drawn where two glass surfaces meet, so the join reads as liquid
@@ -26,8 +27,9 @@ import com.lovesick44.fluidlens.theme.shiftHue
  */
 fun DrawScope.drawMeniscus(avg: Color, spec: GlassSpec, radiusPx: Float, top: Boolean) {
     val r = radiusPx
-    val warm = avg.shiftHue(26f, 1.25f, 1.08f).copy(alpha = 0.8f)
-    val cool = avg.shiftHue(-34f, 1.2f, 1.05f).copy(alpha = 0.8f)
+    val light = avg.toGlassLight()
+    val warm = light.shiftHue(26f, 1.25f, 1.04f).copy(alpha = 0.8f)
+    val cool = light.shiftHue(-34f, 1.2f, 0.98f).copy(alpha = 0.8f)
     val veil = if (LocalMeniscusDark) Color.Black.copy(alpha = spec.tintDark) else Color.White.copy(alpha = spec.tintLight + 0.06f)
     val w = size.width
     val h = size.height

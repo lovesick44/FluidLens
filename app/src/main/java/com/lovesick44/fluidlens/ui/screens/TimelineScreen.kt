@@ -3,6 +3,7 @@
 package com.lovesick44.fluidlens.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -151,6 +152,12 @@ fun TimelineScreen(
     var scrubProgress by remember { mutableFloatStateOf(0f) }
     var scrubScale by remember { mutableFloatStateOf(1f) }
     var lastDragY by remember { mutableFloatStateOf(0f) }
+    // The edge scrubber stays hidden until a scrub is in progress, then fades out again.
+    val scrubVisible by animateFloatAsState(
+        targetValue = if (scrubIndex in filtered.indices && !selecting) 1f else 0f,
+        animationSpec = FluidMotion.standard(),
+        label = "scrubRod"
+    )
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val areaHeight = maxHeight
@@ -161,7 +168,7 @@ fun TimelineScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(
                 start = 12.dp,
-                end = 42.dp,
+                end = 12.dp,
                 top = topInset,
                 bottom = bottomInset
             ),
@@ -344,12 +351,12 @@ fun TimelineScreen(
             }
         }
 
-        // Right-edge glass rod scrubber.
+        // Right-edge glass rod scrubber: floats over the photos and only shows while scrubbing.
         val scrubColor = if (scrubIndex in filtered.indices) tones[filtered[scrubIndex].key].average else colors.rimBase
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
-                .graphicsLayer { alpha = if (selecting) 0f else 1f }
+                .graphicsLayer { alpha = scrubVisible }
                 .padding(top = topInset, bottom = bottomInset, end = 8.dp)
                 .width(30.dp)
                 .fillMaxSize()

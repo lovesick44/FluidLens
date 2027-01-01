@@ -1,12 +1,7 @@
 name: Emulator smoke
 
+# Manual only: device behaviour is verified on a real phone, not a VM.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "app/**"
-      - "scripts/**"
-      - ".github/workflows/emulator-smoke.yml"
   workflow_dispatch:
 
 jobs:

@@ -108,6 +108,18 @@ fun Color.shiftHue(degrees: Float, satur: Float = 1f, value: Float = 1f): Color 
     return Color(AndroidColor.HSVToColor(hsv)).copy(alpha = alpha)
 }
 
+/**
+ * Lifts any colour into a bright pastel for use behind glass, so dark photos never turn the
+ * always-light UI dark. Hue is kept, saturation is capped and value is raised.
+ */
+fun Color.toGlassLight(): Color {
+    val hsv = FloatArray(3)
+    AndroidColor.colorToHSV(toArgb(), hsv)
+    hsv[1] = (hsv[1] * 0.55f).coerceAtMost(0.42f)
+    hsv[2] = 0.80f + hsv[2] * 0.15f
+    return Color(AndroidColor.HSVToColor(hsv)).copy(alpha = alpha)
+}
+
 private fun Color.toArgb(): Int = android.graphics.Color.argb(
     (alpha * 255f + 0.5f).toInt(), (red * 255f + 0.5f).toInt(), (green * 255f + 0.5f).toInt(), (blue * 255f + 0.5f).toInt()
 )

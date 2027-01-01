@@ -55,6 +55,7 @@ import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.LocalGlassSpec
 import com.lovesick44.fluidlens.theme.shiftHue
+import com.lovesick44.fluidlens.theme.toGlassLight
 
 /**
  * AGSL refraction field. The content layer is sampled at a coordinate offset as a function of
@@ -253,8 +254,9 @@ fun DrawScope.drawLiquidOverlay(
     tilt: Offset = Offset.Zero
 ) {
     val path = squirclePath(size, radiusPx, exponent)
-    val warm = avg.shiftHue(26f, satur = 1.25f, value = 1.08f)
-    val cool = avg.shiftHue(-34f, satur = 1.2f, value = 1.05f)
+    val light = avg.toGlassLight()
+    val warm = light.shiftHue(26f, satur = 1.25f, value = 1.04f)
+    val cool = light.shiftHue(-34f, satur = 1.2f, value = 0.98f)
     val rim = Brush.linearGradient(
         colors = listOf(warm.copy(alpha = 0.85f), Color.White.copy(alpha = 0.22f), cool.copy(alpha = 0.88f)),
         start = Offset.Zero,

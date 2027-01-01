@@ -54,6 +54,7 @@ import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.LocalGlassSpec
 import com.lovesick44.fluidlens.theme.shiftHue
+import com.lovesick44.fluidlens.theme.toGlassLight
 
 enum class DockTab(val label: String) {
     HOME("Home"),
@@ -156,8 +157,9 @@ fun DropletDock(
                 .height(58.dp)
         ) {
             val path = squirclePath(size, pillPathRadius, spec.exponent)
-            val top = contentAverage.shiftHue(24f, satur = 1.55f, value = 1.06f).copy(alpha = 0.46f)
-            val bottom = contentAverage.shiftHue(-18f, satur = 1.4f, value = 0.94f).copy(alpha = 0.30f)
+            val light = contentAverage.toGlassLight()
+            val top = light.shiftHue(24f, satur = 1.25f, value = 1.02f).copy(alpha = 0.46f)
+            val bottom = light.shiftHue(-18f, satur = 1.2f, value = 0.95f).copy(alpha = 0.30f)
             drawPath(path, Brush.verticalGradient(listOf(top, bottom)))
             drawLiquidOverlay(pillPathRadius, spec.exponent, contentAverage, spec, Offset.Zero)
         }

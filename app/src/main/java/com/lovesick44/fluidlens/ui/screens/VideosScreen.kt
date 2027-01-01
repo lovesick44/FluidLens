@@ -13,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,8 +27,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -116,18 +119,20 @@ fun VideosScreen(
     }
 
     Box(modifier.fillMaxSize()) {
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
             contentPadding = PaddingValues(
-                start = 14.dp,
-                end = 14.dp,
+                start = 12.dp,
+                end = 12.dp,
                 top = topInset,
                 bottom = bottomInset
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             if (videos.isEmpty()) {
-                item(key = "empty") {
+                item(key = "empty", span = { GridItemSpan(3) }) {
                     EmptyNote(
                         title = "No videos to pour",
                         body = if (onAllowVideos != null) {
@@ -146,7 +151,6 @@ fun VideosScreen(
             items(videos, key = { it.id }) { video ->
                 val interaction = remember(video.id) { MutableInteractionSource() }
                 val tone = tones[video.key]
-                val cardBackdrop = remember(tone) { sceneBackdrop(tone.brush()) }
                 val isSelected = selected.contains(video.id)
                 val toggle = {
                     if (isSelected) selected.remove(video.id)
@@ -155,14 +159,14 @@ fun VideosScreen(
                 val activate = { if (selecting) toggle() else onPlay(video) }
                 Box(
                     Modifier
+                        .aspectRatio(1f)
                         .fillMaxWidth()
-                        .height(204.dp)
                         .graphicsLayer {
-                            val s = if (isSelected) 0.95f else 1f
+                            val s = if (isSelected) 0.93f else 1f
                             scaleX = s
                             scaleY = s
                         }
-                        .squircle(34.dp)
+                        .squircle(22.dp)
                         .combinedClickable(
                             interactionSource = interaction,
                             indication = null,
@@ -170,95 +174,22 @@ fun VideosScreen(
                             onLongClick = { toggle() }
                         )
                 ) {
+                    // Plain poster thumbnail: no play bead, duration pill or caption box.
                     VideoPoster(
                         video = video,
                         contentDescription = video.title,
                         modifier = Modifier.fillMaxSize(),
                         placeholder = tone.average
                     )
-                    // Duration pill, top-right.
-                    LiquidSurface(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(12.dp)
-                            .height(32.dp),
-                        radius = 16.dp,
-                        spec = spec,
-                        backdrop = cardBackdrop,
-                        contentAverage = tone.average,
-                        castShadow = false,
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
-                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = video.durationLabel,
-                                color = colors.ink,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    // Glass play bead, centred over the poster.
-                    LiquidSurface(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(68.dp),
-                        radius = 34.dp,
-                        spec = spec,
-                        backdrop = cardBackdrop,
-                        contentAverage = tone.average,
-                        castShadow = false,
-                        onClick = { activate() }
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Canvas(Modifier.size(26.dp)) {
-                                drawPlayGlyph(colors.ink, 2.dp.toPx())
-                            }
-                        }
-                    }
-                    // Caption pill along the bottom, refracting the poster.
-                    LiquidSurface(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(12.dp)
-                            .fillMaxWidth()
-                            .height(54.dp),
-                        radius = 27.dp,
-                        spec = spec,
-                        backdrop = cardBackdrop,
-                        contentAverage = tone.average,
-                        castShadow = false,
-                        onClick = { activate() },
-                        contentPadding = PaddingValues(horizontal = 16.dp)
-                    ) {
-                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = video.title,
-                                color = colors.ink,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = video.album,
-                                color = colors.inkSoft,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    // Selection bead, top-left.
+                    // Selection bead only, top-right.
                     if (isSelected) {
                         GlassCheckBead(
                             spec = spec,
-                            backdrop = cardBackdrop,
+                            backdrop = backdrop,
                             contentAverage = tone.average,
                             modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(12.dp)
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
                         )
                     }
                 }

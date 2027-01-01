@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
+import com.lovesick44.fluidlens.theme.toGlassLight
 
 /** A round glass icon button: circle pill, glyph drawn in code, press deformation, no ripple. */
 @Composable
@@ -75,8 +76,8 @@ fun GlassIconButton(
                     drawRect(
                         brush = androidx.compose.ui.graphics.Brush.verticalGradient(
                             listOf(
-                                contentAverage.copy(alpha = 0.34f),
-                                contentAverage.copy(alpha = 0.18f)
+                                contentAverage.toGlassLight().copy(alpha = 0.34f),
+                                contentAverage.toGlassLight().copy(alpha = 0.18f)
                             )
                         )
                     )
