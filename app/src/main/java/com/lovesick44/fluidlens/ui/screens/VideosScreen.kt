@@ -13,6 +13,8 @@ import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -23,11 +25,13 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,6 +44,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -64,6 +70,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +79,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -83,6 +91,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -118,6 +127,7 @@ import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPinGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
+import com.lovesick44.fluidlens.ui.glass.drawRotateGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipNextGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipPrevGlyph
@@ -536,6 +546,8 @@ fun VideoPlayerScreen(
     var chromeVisible by remember { mutableStateOf(true) }
     var chromeTick by remember { mutableIntStateOf(0) }
     var pinned by remember { mutableStateOf(false) }
+    // Orientation: each tap of the rotate button turns the clip a further 90 degrees.
+    var quarterTurns by remember(video.id) { mutableIntStateOf(0) }
     val poke: () -> Unit = {
         chromeVisible = true
         chromeTick++
@@ -657,12 +669,17 @@ fun VideoPlayerScreen(
     }
 
     // Cover the whole screen: the video keeps its aspect ratio, is scaled to fill the view and
-    // is centred, cropping the excess instead of letterboxing it with black bars.
-    LaunchedEffect(videoW, videoH, boxW, boxH) {
+    // is centred, cropping the excess instead of letterboxing it with black bars. A quarter turn
+    // swaps the view's width and height (the layout box is rotated 90 degrees), so the matrix
+    // works on the swapped size.
+    LaunchedEffect(videoW, videoH, boxW, boxH, quarterTurns) {
         val m = Matrix()
-        if (videoW > 0 && videoH > 0 && boxW > 0 && boxH > 0) {
-            val cover = max(boxW.toFloat() / videoW, boxH.toFloat() / videoH)
-            m.setScale(videoW * cover / boxW, videoH * cover / boxH, boxW / 2f, boxH / 2f)
+        val turned = quarterTurns % 2 == 1
+        val tw = if (turned) boxH else boxW
+        val th = if (turned) boxW else boxH
+        if (videoW > 0 && videoH > 0 && tw > 0 && th > 0) {
+            val cover = max(tw.toFloat() / videoW, th.toFloat() / videoH)
+            m.setScale(videoW * cover / tw, videoH * cover / th, tw / 2f, th / 2f)
         }
         textureView.setTransform(m)
     }
@@ -754,11 +771,10 @@ fun VideoPlayerScreen(
             .background(Color(0xFF0B0A09))
     ) {
         // Edge-to-edge video: fills the whole screen, centre-cropped by the cover matrix and
-        // zoomed with the same pinch / double-tap / pan transform as the photo viewer.
-        AndroidView(
-            factory = {
-                textureView.apply { surfaceTextureListener = surfaceListener }
-            },
+        // zoomed with the same pinch / double-tap / pan transform as the photo viewer. When the
+        // clip is turned a quarter turn the view swaps its width and height and is rotated 90
+        // degrees, so the video fills the frame upright.
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -767,8 +783,18 @@ fun VideoPlayerScreen(
                     // Zoomed in: pan. At 1x: follow the swipe plus the slide-in of a new clip.
                     translationX = if (zoom > 1f) panX else slideX.value + dragX
                     translationY = panY
-                }
-        )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            val turned = quarterTurns % 2 == 1
+            AndroidView(
+                factory = {
+                    textureView.apply { surfaceTextureListener = surfaceListener }
+                },
+                modifier = (if (turned) Modifier.requiredWidth(maxHeight).requiredHeight(maxWidth) else Modifier.fillMaxSize())
+                    .graphicsLayer { rotationZ = 90f * quarterTurns }
+            )
+        }
 
         // Full-screen gesture layer: pinch to zoom, double-tap to toggle zoom, drag to pan while
         // zoomed, swipe left / right for the next / previous clip at 1x, tap to toggle the chrome.
@@ -891,7 +917,8 @@ fun VideoPlayerScreen(
                 }
         )
 
-        // Top chrome: one floating round back circle + the playlist title as plain text.
+        // Top chrome, as in the approved player preview: pin on the left (holds the chrome open),
+        // the clip name centred between pin and the round Esc button on the right (no back arrow).
         AnimatedVisibility(
             visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -903,27 +930,53 @@ fun VideoPlayerScreen(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .displayCutoutPadding()
-                    .padding(start = 10.dp, end = 14.dp, top = 6.dp),
+                    .padding(start = 12.dp, end = 12.dp, top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = avg,
-                    glyph = { tint, sw -> drawBackGlyph(tint, sw) },
-                    onClick = onDismiss,
-                    size = 34.dp
+                    size = 43.dp,
+                    active = pinned,
+                    glyph = { tint, sw -> drawPinGlyph(tint, sw, pinned) },
+                    onClick = {
+                        pinned = !pinned
+                        chromeVisible = true
+                        chromeTick++
+                    }
                 )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = (safeIndex + 1).toString() + " / " + queue.size + "  \u00B7  " + current.title,
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 4f)),
-                    modifier = Modifier.weight(1f)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = current.title,
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 4f))
+                    )
+                    Text(
+                        text = (safeIndex + 1).toString() + " / " + queue.size + "  \u00B7  " + current.album,
+                        color = Color.White.copy(alpha = 0.74f),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 4f))
+                    )
+                }
+                EscButton(
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    onClick = onDismiss,
+                    size = 43.dp
                 )
             }
         }
@@ -961,158 +1014,101 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Bottom chrome, in the order of the approved preview: pin on the left, the transport
-        // controls centred (prev, loop, play/pause inside the seek ring, auto-next, next), trash
-        // on the right. The ring reads the derived progress in its draw phase only, so polling
-        // never recomposes the row. Fades with the rest of the chrome.
+        // Player chrome, in the order of the approved player preview: controls live on a right
+        // rail - rotate on top, the prev / play-pause / next transport capsule centred, the loop
+        // toggle under it - and trash at the bottom just above the full-width scrub line, which
+        // owns the bottom edge (elapsed time, played fill, draggable knob, clip length).
+        val seekToFraction: (Float) -> Unit = { frac ->
+            if (durationMs > 0L) {
+                val target = (frac.coerceIn(0f, 1f) * durationMs).toLong()
+                positionMs = target
+                val p = player
+                if (p != null) runCatching { p.seekTo(target.toInt()) }
+            }
+        }
         AnimatedVisibility(
             visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
             exit = fadeOut(FluidMotion.standard<Float>()),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier.fillMaxSize()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Pin: holds the chrome open (no auto-hide) while working through clips to trash.
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    size = 34.dp,
-                    active = pinned,
-                    glyph = { tint, sw -> drawPinGlyph(tint, sw, pinned) },
-                    onClick = {
-                        pinned = !pinned
-                        chromeVisible = true
-                        chromeTick++
-                    }
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            Box(Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .statusBarsPadding()
+                        .displayCutoutPadding()
+                        .padding(top = 64.dp, bottom = 74.dp, end = 12.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                // Previous clip: a proper skip-back glyph (bar + left triangle), not the chevron.
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    size = 30.dp,
-                    glyph = { tint, sw -> drawSkipPrevGlyph(tint, sw) },
-                    onClick = { goTo(safeIndex - 1, -1) }
-                )
-                // Play / pause circle with a thin progress ring around it; tap the ring to seek.
-                Box(Modifier.size(50.dp), contentAlignment = Alignment.Center) {
-                    Canvas(
-                        Modifier
-                            .fillMaxSize()
-                            .pointerInput(current.id) {
-                                detectTapGestures { offset ->
-                                    poke()
-                                    val cx = size.width / 2f
-                                    val cy = size.height / 2f
-                                    var deg = Math.toDegrees(
-                                        kotlin.math.atan2((offset.y - cy).toDouble(), (offset.x - cx).toDouble())
-                                    ).toFloat()
-                                    deg = (deg + 450f) % 360f
-                                    val frac = (deg / 360f).coerceIn(0f, 1f)
-                                    if (durationMs > 0L) {
-                                        val target = (frac * durationMs).toLong()
-                                        positionMs = target
-                                        val p = player
-                                        if (p != null) {
-                                            runCatching { p.seekTo(target.toInt()) }
-                                            if (!playing) {
-                                                playing = true
-                                                runCatching { p.start() }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                    // Spacer balances the trash button so the middle group sits dead centre.
+                    Spacer(Modifier.size(43.dp))
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val sw = 2.5.dp.toPx()
-                        val inset = sw / 2f + 1.dp.toPx()
-                        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-                        val topLeft = Offset(inset, inset)
-                        drawArc(
-                            color = Color.White.copy(alpha = 0.26f),
-                            startAngle = -90f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = sw, cap = StrokeCap.Round)
+                        // Rotate: turns the clip a further 90 degrees (tap action, stays light).
+                        RoundGlyphButton(
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = avg,
+                            size = 43.dp,
+                            glyph = { tint, sw -> drawRotateGlyph(tint, sw) },
+                            onClick = {
+                                poke()
+                                quarterTurns = (quarterTurns + 1) % 4
+                            }
                         )
-                        drawArc(
-                            color = Color.White,
-                            startAngle = -90f,
-                            sweepAngle = 360f * progressState.value.coerceIn(0f, 1f),
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = sw, cap = StrokeCap.Round)
+                        // Transport capsule: prev / play-pause / next grouped as one glass unit.
+                        TransportCapsule(
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = avg,
+                            playing = playing,
+                            onPrev = { goTo(safeIndex - 1, -1) },
+                            onPlay = togglePlay,
+                            onNext = { goTo(safeIndex + 1, 1) }
+                        )
+                        // Loop: off -> all -> one.
+                        RoundGlyphButton(
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = avg,
+                            size = 43.dp,
+                            active = loopMode != LoopMode.OFF,
+                            glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
+                            onClick = {
+                                poke()
+                                loopMode = loopMode.next()
+                            }
                         )
                     }
+                    // Trash: moves the current clip into FluidLens Trash (needs All files access).
                     RoundGlyphButton(
                         spec = spec,
                         backdrop = backdrop,
                         contentAverage = avg,
-                        size = 38.dp,
-                        glyph = { tint, sw -> if (playing) drawPauseGlyph(tint, sw) else drawPlayGlyph(tint, sw) },
-                        onClick = togglePlay
+                        size = 43.dp,
+                        glyph = { tint, sw -> drawTrashGlyph(tint, sw) },
+                        onClick = {
+                            poke()
+                            if (allFilesGranted) confirmDelete = true else onRequestAllFiles()
+                        }
                     )
                 }
-                // Main three are kept together: prev, play ring, next. Loop and auto-next follow.
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    size = 30.dp,
-                    glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
-                    onClick = { goTo(safeIndex + 1, 1) }
-                )
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    size = 30.dp,
-                    active = loopMode != LoopMode.OFF,
-                    glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
-                    onClick = {
-                        poke()
-                        loopMode = loopMode.next()
-                    }
-                )
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    size = 30.dp,
-                    active = autoNext,
-                    glyph = { tint, sw -> drawSkipNextGlyph(tint, sw) },
-                    onClick = {
-                        poke()
-                        autoNext = !autoNext
-                    }
-                )
-                }
-                // Trash: moves the current clip into FluidLens Trash (needs All files access).
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    size = 34.dp,
-                    glyph = { tint, sw -> drawTrashGlyph(tint, sw) },
-                    onClick = {
-                        poke()
-                        if (allFilesGranted) confirmDelete = true else onRequestAllFiles()
-                    }
+                // Bottom scrub line: elapsed | track + knob | length, full width under the rail.
+                ScrubBar(
+                    progressState = progressState,
+                    positionMs = { positionMs },
+                    durationMs = { durationMs },
+                    onSeek = seekToFraction,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 18.dp)
                 )
             }
         }
@@ -1155,4 +1151,160 @@ internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+
+/** Transport capsule: previous, play / pause and next grouped as one vertical glass pill. */
+@Composable
+private fun TransportCapsule(
+    spec: GlassSpec,
+    backdrop: BackdropDraw?,
+    contentAverage: Color,
+    playing: Boolean,
+    onPrev: () -> Unit,
+    onPlay: () -> Unit,
+    onNext: () -> Unit
+) {
+    LiquidSurface(
+        modifier = Modifier.width(64.dp),
+        radius = 32.dp,
+        spec = spec,
+        backdrop = backdrop,
+        contentAverage = contentAverage,
+        contentPadding = PaddingValues(5.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            CapsuleGlyphButton(glyph = { tint, sw -> drawBackGlyph(tint, sw) }, onClick = onPrev)
+            RoundGlyphButton(
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = contentAverage,
+                size = 50.dp,
+                glyph = { tint, sw -> if (playing) drawPauseGlyph(tint, sw) else drawPlayGlyph(tint, sw) },
+                onClick = onPlay
+            )
+            CapsuleGlyphButton(glyph = { tint, sw -> drawForwardGlyph(tint, sw) }, onClick = onNext)
+        }
+    }
+}
+
+/** Glyph-only tap target used inside the transport capsule (no second glass circle), spring press. */
+@Composable
+private fun CapsuleGlyphButton(
+    glyph: DrawScope.(Color, Float) -> Unit,
+    onClick: () -> Unit
+) {
+    val colors = LocalFluidColors.current
+    val pop = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    Box(
+        modifier = Modifier
+            .size(46.dp)
+            .pointerInput(Unit) {
+                detectTapGestures {
+                    onClick()
+                    scope.launch {
+                        pop.snapTo(0.74f)
+                        pop.animateTo(1f, spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMedium))
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            Modifier
+                .size(46.dp * 0.44f)
+                .graphicsLayer {
+                    scaleX = pop.value
+                    scaleY = pop.value
+                }
+        ) {
+            glyph(colors.ink.copy(alpha = 0.72f), size.width * 0.095f)
+        }
+    }
+}
+
+/**
+ * Bottom scrub line: elapsed time, the played fill with a draggable round knob, and the clip
+ * length. The fill and knob read [progressState] in the draw phase only, so polling the player
+ * never recomposes the bar; tap or drag anywhere on the track to seek.
+ */
+@Composable
+private fun ScrubBar(
+    progressState: State<Float>,
+    positionMs: () -> Long,
+    durationMs: () -> Long,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val posText by remember { derivedStateOf { formatDuration((positionMs() / 1000L).toInt()) } }
+    val durText by remember { derivedStateOf { formatDuration((durationMs() / 1000L).toInt()) } }
+    var width by remember { mutableIntStateOf(0) }
+    val labelStyle = TextStyle(
+        color = Color.White,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.ExtraBold,
+        shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 4f)
+    )
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(text = posText, maxLines = 1, softWrap = false, style = labelStyle)
+        Canvas(
+            Modifier
+                .weight(1f)
+                .height(34.dp)
+                .onSizeChanged { width = it.width }
+                .pointerInput(Unit) {
+                    detectTapGestures { off -> if (width > 0) onSeek(off.x / width) }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { off -> if (width > 0) onSeek(off.x / width) },
+                        onDragEnd = {},
+                        onDragCancel = {}
+                    ) { change, _ ->
+                        if (width > 0) onSeek(change.position.x / width)
+                        change.consume()
+                    }
+                }
+        ) {
+            val cy = size.height / 2f
+            val trackH = 7.dp.toPx()
+            val inset = trackH / 2f + 1.dp.toPx()
+            val left = inset
+            val right = size.width - inset
+            // Base track.
+            drawLine(
+                color = Color.White.copy(alpha = 0.28f),
+                start = Offset(left, cy),
+                end = Offset(right, cy),
+                strokeWidth = trackH,
+                cap = StrokeCap.Round
+            )
+            val frac = progressState.value.coerceIn(0f, 1f)
+            val x = left + (right - left) * frac
+            // Played fill.
+            if (x > left) {
+                drawLine(
+                    color = Color(0xFFFBF7F0),
+                    start = Offset(left, cy),
+                    end = Offset(x, cy),
+                    strokeWidth = trackH,
+                    cap = StrokeCap.Round
+                )
+            }
+            // Knob.
+            val kr = 12.dp.toPx()
+            drawCircle(color = Color(0xFFBDB5AA), radius = kr, center = Offset(x, cy))
+            drawCircle(color = Color(0xFFF3EDE4), radius = kr * 0.86f, center = Offset(x, cy))
+        }
+        Text(text = durText, maxLines = 1, softWrap = false, textAlign = TextAlign.End, style = labelStyle)
+    }
 }

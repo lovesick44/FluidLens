@@ -565,6 +565,36 @@ fun DrawScope.drawPinGlyph(tint: Color, stroke: Float, pinned: Boolean = false) 
     }
 }
 
+/**
+ * Rotate glyph: a portrait phone with one open sweep arrow curving over it to the right - a
+ * tap-to-rotate action. Drawn on a 24-grid (same as the player mock); the open arc and arrow
+ * head keep it distinct from the closed loop ring.
+ */
+fun DrawScope.drawRotateGlyph(tint: Color, stroke: Float) {
+    val u = size.width / 24f
+    val v = size.height / 24f
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    // Phone body: rect 7.8,6.2 6.8 x 11.6, rx 2.
+    drawRoundRect(
+        color = tint,
+        topLeft = Offset(7.8f * u, 6.2f * v),
+        size = Size(6.8f * u, 11.6f * v),
+        cornerRadius = CornerRadius(2f * u, 2f * v),
+        style = sw
+    )
+    // Sweep arc: centre (11.2, 12.2), r 9.2, from 199.8 deg clockwise through 105.4 deg.
+    val cx = 11.2f * u
+    val cy = 12.2f * v
+    val r = 9.2f * u
+    val arc = Path().apply {
+        arcTo(Rect(cx - r, cy - r, cx + r, cy + r), 199.8f, 105.4f, true)
+    }
+    drawPath(arc, tint, style = sw)
+    // Arrow head at the end of the sweep (tip 16.5,4.7).
+    drawLine(tint, Offset(15.5f * u, 1.5f * v), Offset(16.5f * u, 4.7f * v), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(13.1f * u, 4.9f * v), Offset(16.5f * u, 4.7f * v), strokeWidth = stroke, cap = StrokeCap.Round)
+}
+
 /** Layout glyph: four rounded tiles in a 2 x 2 grid (grid / list / size picker). */
 fun DrawScope.drawOpenGlyph(tint: Color, stroke: Float) {
     val w = size.width

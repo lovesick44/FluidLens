@@ -302,8 +302,8 @@ fun SettingsScreen(
                     {
                         InfoSetting(
                             title = "Version",
-                            sub = "Fluid Lens 0.6.5 - reads your device gallery, debug build",
-                            value = "0.6.5"
+                            sub = "Fluid Lens 0.6.6 - reads your device gallery, debug build",
+                            value = "0.6.6"
                         )
                     }
                 ))
@@ -311,7 +311,7 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Fluid Lens 0.6.5 - reads your device gallery, debug build",
+                text = "Fluid Lens 0.6.6 - reads your device gallery, debug build",
                 color = colors.inkSoft,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,

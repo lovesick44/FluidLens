@@ -19,6 +19,7 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -56,6 +59,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,6 +82,7 @@ import com.lovesick44.fluidlens.ui.glass.drawForwardGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPinGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
+import com.lovesick44.fluidlens.ui.glass.drawRotateGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
@@ -154,6 +159,9 @@ fun PhotoDetailScreen(
     // Pin: holds the chrome open (no auto-hide) and a tap no longer hides it, which is handy
     // while working through a run of photos to trash.
     var pinned by remember { mutableStateOf(false) }
+    // Orientation: each tap of the rotate button turns the photo a further 90 degrees, so the
+    // photo turns inside the full-screen frame (0..3 quarter turns). Resets per photo.
+    var quarterTurns by remember(photo.id) { mutableIntStateOf(0) }
     // Trash confirmation: the solid sheet is shown while this is true.
     var confirmDelete by remember { mutableStateOf(false) }
     // Chrome auto-hides after a short moment unless pinned; a tap brings it back.
@@ -353,17 +361,33 @@ fun PhotoDetailScreen(
                         (if (zoom > 1f) panY else dragY * 0.25f)
                 }
         ) {
-            GalleryImage(
-                model = photo.uri,
-                contentDescription = photo.title,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit,
-                placeholder = tone.average
-            )
+            // Rotate: a quarter turn swaps the layout box (height x width) and spins it 90 degrees,
+            // so the photo is re-fitted to the screen upright instead of being cropped by the spin.
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val turned = quarterTurns % 2 == 1
+                Box(
+                    modifier = Modifier
+                        .then(
+                            if (turned) Modifier.requiredWidth(maxHeight).requiredHeight(maxWidth)
+                            else Modifier.fillMaxSize()
+                        )
+                        .graphicsLayer { rotationZ = 90f * quarterTurns },
+                    contentAlignment = Alignment.Center
+                ) {
+                    GalleryImage(
+                        model = photo.uri,
+                        contentDescription = photo.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                        placeholder = tone.average
+                    )
+                }
+            }
         }
 
-        // Top chrome: one floating round back circle + the title as plain text; auto-hides. Cutout
-        // padding keeps it clear of the camera hole now that the status bar is hidden.
+        // Top chrome, as in the approved player preview: pin on the left (holds the chrome open),
+        // the title centred between pin and the round Esc button on the right (no back arrow);
+        // auto-hides. Cutout padding keeps it clear of the camera hole with the status bar hidden.
         AnimatedVisibility(
             visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -374,7 +398,7 @@ fun PhotoDetailScreen(
                 modifier = Modifier
                     .displayCutoutPadding()
                     .statusBarsPadding()
-                    .padding(top = 6.dp, start = 10.dp, end = 14.dp)
+                    .padding(top = 6.dp, start = 12.dp, end = 12.dp)
                     .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -382,11 +406,15 @@ fun PhotoDetailScreen(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = tone.average,
-                    glyph = { tint, sw -> drawBackGlyph(tint, sw) },
-                    onClick = onDismiss,
-                    size = 34.dp
+                    glyph = { tint, sw -> drawPinGlyph(tint, sw, pinned) },
+                    onClick = {
+                        pinned = !pinned
+                        chromeVisible = true
+                        chromeTick++
+                    },
+                    size = 43.dp,
+                    active = pinned
                 )
-                Spacer(Modifier.width(10.dp))
                 Text(
                     text = photo.title,
                     color = colors.ink,
@@ -394,7 +422,15 @@ fun PhotoDetailScreen(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f)
+                )
+                EscButton(
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = tone.average,
+                    onClick = onDismiss,
+                    size = 43.dp
                 )
             }
         }
@@ -433,8 +469,10 @@ fun PhotoDetailScreen(
             }
         }
 
-        // Bottom glass chrome, in the order of the approved preview: pin on the left, the
-        // transport controls centred (previous / slideshow play-pause / next), trash on the right.
+        // Bottom glass chrome, in the order of the approved player preview: rotate on the left
+        // (turns the photo 90 degrees, a tap action so it stays light), the transport controls
+        // centred (previous / slideshow play-pause / next) and trash on the right. Every control
+        // is 25% larger than the old chrome: 43dp round buttons, 58dp play / pause.
         AnimatedVisibility(
             visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -450,19 +488,18 @@ fun PhotoDetailScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Pin: holds the chrome open (no auto-hide) while trashing a run of photos.
+                // Rotate: turns the photo a further 90 degrees inside the frame.
                 RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = tone.average,
-                    glyph = { tint, sw -> drawPinGlyph(tint, sw, pinned) },
+                    glyph = { tint, sw -> drawRotateGlyph(tint, sw) },
                     onClick = {
-                        pinned = !pinned
+                        quarterTurns = (quarterTurns + 1) % 4
                         chromeVisible = true
                         chromeTick++
                     },
-                    size = 34.dp,
-                    active = pinned
+                    size = 43.dp
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -474,7 +511,7 @@ fun PhotoDetailScreen(
                         contentAverage = tone.average,
                         glyph = { tint, sw -> drawBackGlyph(tint, sw) },
                         onClick = goPrev,
-                        size = 34.dp
+                        size = 43.dp
                     )
                     // Slideshow toggle: play glyph when off, pause glyph when running (full ink while on).
                     RoundGlyphButton(
@@ -483,7 +520,7 @@ fun PhotoDetailScreen(
                         contentAverage = tone.average,
                         glyph = { tint, sw -> if (slideshow) drawPauseGlyph(tint, sw) else drawPlayGlyph(tint, sw) },
                         onClick = { slideshow = !slideshow },
-                        size = 46.dp,
+                        size = 58.dp,
                         active = slideshow
                     )
                     RoundGlyphButton(
@@ -492,7 +529,7 @@ fun PhotoDetailScreen(
                         contentAverage = tone.average,
                         glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
                         onClick = goNext,
-                        size = 34.dp
+                        size = 43.dp
                     )
                 }
                 // Trash: moves this photo into FluidLens Trash (needs All files access).
@@ -506,7 +543,7 @@ fun PhotoDetailScreen(
                         chromeTick++
                         if (allFilesGranted) confirmDelete = true else onRequestAllFiles()
                     },
-                    size = 34.dp
+                    size = 43.dp
                 )
             }
         }
