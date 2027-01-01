@@ -228,17 +228,13 @@ fun PhotoDetailScreen(
             }
         }
 
-        // Bottom glass chrome: previous / slideshow play-pause / next; auto-hides with the top.
-        AnimatedVisibility(
-            visible = chromeVisible,
-            enter = fadeIn(FluidMotion.standard<Float>()) +
-                slideInVertically(animationSpec = FluidMotion.pour<androidx.compose.ui.unit.IntOffset>()) { it },
-            exit = fadeOut(FluidMotion.standard<Float>()) +
-                slideOutVertically(animationSpec = FluidMotion.standard<androidx.compose.ui.unit.IntOffset>()) { it },
-            modifier = Modifier.align(Alignment.BottomCenter)
-        ) {
+        // Bottom glass chrome: previous / slideshow play-pause / next; shows and hides together
+        // with the top chrome. A plain show/hide (no slide animation) keeps the layer count low
+        // while the info sheet pours up over it.
+        if (chromeVisible) {
             Row(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 18.dp)
                     .padding(horizontal = 14.dp),
