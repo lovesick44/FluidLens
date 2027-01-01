@@ -283,7 +283,7 @@ object GalleryOps {
      * Reserved characters become "_", control characters are dropped, trailing dots and spaces
      * are stripped (Android / FAT reject them) and the length is capped.
      */
-    private fun cleanFolderName(raw: String): String {
+    internal fun cleanFolderName(raw: String): String {
         val out = StringBuilder()
         for (ch in raw.trim()) {
             if (ch.isISOControl()) continue

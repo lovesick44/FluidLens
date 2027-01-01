@@ -12,8 +12,8 @@ android {
         applicationId = "com.lovesick44.fluidlens"
         minSdk = 34
         targetSdk = 35
-        versionCode = 33
-        versionName = "0.8.0"
+        versionCode = 34
+        versionName = "0.8.1"
     }
 
     signingConfigs {
@@ -54,6 +54,10 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        // Pure-JVM unit tests: android.util.Log and friends become no-ops instead of throwing.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -71,4 +75,7 @@ dependencies {
     implementation("io.coil-kt:coil-video:2.7.0")
     implementation("androidx.palette:palette:1.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
+    // Real org.json on the unit-test classpath (android.jar only ships stubs).
+    testImplementation("org.json:json:20240303")
 }

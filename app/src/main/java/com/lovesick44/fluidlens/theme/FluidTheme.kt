@@ -42,17 +42,6 @@ val LightFluidColors = FluidColors(
     dark = false
 )
 
-/** Unused: Fluid Lens is always light (see [FluidLensTheme]); kept only as a reference palette. */
-val DarkFluidColors = FluidColors(
-    backdrop = Color(0xFF141210),
-    backdropDeep = Color(0xFF0B0A09),
-    ink = Color(0xFFF3EFE8),
-    inkSoft = Color(0xFFF3EFE8).copy(alpha = 0.62f),
-    rimBase = Color(0xFF6B6258),
-    scrim = Color(0x66000000),
-    dark = true
-)
-
 val LocalFluidColors = staticCompositionLocalOf { LightFluidColors }
 
 /** Motion tokens. No decelerate interpolators anywhere; everything is a custom spring. */

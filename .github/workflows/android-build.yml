@@ -43,8 +43,8 @@ jobs:
       #  - debug: stable, com.lovesick44.fluidlens ("Fluid Lens")
       #  - dev:   com.lovesick44.fluidlens.dev, versionName "-dev", label "Fluid Lens Dev",
       #           installs alongside the stable app and updates itself in place.
-      - name: Build debug APKs (stable + dev)
-        run: gradle :app:assembleDebug :app:assembleDev --no-daemon
+      - name: Run unit tests and build debug APKs (stable + dev)
+        run: gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDev --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:

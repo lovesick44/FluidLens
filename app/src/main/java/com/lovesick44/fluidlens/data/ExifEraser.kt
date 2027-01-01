@@ -243,7 +243,7 @@ object ExifEraser {
      * an ICC profile, APP14 (Adobe colour transform) and every codec segment (DQT, DHT, SOF,
      * DRI, SOS); drops EXIF/XMP/IPTC/maker-note APPn segments and COM comments.
      */
-    private fun stripJpeg(src: ByteArray): ByteArray? {
+    internal fun stripJpeg(src: ByteArray): ByteArray? {
         if (src.size < 4 || u8(src[0]) != 0xFF || u8(src[1]) != 0xD8) return null
         val out = ByteArrayOutputStream(src.size)
         out.write(0xFF)
@@ -331,7 +331,7 @@ object ExifEraser {
     // ---------------------------------------------------------------------------------------
 
     /** Drops metadata chunks from a PNG and anything trailing after IEND. */
-    private fun stripPng(src: ByteArray): ByteArray? {
+    internal fun stripPng(src: ByteArray): ByteArray? {
         if (src.size < 8 || u8(src[0]) != 0x89 || ascii(src, 1, 3) != "PNG") return null
         val out = ByteArrayOutputStream(src.size)
         out.write(src, 0, 8)
@@ -357,7 +357,7 @@ object ExifEraser {
     // ---------------------------------------------------------------------------------------
 
     /** Drops EXIF and XMP chunks, clears their VP8X flags and rewrites the RIFF size. */
-    private fun stripWebp(src: ByteArray): ByteArray? {
+    internal fun stripWebp(src: ByteArray): ByteArray? {
         if (src.size < 12 || ascii(src, 0, 4) != "RIFF" || ascii(src, 8, 4) != "WEBP") return null
         val body = ByteArrayOutputStream(src.size)
         var i = 12

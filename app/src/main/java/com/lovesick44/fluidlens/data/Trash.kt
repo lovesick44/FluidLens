@@ -65,7 +65,7 @@ object TrashStore {
     }
 
     /** Parses an index JSON array. Returns null when the text is not a readable JSON array. */
-    private fun parseIndex(text: String): List<TrashItem>? {
+    internal fun parseIndex(text: String): List<TrashItem>? {
         return try {
             val arr = JSONArray(text)
             val out = ArrayList<TrashItem>()
