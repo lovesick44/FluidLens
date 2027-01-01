@@ -975,7 +975,7 @@ fun VideoPlayerScreen(
                     contentAverage = avg,
                     size = 34.dp,
                     active = pinned,
-                    glyph = { tint, sw -> drawPinGlyph(tint, sw) },
+                    glyph = { tint, sw -> drawPinGlyph(tint, sw, pinned) },
                     onClick = {
                         pinned = !pinned
                         chromeVisible = true
@@ -994,18 +994,6 @@ fun VideoPlayerScreen(
                     size = 30.dp,
                     glyph = { tint, sw -> drawSkipPrevGlyph(tint, sw) },
                     onClick = { goTo(safeIndex - 1, -1) }
-                )
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    size = 30.dp,
-                    active = loopMode != LoopMode.OFF,
-                    glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
-                    onClick = {
-                        poke()
-                        loopMode = loopMode.next()
-                    }
                 )
                 // Play / pause circle with a thin progress ring around it; tap the ring to seek.
                 Box(Modifier.size(50.dp), contentAlignment = Alignment.Center) {
@@ -1069,6 +1057,27 @@ fun VideoPlayerScreen(
                         onClick = togglePlay
                     )
                 }
+                // Main three are kept together: prev, play ring, next. Loop and auto-next follow.
+                RoundGlyphButton(
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    size = 30.dp,
+                    glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
+                    onClick = { goTo(safeIndex + 1, 1) }
+                )
+                RoundGlyphButton(
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    size = 30.dp,
+                    active = loopMode != LoopMode.OFF,
+                    glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
+                    onClick = {
+                        poke()
+                        loopMode = loopMode.next()
+                    }
+                )
                 RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
@@ -1080,14 +1089,6 @@ fun VideoPlayerScreen(
                         poke()
                         autoNext = !autoNext
                     }
-                )
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    size = 30.dp,
-                    glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
-                    onClick = { goTo(safeIndex + 1, 1) }
                 )
                 }
                 // Trash: moves the current clip into FluidLens Trash (needs All files access).

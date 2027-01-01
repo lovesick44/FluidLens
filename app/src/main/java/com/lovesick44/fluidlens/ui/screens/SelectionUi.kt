@@ -9,6 +9,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -40,6 +44,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -109,6 +115,24 @@ fun RoundGlyphButton(
 ) {
     val colors = LocalFluidColors.current
     val tint = if (active) colors.ink else colors.ink.copy(alpha = 0.72f)
+    // Feedback that works on every platform: the glyph springs on every press, and springs harder
+    // with a smooth ink change whenever "active" flips (pin, loop, auto-next, slideshow).
+    val pop = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    var firstToggle by remember { mutableStateOf(true) }
+    LaunchedEffect(active) {
+        if (firstToggle) {
+            firstToggle = false
+        } else {
+            pop.snapTo(0.55f)
+            pop.animateTo(1f, spring(dampingRatio = 0.34f, stiffness = Spring.StiffnessMedium))
+        }
+    }
+    val tintAnim by animateColorAsState(
+        targetValue = tint,
+        animationSpec = FluidMotion.standard<Color>(),
+        label = "glyphTint"
+    )
     LiquidSurface(
         modifier = modifier.size(size),
         radius = size / 2,
@@ -116,11 +140,24 @@ fun RoundGlyphButton(
         backdrop = backdrop,
         contentAverage = contentAverage,
         castShadow = false,
-        onClick = onClick
+        onClick = {
+            onClick()
+            scope.launch {
+                pop.snapTo(0.78f)
+                pop.animateTo(1f, spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMedium))
+            }
+        }
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(size * 0.44f)) {
-                glyph(tint, this.size.width * 0.095f)
+            Canvas(
+                Modifier
+                    .size(size * 0.44f)
+                    .graphicsLayer {
+                        scaleX = pop.value
+                        scaleY = pop.value
+                    }
+            ) {
+                glyph(tintAnim, this.size.width * 0.095f)
             }
         }
     }

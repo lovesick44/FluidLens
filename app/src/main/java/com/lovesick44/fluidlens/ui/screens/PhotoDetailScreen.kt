@@ -452,7 +452,7 @@ fun PhotoDetailScreen(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = tone.average,
-                    glyph = { tint, sw -> drawPinGlyph(tint, sw) },
+                    glyph = { tint, sw -> drawPinGlyph(tint, sw, pinned) },
                     onClick = {
                         pinned = !pinned
                         chromeVisible = true

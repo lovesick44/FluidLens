@@ -221,7 +221,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "Fluid Lens 0.5.0 - reads your device gallery, debug build",
+                text = "Fluid Lens 0.5.1 - reads your device gallery, debug build",
                 color = colors.inkSoft,
                 fontSize = 11.sp
             )

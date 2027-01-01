@@ -2,13 +2,16 @@ package com.lovesick44.fluidlens.ui.glass
 
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -380,46 +383,51 @@ fun DrawScope.drawSkipPrevGlyph(tint: Color, stroke: Float) {
     drawLine(tint, Offset(w * 0.20f, h * 0.20f), Offset(w * 0.20f, h * 0.80f), strokeWidth = stroke * 2f, cap = StrokeCap.Round)
 }
 
-/** Loop: two circular arrows; [one] adds a centre dot so "loop one" reads differently. */
+/**
+ * Loop / repeat: two rounded arrows chasing each other round a rounded rectangle - the top lane
+ * points right, the bottom lane points left. [one] puts a small "1" in the middle for loop-one.
+ */
 fun DrawScope.drawLoopGlyph(tint: Color, stroke: Float, one: Boolean = false) {
     val w = size.width
     val h = size.height
-    val c = Offset(w * 0.50f, h * 0.52f)
-    val r = w * 0.34f
     val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    // top arc sweeping right, with arrow head at the right end
-    drawArc(
-        color = tint,
-        startAngle = 200f,
-        sweepAngle = 130f,
-        useCenter = false,
-        topLeft = Offset(c.x - r, c.y - r),
-        size = Size(r * 2f, r * 2f),
-        style = sw
-    )
+    // Top lane: arrow head pointing right, then the line runs left into a rounded corner that
+    // turns down (top-left corner).
     val topHead = Path().apply {
-        moveTo(w * 0.90f, h * 0.34f)
-        lineTo(w * 0.88f, h * 0.62f)
-        lineTo(w * 0.64f, h * 0.48f)
+        moveTo(w * 0.72f, h * 0.13f)
+        lineTo(w * 0.855f, h * 0.27f)
+        lineTo(w * 0.72f, h * 0.41f)
     }
     drawPath(topHead, tint, style = sw)
-    // bottom arc sweeping back left, with arrow head at the left end
-    drawArc(
-        color = tint,
-        startAngle = 20f,
-        sweepAngle = 130f,
-        useCenter = false,
-        topLeft = Offset(c.x - r, c.y - r),
-        size = Size(r * 2f, r * 2f),
-        style = sw
-    )
+    val topLane = Path().apply {
+        moveTo(w * 0.845f, h * 0.27f)
+        lineTo(w * 0.335f, h * 0.27f)
+        arcTo(Rect(w * 0.185f, h * 0.27f, w * 0.48f, h * 0.565f), 270f, -90f, false)
+        lineTo(w * 0.185f, h * 0.47f)
+    }
+    drawPath(topLane, tint, style = sw)
+    // Bottom lane: arrow head pointing left, then the line runs right into a rounded corner that
+    // turns up (bottom-right corner).
     val bottomHead = Path().apply {
-        moveTo(w * 0.10f, h * 0.70f)
-        lineTo(w * 0.12f, h * 0.42f)
-        lineTo(w * 0.36f, h * 0.56f)
+        moveTo(w * 0.28f, h * 0.59f)
+        lineTo(w * 0.145f, h * 0.73f)
+        lineTo(w * 0.28f, h * 0.87f)
     }
     drawPath(bottomHead, tint, style = sw)
-    if (one) drawCircle(tint, radius = w * 0.075f, center = Offset(w * 0.50f, h * 0.52f))
+    val bottomLane = Path().apply {
+        moveTo(w * 0.155f, h * 0.73f)
+        lineTo(w * 0.665f, h * 0.73f)
+        arcTo(Rect(w * 0.52f, h * 0.435f, w * 0.815f, h * 0.73f), 90f, -90f, false)
+        lineTo(w * 0.815f, h * 0.53f)
+    }
+    drawPath(bottomLane, tint, style = sw)
+    if (one) {
+        // A small "1" between the two lanes.
+        val swOne = stroke * 0.82f
+        drawLine(tint, Offset(w * 0.44f, h * 0.44f), Offset(w * 0.515f, h * 0.375f), strokeWidth = swOne, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.515f, h * 0.375f), Offset(w * 0.515f, h * 0.625f), strokeWidth = swOne, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.42f, h * 0.625f), Offset(w * 0.61f, h * 0.625f), strokeWidth = swOne, cap = StrokeCap.Round)
+    }
 }
 
 /** Sort glyph: a down arrow beside an up arrow. */
@@ -475,20 +483,42 @@ fun DrawScope.drawRestoreGlyph(tint: Color, stroke: Float) {
 }
 
 /** Pin glyph: a pushpin with a flat head bar, tapered body and needle pointing down. */
-fun DrawScope.drawPinGlyph(tint: Color, stroke: Float) {
+/**
+ * Pin: a push-pin. Idle is a thin outline; [pinned] fills the head, thickens the needle and tilts
+ * the whole pin so "pinned" reads at a glance (the button also springs on toggle).
+ */
+fun DrawScope.drawPinGlyph(tint: Color, stroke: Float, pinned: Boolean = false) {
     val w = size.width
     val h = size.height
-    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    drawLine(tint, Offset(w * 0.26f, h * 0.16f), Offset(w * 0.74f, h * 0.16f), strokeWidth = stroke, cap = StrokeCap.Round)
-    val body = Path().apply {
-        moveTo(w * 0.32f, h * 0.16f)
-        lineTo(w * 0.34f, h * 0.48f)
-        lineTo(w * 0.50f, h * 0.64f)
-        lineTo(w * 0.66f, h * 0.48f)
-        lineTo(w * 0.68f, h * 0.16f)
+    if (!pinned) {
+        val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawLine(tint, Offset(w * 0.26f, h * 0.16f), Offset(w * 0.74f, h * 0.16f), strokeWidth = stroke, cap = StrokeCap.Round)
+        val body = Path().apply {
+            moveTo(w * 0.32f, h * 0.16f)
+            lineTo(w * 0.34f, h * 0.48f)
+            lineTo(w * 0.50f, h * 0.64f)
+            lineTo(w * 0.66f, h * 0.48f)
+            lineTo(w * 0.68f, h * 0.16f)
+        }
+        drawPath(body, tint, style = sw)
+        drawLine(tint, Offset(w * 0.50f, h * 0.64f), Offset(w * 0.50f, h * 0.90f), strokeWidth = stroke, cap = StrokeCap.Round)
+    } else {
+        rotate(degrees = 32f, pivot = Offset(w * 0.50f, h * 0.50f)) {
+            // Cap bar + solid filled head.
+            drawLine(tint, Offset(w * 0.20f, h * 0.14f), Offset(w * 0.80f, h * 0.14f), strokeWidth = stroke * 1.1f, cap = StrokeCap.Round)
+            val head = Path().apply {
+                moveTo(w * 0.28f, h * 0.14f)
+                lineTo(w * 0.32f, h * 0.50f)
+                lineTo(w * 0.50f, h * 0.70f)
+                lineTo(w * 0.68f, h * 0.50f)
+                lineTo(w * 0.72f, h * 0.14f)
+                close()
+            }
+            drawPath(head, tint, style = Fill)
+            // Thick needle descending from the point.
+            drawLine(tint, Offset(w * 0.50f, h * 0.66f), Offset(w * 0.50f, h * 0.94f), strokeWidth = stroke * 1.25f, cap = StrokeCap.Round)
+        }
     }
-    drawPath(body, tint, style = sw)
-    drawLine(tint, Offset(w * 0.50f, h * 0.64f), Offset(w * 0.50f, h * 0.90f), strokeWidth = stroke, cap = StrokeCap.Round)
 }
 
 /** Layout glyph: four rounded tiles in a 2 x 2 grid (grid / list / size picker). */
