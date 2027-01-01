@@ -41,9 +41,11 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryPhoto
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.brush
+import com.lovesick44.fluidlens.data.parentFolderOf
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
@@ -59,6 +61,8 @@ import kotlin.math.hypot
 
 private data class AlbumCard(val name: String, val photos: List<GalleryPhoto>) {
     val cover: GalleryPhoto get() = photos.first()
+    /** Real folder on disk for this album (parent of its cover photo's file path). */
+    val folder: String get() = parentFolderOf(photos.first().path)
 }
 
 /**
@@ -74,7 +78,12 @@ fun AlbumsScreen(
     modifier: Modifier = Modifier,
     onOpenAlbum: (String) -> Unit = {},
     onSearch: () -> Unit = {},
-    onSettings: () -> Unit = {}
+    onSettings: () -> Unit = {},
+    folders: List<FolderOption> = emptyList(),
+    allFilesGranted: Boolean = false,
+    onRequestAllFiles: () -> Unit = {},
+    onTransferFolders: (List<String>, String, TransferMode) -> Unit = { _, _, _ -> },
+    onMerge: (List<String>, String) -> Unit = { _, _ -> }
 ) {
     val colors = LocalFluidColors.current
     val topInset = topContentInset()
@@ -88,13 +97,24 @@ fun AlbumsScreen(
     var dragPos by remember { mutableStateOf(Offset.Zero) }
     val backdropColors = albums.map { tones[it.cover.key].average }
     val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
+    val libraryAvg = averageColors(albums.map { tones[it.cover.key].average })
+    val selecting = selected.isNotEmpty()
+    // Real folder paths of the selected albums (sources for Move / Copy, inputs for Merge).
+    val selectedFolders = albums.filter { selected.contains(it.name.hashCode()) }.map { it.folder }.filter { it.isNotEmpty() }
+    var sheetMode by remember { mutableStateOf<TransferMode?>(null) }
+    var mergePrompt by remember { mutableStateOf(false) }
 
     Box(modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = topInset, bottom = bottomInset),
+            contentPadding = PaddingValues(
+                start = 14.dp,
+                end = 14.dp,
+                top = if (selecting) topInset + 44.dp else topInset,
+                bottom = bottomInset
+            ),
             modifier = Modifier.fillMaxSize()
         ) {
             if (albums.isEmpty()) {
@@ -246,17 +266,56 @@ fun AlbumsScreen(
             }
         }
 
-        // Top bar: title / selection count pill + search / gear icon pills.
-        ScreenTopBar(
-            title = if (selected.isEmpty()) "Albums" else selected.size.toString() + " selected",
-            subtitle = if (selected.isEmpty()) albums.size.toString() + " albums" else null,
-            spec = spec,
-            backdrop = backdrop,
-            contentAverage = averageColors(albums.map { tones[it.cover.key].average }),
-            modifier = Modifier.align(Alignment.TopCenter),
-            onSearch = onSearch,
-            onSettings = onSettings
-        )
+        // Top bar: title pill + search / gear icon pills. While selecting, swaps to the
+        // "N selected" pill and the action strip (Select all / Merge / Move / Copy).
+        if (selecting) {
+            SelectionTopBar(
+                count = selected.size,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = libraryAvg,
+                modifier = Modifier.align(Alignment.TopCenter),
+                onCancel = {
+                    selected.clear()
+                    dragId = null
+                }
+            )
+            val ids = albums.map { it.name.hashCode() }
+            val allSelected = ids.isNotEmpty() && ids.all { selected.contains(it) }
+            val actions = ArrayList<Pair<String, () -> Unit>>()
+            actions += (if (allSelected) "Clear all" else "Select all") to {
+                if (allSelected) {
+                    selected.clear()
+                } else {
+                    ids.forEach { if (!selected.contains(it)) selected.add(it) }
+                }
+            }
+            if (selected.size >= 2) {
+                actions += "Merge" to { mergePrompt = true }
+            }
+            actions += "Move" to { if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE }
+            actions += "Copy" to { if (selected.isNotEmpty()) sheetMode = TransferMode.COPY }
+            SelectionActionStrip(
+                actions = actions,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = libraryAvg,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topInset - 6.dp)
+            )
+        } else {
+            ScreenTopBar(
+                title = "Albums",
+                subtitle = albums.size.toString() + " albums",
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = libraryAvg,
+                modifier = Modifier.align(Alignment.TopCenter),
+                onSearch = onSearch,
+                onSettings = onSettings
+            )
+        }
 
         // Liquid bridge between the dragged thumbnail and its nearest selected neighbour.
         Canvas(Modifier.fillMaxSize()) {
@@ -317,6 +376,52 @@ fun AlbumsScreen(
                     )
                 }
             }
+        }
+
+        // Destination picker for moving / copying the selected folders into another folder.
+        val mode = sheetMode
+        if (mode != null) {
+            val sources = selectedFolders
+            DestinationSheet(
+                mode = mode,
+                count = sources.size,
+                folders = folders,
+                excludedPaths = sources.toSet(),
+                allFilesGranted = allFilesGranted,
+                onRequestAllFiles = onRequestAllFiles,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = libraryAvg,
+                onPick = { path ->
+                    sheetMode = null
+                    selected.clear()
+                    onTransferFolders(sources, path, mode)
+                },
+                onDismiss = { sheetMode = null }
+            )
+        }
+
+        // Merge prompt: name the destination folder, then move every file into it on disk.
+        if (mergePrompt) {
+            val chosen = albums.filter { selected.contains(it.name.hashCode()) }
+            val defaultName = if (chosen.size >= 2) chosen.take(2).joinToString(" + ") { it.name } else "Merged"
+            TextPromptSheet(
+                title = "Merge " + chosen.size + " folders",
+                body = "Every file in the selected folders moves into one folder on disk and the emptied folders are removed. Give the merged folder a name.",
+                initial = defaultName,
+                confirmLabel = "Merge",
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = libraryAvg,
+                onConfirm = { entered ->
+                    val name = entered.trim().ifEmpty { defaultName }
+                    val paths = chosen.map { it.folder }.filter { it.isNotEmpty() }
+                    mergePrompt = false
+                    selected.clear()
+                    if (paths.isNotEmpty()) onMerge(paths, name)
+                },
+                onDismiss = { mergePrompt = false }
+            )
         }
     }
 }

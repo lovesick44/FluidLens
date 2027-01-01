@@ -3,9 +3,7 @@ package com.lovesick44.fluidlens.theme
 import android.graphics.Color as AndroidColor
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -123,24 +121,21 @@ fun averageColors(colors: List<Color>): Color {
     return Color(r / n, g / n, b / n, 1f)
 }
 
+/**
+ * Fluid Lens is always light: the warm neutral backdrop and milk glass are the design's hero.
+ * The system's dark-mode setting is ignored on purpose — [LightFluidColors] and the light scheme
+ * are applied unconditionally, whatever the device or the caller asks for.
+ */
 @Composable
 fun FluidLensTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
     glass: GlassSpec = DefaultGlassSpec,
     content: @Composable () -> Unit
 ) {
-    val fluid = if (darkTheme) DarkFluidColors else LightFluidColors
-    val scheme = if (darkTheme) {
-        darkColorScheme(
-            primary = Color(0xFFBFA98A), onPrimary = Color(0xFF231B10),
-            background = fluid.backdrop, onBackground = fluid.ink, surface = fluid.backdrop, onSurface = fluid.ink
-        )
-    } else {
-        lightColorScheme(
-            primary = Color(0xFF7A5C3E), onPrimary = Color(0xFFFFF8EF),
-            background = fluid.backdrop, onBackground = fluid.ink, surface = fluid.backdrop, onSurface = fluid.ink
-        )
-    }
+    val fluid = LightFluidColors
+    val scheme = lightColorScheme(
+        primary = Color(0xFF7A5C3E), onPrimary = Color(0xFFFFF8EF),
+        background = fluid.backdrop, onBackground = fluid.ink, surface = fluid.backdrop, onSurface = fluid.ink
+    )
     CompositionLocalProvider(LocalFluidColors provides fluid, LocalGlassSpec provides glass) {
         MaterialTheme(colorScheme = scheme, content = content)
     }

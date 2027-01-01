@@ -47,7 +47,9 @@ fun SettingsScreen(
     onQualityChange: (GlassQuality) -> Unit,
     spec: GlassSpec,
     modifier: Modifier = Modifier,
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    allFilesGranted: Boolean = false,
+    onRequestAllFiles: () -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
     val backdrop = remember {
@@ -160,9 +162,61 @@ fun SettingsScreen(
                     }
                 }
             }
+            Spacer(Modifier.height(14.dp))
+            LiquidSurface(
+                modifier = Modifier.fillMaxWidth(),
+                radius = 34.dp,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = colors.rimBase,
+                contentPadding = PaddingValues(20.dp)
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Files and folders",
+                        color = colors.ink,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (allFilesGranted) {
+                            "All files access is on. Copy, move and merge write real files into your folders on disk and rescan them so every gallery app sees the change."
+                        } else {
+                            "Copy, move and merge write real files into your folders on disk, which needs All files access. Without it the library stays read-only."
+                        },
+                        color = colors.inkSoft,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    if (!allFilesGranted) {
+                        Spacer(Modifier.height(14.dp))
+                        LiquidSurface(
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            radius = 24.dp,
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = colors.rimBase,
+                            castShadow = false,
+                            onClick = onRequestAllFiles,
+                            contentPadding = PaddingValues(horizontal = 18.dp)
+                        ) {
+                            Box(Modifier.fillMaxSize()) {
+                                Text(
+                                    text = "Allow all files access",
+                                    color = colors.ink,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.align(Alignment.CenterStart)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "Fluid Lens 0.3.0 - reads your device gallery, debug build",
+                text = "Fluid Lens 0.4.0 - reads your device gallery, debug build",
                 color = colors.inkSoft,
                 fontSize = 11.sp
             )

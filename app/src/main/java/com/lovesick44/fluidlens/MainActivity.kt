@@ -3,6 +3,7 @@ package com.lovesick44.fluidlens
 import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -23,8 +24,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,10 +39,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.lovesick44.fluidlens.data.GalleryFile
+import com.lovesick44.fluidlens.data.GalleryOps
 import com.lovesick44.fluidlens.data.GalleryPhoto
 import com.lovesick44.fluidlens.data.GalleryRepository
 import com.lovesick44.fluidlens.data.GalleryVideo
 import com.lovesick44.fluidlens.data.ToneStore
+import com.lovesick44.fluidlens.data.runTransferOp
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.DefaultGlassSpec
 import com.lovesick44.fluidlens.theme.FluidLensTheme
@@ -59,6 +65,7 @@ import com.lovesick44.fluidlens.ui.screens.PhotoDetailScreen
 import com.lovesick44.fluidlens.ui.screens.SearchScreen
 import com.lovesick44.fluidlens.ui.screens.SettingsScreen
 import com.lovesick44.fluidlens.ui.screens.TimelineScreen
+import com.lovesick44.fluidlens.ui.screens.TransferMode
 import com.lovesick44.fluidlens.ui.screens.VideoPlayerScreen
 import com.lovesick44.fluidlens.ui.screens.VideosScreen
 import com.lovesick44.fluidlens.ui.screens.openAppSettings
@@ -70,7 +77,11 @@ import kotlinx.coroutines.coroutineScope
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Fluid Lens is always light, so the system bars always use dark icons on the light backdrop.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        )
         // Debug/smoke affordance:
         // adb shell am start ... --es screen home|pics|timeline|videos|albums|moments|search|settings|detail|player
         val launchScreen = intent?.getStringExtra("screen")
@@ -122,12 +133,18 @@ private fun AppScaffold(
             )
         )
     }
+    // "All files access" (MANAGE_EXTERNAL_STORAGE) gates real disk writes: copy / move / merge.
+    var allFilesGranted by remember { mutableStateOf(GalleryOps.hasAllFilesAccess()) }
+    val requestAllFiles: () -> Unit = {
+        if (!GalleryOps.openAllFilesSettings(context)) openAppSettings(context)
+    }
     // Re-check access whenever we come back to the foreground (e.g. returning from Settings).
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 imagesAccess = GalleryRepository.hasImagesAccess(context)
                 videosAccess = GalleryRepository.hasVideosAccess(context)
+                allFilesGranted = GalleryOps.hasAllFilesAccess()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -139,8 +156,10 @@ private fun AppScaffold(
     var videos by remember { mutableStateOf<List<GalleryVideo>>(emptyList()) }
     val tones = remember { ToneStore() }
     val tonedKeys = remember { mutableSetOf<String>() }
+    // Bumped after every real disk operation (copy / move / merge) to reload the gallery.
+    var refreshTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(access, imagesAccess, videosAccess) {
+    LaunchedEffect(access, imagesAccess, videosAccess, refreshTick) {
         if (access) {
             if (imagesAccess) photos = GalleryRepository.loadPhotos(context)
             if (videosAccess) videos = GalleryRepository.loadVideos(context)
@@ -149,6 +168,9 @@ private fun AppScaffold(
             videos = emptyList()
         }
     }
+    // Destination folders for the move / copy picker: every folder holding photos or videos, plus Pictures.
+    val folders = remember(photos, videos) { GalleryOps.destinationFolders(photos, videos) }
+    val scope = rememberCoroutineScope()
 
     // Sample each new item once through Coil's palette (72px rendition, 4 at a time, main-thread writes).
     LaunchedEffect(photos, videos) {
@@ -196,6 +218,8 @@ private fun AppScaffold(
     var settingsOpen by rememberSaveable { mutableStateOf(launchScreen == "settings") }
     var searchOpen by rememberSaveable { mutableStateOf(launchScreen == "search") }
     var playingVideo by remember { mutableStateOf<GalleryVideo?>(null) }
+    // Videos of the current scope, played as a playlist with auto-next / loop from the tapped clip.
+    var videoPlaylist by remember { mutableStateOf<List<GalleryVideo>>(emptyList()) }
     var deepLinkDone by remember { mutableStateOf(false) }
     // Deep links ("detail" / "player") open on the first real item once the gallery has loaded.
     LaunchedEffect(photos, videos) {
@@ -211,6 +235,50 @@ private fun AppScaffold(
     }
     val overlayVisible = opened != null || settingsOpen || searchOpen || playingVideo != null
 
+    // ---- Real copy / move / merge on disk: toast the outcome, then reload the gallery ----
+    val resetDetail: () -> Unit = { refreshTick++ }
+    val onTransferFiles: (List<GalleryFile>, String, TransferMode) -> Unit = { files, destPath, mode ->
+        runTransferOp(
+            scope = scope,
+            context = context,
+            verb = if (mode == TransferMode.MOVE) "Moved" else "Copied",
+            onDone = resetDetail
+        ) {
+            if (mode == TransferMode.MOVE) GalleryOps.moveFiles(context, files, destPath)
+            else GalleryOps.copyFiles(context, files, destPath)
+        }
+    }
+    val onTransferFolders: (List<String>, String, TransferMode) -> Unit = { sources, destPath, mode ->
+        runTransferOp(
+            scope = scope,
+            context = context,
+            verb = if (mode == TransferMode.MOVE) "Moved" else "Copied",
+            onDone = resetDetail
+        ) {
+            GalleryOps.transferFolders(context, sources, destPath, copy = mode == TransferMode.COPY)
+        }
+    }
+    val onMergeFolders: (List<String>, String) -> Unit = { sources, name ->
+        runTransferOp(scope = scope, context = context, verb = "Merged", onDone = resetDetail) {
+            GalleryOps.mergeFolders(context, sources, name)
+        }
+    }
+    // Detail prev / next: walk the whole gallery (wrapping), used by the slideshow and arrows.
+    val onDetailNext: () -> Unit = {
+        val cur = opened
+        if (cur != null && photos.isNotEmpty()) {
+            val i = photos.indexOfFirst { it.id == cur.id }
+            if (i >= 0) opened = photos[(i + 1) % photos.size]
+        }
+    }
+    val onDetailPrev: () -> Unit = {
+        val cur = opened
+        if (cur != null && photos.isNotEmpty()) {
+            val i = photos.indexOfFirst { it.id == cur.id }
+            if (i >= 0) opened = photos[(i - 1 + photos.size) % photos.size]
+        }
+    }
+
     val dockColors = photos.take(12).map { tones[it.key].average }
     val dockBackdrop = remember(dockColors) { sceneBackdrop(sceneBrush(dockColors)) }
     val dockAverage = averageColors(dockColors)
@@ -219,6 +287,17 @@ private fun AppScaffold(
         animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.pour(),
         label = "overlayProgress"
     )
+
+    // Back cascade: detail -> player -> search -> settings -> non-Home tab -> Home. Registered
+    // before the overlays and sheets below so that a sheet's own BackHandler (composed later)
+    // takes priority while it is open.
+    BackHandler(enabled = opened != null) { opened = null }
+    BackHandler(enabled = opened == null && playingVideo != null) { playingVideo = null }
+    BackHandler(enabled = opened == null && playingVideo == null && searchOpen) { searchOpen = false }
+    BackHandler(enabled = opened == null && playingVideo == null && !searchOpen && settingsOpen) { settingsOpen = false }
+    BackHandler(enabled = opened == null && playingVideo == null && !searchOpen && !settingsOpen && tab != DockTab.HOME) {
+        tab = DockTab.HOME
+    }
 
     Box(
         Modifier
@@ -246,16 +325,28 @@ private fun AppScaffold(
                     onOpen = { photo, _ -> opened = photo },
                     onSearch = { searchOpen = true },
                     onSettings = { settingsOpen = true },
+                    folders = folders,
+                    allFilesGranted = allFilesGranted,
+                    onRequestAllFiles = requestAllFiles,
+                    onTransfer = onTransferFiles,
                     modifier = Modifier.fillMaxSize()
                 )
                 DockTab.VIDEOS -> VideosScreen(
                     videos = videos,
                     tones = tones,
                     spec = spec,
-                    onPlay = { video: GalleryVideo -> playingVideo = video },
+                    onPlay = { video: GalleryVideo ->
+                        // Play the whole Videos tab as a playlist, starting from the tapped clip.
+                        videoPlaylist = videos
+                        playingVideo = video
+                    },
                     onAllowVideos = if (!videosAccess) requestAccess else null,
                     onSearch = { searchOpen = true },
                     onSettings = { settingsOpen = true },
+                    folders = folders,
+                    allFilesGranted = allFilesGranted,
+                    onRequestAllFiles = requestAllFiles,
+                    onTransfer = onTransferFiles,
                     modifier = Modifier.fillMaxSize()
                 )
                 DockTab.ALBUMS -> AlbumsScreen(
@@ -267,6 +358,11 @@ private fun AppScaffold(
                     },
                     onSearch = { searchOpen = true },
                     onSettings = { settingsOpen = true },
+                    folders = folders,
+                    allFilesGranted = allFilesGranted,
+                    onRequestAllFiles = requestAllFiles,
+                    onTransferFolders = onTransferFolders,
+                    onMerge = onMergeFolders,
                     modifier = Modifier.fillMaxSize()
                 )
                 DockTab.MOMENTS -> MomentsScreen(
@@ -330,6 +426,8 @@ private fun AppScaffold(
                 onQualityChange = onQualityChange,
                 spec = spec,
                 onBack = { settingsOpen = false },
+                allFilesGranted = allFilesGranted,
+                onRequestAllFiles = requestAllFiles,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -346,6 +444,7 @@ private fun AppScaffold(
             if (video != null) {
                 VideoPlayerScreen(
                     video = video,
+                    playlist = videoPlaylist.ifEmpty { listOf(video) },
                     spec = spec,
                     onDismiss = { playingVideo = null },
                     modifier = Modifier.fillMaxSize()
@@ -368,18 +467,11 @@ private fun AppScaffold(
                     tones = tones,
                     spec = spec,
                     onDismiss = { opened = null },
+                    onNext = onDetailNext,
+                    onPrev = onDetailPrev,
                     modifier = Modifier.fillMaxSize()
                 )
             }
         }
-    }
-
-    // Back cascade: detail -> player -> search -> settings -> non-Home tab -> Home.
-    BackHandler(enabled = opened != null) { opened = null }
-    BackHandler(enabled = opened == null && playingVideo != null) { playingVideo = null }
-    BackHandler(enabled = opened == null && playingVideo == null && searchOpen) { searchOpen = false }
-    BackHandler(enabled = opened == null && playingVideo == null && !searchOpen && settingsOpen) { settingsOpen = false }
-    BackHandler(enabled = opened == null && playingVideo == null && !searchOpen && !settingsOpen && tab != DockTab.HOME) {
-        tab = DockTab.HOME
     }
 }

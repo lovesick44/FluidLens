@@ -73,7 +73,11 @@ step "installed"
 for p in READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_VISUAL_USER_SELECTED; do
   timeout 20 adb shell pm grant "$PKG" "android.permission.$p" >/dev/null 2>&1
 done
-step "granted media permissions"
+# "All files access" (MANAGE_EXTERNAL_STORAGE) cannot be granted with pm grant; it is an appop.
+# Grant it so real copy / move / merge on disk work in the smoke run and the permission banner stays hidden.
+timeout 20 adb shell appops set --uid "$PKG" MANAGE_EXTERNAL_STORAGE allow >/dev/null 2>&1
+timeout 20 adb shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow >/dev/null 2>&1
+step "granted media permissions + all files access ($(timeout 15 adb shell appops get "$PKG" MANAGE_EXTERNAL_STORAGE 2>/dev/null | tr -d '\r\n'))"
 
 # Push the tiny synthetic fixture gallery (real JPEG/MP4 files, CI only) and wait for MediaStore to index it.
 SAMPLES=scripts/smoke-samples
@@ -167,6 +171,59 @@ sleep 3
 shot detail-sheet
 logs detail
 alive detail
+
+# ---- Real file operations: copy, move, merge (selection bar -> action strip -> sheets) ----
+# Long-press the first Pics tile to select it, then Copy (action strip is the second pill row).
+launch pics
+timeout 30 adb shell input swipe $((SW * 16 / 100)) $((SH * 22 / 100)) $((SW * 16 / 100)) $((SH * 22 / 100)) 1200 >/dev/null 2>&1
+sleep 2
+shot pics-select
+# Action strip: Select all | Move | Copy  (Copy pill centre ~54% across, ~17% down).
+timeout 30 adb shell input tap $((SW * 54 / 100)) $((SH * 17 / 100)) >/dev/null 2>&1
+sleep 2
+shot pics-dest
+# First destination folder row ("Movies", sorted first) sits ~54% down the screen.
+timeout 30 adb shell input tap $((SW * 50 / 100)) $((SH * 54 / 100)) >/dev/null 2>&1
+sleep 1
+shot pics-copied
+sleep 3
+step "images after copy: $(timeout 20 adb shell content query --uri content://media/external/images/media --projection _data 2>/dev/null | grep -c 'Row:')"
+alive pics
+
+# Move: select the first tile again, Move pill (~37% across), same first destination row.
+launch pics
+timeout 30 adb shell input swipe $((SW * 16 / 100)) $((SH * 22 / 100)) $((SW * 16 / 100)) $((SH * 22 / 100)) 1200 >/dev/null 2>&1
+sleep 2
+timeout 30 adb shell input tap $((SW * 37 / 100)) $((SH * 17 / 100)) >/dev/null 2>&1
+sleep 2
+shot pics-move-dest
+timeout 30 adb shell input tap $((SW * 50 / 100)) $((SH * 54 / 100)) >/dev/null 2>&1
+sleep 3
+shot pics-moved
+step "images after move: $(timeout 20 adb shell content query --uri content://media/external/images/media --projection _data 2>/dev/null | grep -c 'Row:')"
+logs pics-ops
+alive pics
+
+# Merge: two albums selected (long-press first card, tap second), Merge pill (~38% across),
+# confirm the prompt with the default name (right-hand Merge pill, ~72% across, ~85% down).
+launch albums
+timeout 30 adb shell input swipe $((SW * 26 / 100)) $((SH * 30 / 100)) $((SW * 26 / 100)) $((SH * 30 / 100)) 1200 >/dev/null 2>&1
+sleep 2
+timeout 30 adb shell input tap $((SW * 74 / 100)) $((SH * 30 / 100)) >/dev/null 2>&1
+sleep 2
+shot albums-select
+timeout 30 adb shell input tap $((SW * 38 / 100)) $((SH * 17 / 100)) >/dev/null 2>&1
+sleep 2
+shot albums-merge-prompt
+timeout 30 adb shell input tap $((SW * 72 / 100)) $((SH * 85 / 100)) >/dev/null 2>&1
+sleep 3
+shot albums-merged
+sleep 2
+timeout 30 adb shell ls /sdcard/Pictures > "$OUT/files-pictures.txt" 2>&1
+step "pictures folders after merge: $(tr '\n' ' ' < "$OUT/files-pictures.txt")"
+step "images after merge: $(timeout 20 adb shell content query --uri content://media/external/images/media --projection _data 2>/dev/null | grep -c 'Row:')"
+logs albums-ops
+alive albums
 
 # Settings overlay: gear-only pill opens this.
 launch settings

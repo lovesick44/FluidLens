@@ -35,7 +35,9 @@ data class GalleryPhoto(
     val date: LocalDate,
     val album: String,
     val width: Int,
-    val height: Int
+    val height: Int,
+    val path: String = "",
+    val fileName: String = ""
 ) {
     val monthKey: String get() = "%04d-%02d".format(date.year, date.monthValue)
     val monthLabel: String get() = date.month.name.lowercase().replaceFirstChar { it.uppercase() } + " " + date.year
@@ -51,10 +53,42 @@ data class GalleryVideo(
     val title: String,
     val album: String,
     val date: LocalDate,
-    val durationSec: Int
+    val durationSec: Int,
+    val path: String = "",
+    val fileName: String = ""
 ) {
     val durationLabel: String get() = formatDuration(durationSec)
     val key: String get() = uri.toString()
+}
+
+/**
+ * One real file on disk selected for a copy / move operation: its MediaStore [uri], its absolute
+ * file [path] and original [name] on disk (so clash renaming can keep the extension).
+ */
+@Immutable
+data class GalleryFile(
+    val id: Long,
+    val uri: Uri,
+    val path: String,
+    val name: String,
+    val album: String,
+    val isVideo: Boolean
+)
+
+fun GalleryPhoto.toFile(): GalleryFile =
+    GalleryFile(id, uri, path, fileName.ifEmpty { title }, album, isVideo = false)
+
+fun GalleryVideo.toFile(): GalleryFile =
+    GalleryFile(id, uri, path, fileName.ifEmpty { title }, album, isVideo = true)
+
+/** A destination folder shown in the move / copy picker. */
+@Immutable
+data class FolderOption(val path: String, val name: String, val count: Int)
+
+/** Parent folder path of a file path, or an empty string when unknown. */
+fun parentFolderOf(path: String): String {
+    val i = path.lastIndexOf('/')
+    return if (i > 0) path.substring(0, i) else ""
 }
 
 /** Formats seconds as m:ss. */
@@ -146,6 +180,7 @@ object GalleryRepository {
         val projection = arrayOf(
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.DATA,
             MediaStore.Images.Media.DATE_ADDED,
             MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
             MediaStore.Images.Media.WIDTH,
@@ -165,16 +200,20 @@ object GalleryRepository {
                 val bucketCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
                 val wCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
                 val hCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
+                val pathCol = c.getColumnIndex(MediaStore.Images.Media.DATA)
                 while (c.moveToNext()) {
                     val id = c.getLong(idCol)
+                    val rawName = c.getString(nameCol) ?: ""
                     out += GalleryPhoto(
                         id = id,
                         uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id),
-                        title = cleanTitle(c.getString(nameCol)),
+                        title = cleanTitle(rawName),
                         date = dateOf(c.getLong(dateCol)),
                         album = c.getString(bucketCol) ?: "Gallery",
                         width = c.getInt(wCol),
-                        height = c.getInt(hCol)
+                        height = c.getInt(hCol),
+                        path = if (pathCol >= 0) c.getString(pathCol) ?: "" else "",
+                        fileName = rawName
                     )
                 }
             }
@@ -188,6 +227,7 @@ object GalleryRepository {
         val projection = arrayOf(
             MediaStore.Video.Media._ID,
             MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.DATA,
             MediaStore.Video.Media.DATE_ADDED,
             MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
             MediaStore.Video.Media.DURATION
@@ -205,15 +245,19 @@ object GalleryRepository {
                 val dateCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
                 val bucketCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
                 val durCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+                val pathCol = c.getColumnIndex(MediaStore.Video.Media.DATA)
                 while (c.moveToNext()) {
                     val id = c.getLong(idCol)
+                    val rawName = c.getString(nameCol) ?: ""
                     out += GalleryVideo(
                         id = id,
                         uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id),
-                        title = cleanTitle(c.getString(nameCol)),
+                        title = cleanTitle(rawName),
                         album = c.getString(bucketCol) ?: "Videos",
                         date = dateOf(c.getLong(dateCol)),
-                        durationSec = (c.getLong(durCol) / 1000L).toInt()
+                        durationSec = (c.getLong(durCol) / 1000L).toInt(),
+                        path = if (pathCol >= 0) c.getString(pathCol) ?: "" else "",
+                        fileName = rawName
                     )
                 }
             }

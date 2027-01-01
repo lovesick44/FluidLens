@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -54,6 +56,8 @@ import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
+import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import kotlinx.coroutines.delay
@@ -69,7 +73,9 @@ fun PhotoDetailScreen(
     tones: ToneStore,
     spec: GlassSpec,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onNext: () -> Unit = {},
+    onPrev: () -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
     val tone = tones[photo.key]
@@ -85,10 +91,22 @@ fun PhotoDetailScreen(
     val imageOffsetY = 90.dp * (1f - p)
 
     var chromeVisible by remember(photo.id) { mutableStateOf(true) }
-    LaunchedEffect(photo.id) {
+    // Slideshow persists across photos (keyed to the overlay, not the photo id).
+    var slideshow by remember { mutableStateOf(false) }
+    // Chrome auto-hides after a moment, except while a slideshow is playing: controls stay up.
+    LaunchedEffect(photo.id, slideshow) {
         chromeVisible = true
-        delay(2800)
-        chromeVisible = false
+        if (!slideshow) {
+            delay(2800)
+            chromeVisible = false
+        }
+    }
+    // Slideshow: advance to the next photo every 3 seconds; the overlay wraps around.
+    LaunchedEffect(slideshow, photo.id) {
+        if (slideshow) {
+            delay(3000)
+            onNext()
+        }
     }
 
     var sheetOpen by remember(photo.id) { mutableStateOf(false) }
@@ -205,6 +223,77 @@ fun PhotoDetailScreen(
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1
                         )
+                    }
+                }
+            }
+        }
+
+        // Bottom glass chrome: previous / slideshow play-pause / next; auto-hides with the top.
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(FluidMotion.standard<Float>()) +
+                slideInVertically(animationSpec = FluidMotion.pour<androidx.compose.ui.unit.IntOffset>()) { it },
+            exit = fadeOut(FluidMotion.standard<Float>()) +
+                slideOutVertically(animationSpec = FluidMotion.standard<androidx.compose.ui.unit.IntOffset>()) { it },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Row(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = 18.dp)
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LiquidSurface(
+                    modifier = Modifier.size(52.dp),
+                    radius = 26.dp,
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = tone.average,
+                    castShadow = false,
+                    onClick = onPrev
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("‹", color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+                LiquidSurface(
+                    modifier = Modifier.height(56.dp),
+                    radius = 28.dp,
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = tone.average,
+                    castShadow = false,
+                    onClick = { slideshow = !slideshow },
+                    contentPadding = PaddingValues(horizontal = 18.dp)
+                ) {
+                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                        Canvas(Modifier.size(16.dp)) {
+                            if (slideshow) drawPauseGlyph(colors.ink, 1.8.dp.toPx()) else drawPlayGlyph(colors.ink, 1.8.dp.toPx())
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (slideshow) "Slideshow on" else "Slideshow",
+                            color = colors.ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                LiquidSurface(
+                    modifier = Modifier.size(52.dp),
+                    radius = 26.dp,
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = tone.average,
+                    castShadow = false,
+                    onClick = onNext
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("›", color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }

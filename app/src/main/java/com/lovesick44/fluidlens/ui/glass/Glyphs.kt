@@ -206,3 +206,22 @@ fun DrawScope.drawBackGlyph(tint: Color, stroke: Float) {
     }
     drawPath(path, tint, style = sw)
 }
+
+fun DrawScope.drawCloseGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.22f, h * 0.22f), Offset(w * 0.78f, h * 0.78f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.78f, h * 0.22f), Offset(w * 0.22f, h * 0.78f), strokeWidth = stroke, cap = StrokeCap.Round)
+}
+
+fun DrawScope.drawCheckGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val path = Path().apply {
+        moveTo(w * 0.24f, h * 0.52f)
+        lineTo(w * 0.43f, h * 0.70f)
+        lineTo(w * 0.78f, h * 0.30f)
+    }
+    drawPath(path, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}

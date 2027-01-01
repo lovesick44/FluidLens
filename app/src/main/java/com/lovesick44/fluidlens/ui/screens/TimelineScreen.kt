@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,10 +55,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lovesick44.fluidlens.data.FolderOption
+import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryPhoto
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.sceneBrush
+import com.lovesick44.fluidlens.data.toFile
 import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
@@ -88,11 +92,22 @@ fun TimelineScreen(
     onOpen: (GalleryPhoto, Int) -> Unit,
     modifier: Modifier = Modifier,
     onSearch: () -> Unit = {},
-    onSettings: () -> Unit = {}
+    onSettings: () -> Unit = {},
+    folders: List<FolderOption> = emptyList(),
+    allFilesGranted: Boolean = false,
+    onRequestAllFiles: () -> Unit = {},
+    onTransfer: (List<GalleryFile>, String, TransferMode) -> Unit = { _, _, _ -> }
 ) {
     val colors = LocalFluidColors.current
     var filterAlbum by remember { mutableStateOf<String?>(null) }
     var filterOpen by remember { mutableStateOf(false) }
+    // Selection: long-press selects, tap toggles while anything is selected, tap opens otherwise.
+    val selected = remember { mutableStateListOf<Long>() }
+    var sheetMode by remember { mutableStateOf<TransferMode?>(null) }
+    val selecting = selected.isNotEmpty()
+    val selectedFiles = remember(selected.toList(), photos) {
+        photos.filter { selected.contains(it.id) }.map { it.toFile() }
+    }
     val albums = remember(photos) { photos.map { it.album }.distinct() }
     val filtered = remember(photos, filterAlbum) {
         if (filterAlbum == null) photos else photos.filter { it.album == filterAlbum }
@@ -141,7 +156,12 @@ fun TimelineScreen(
             state = gridState,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(start = 12.dp, end = 42.dp, top = topInset, bottom = bottomInset),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 42.dp,
+                top = if (selecting) topInset + 44.dp else topInset,
+                bottom = bottomInset
+            ),
             modifier = Modifier.fillMaxSize()
         ) {
             if (rows.isEmpty()) {
@@ -168,15 +188,31 @@ fun TimelineScreen(
                     val photo = row.photo ?: return@itemsIndexed
                     val interaction = remember(photo.id) { MutableInteractionSource() }
                     val tone = tones[photo.key]
+                    val isSelected = selected.contains(photo.id)
+                    val toggle = {
+                        if (isSelected) selected.remove(photo.id)
+                        else if (!selected.contains(photo.id)) selected.add(photo.id)
+                    }
                     Box(
                         Modifier
                             .height(112.dp)
                             .fillMaxWidth()
+                            .graphicsLayer {
+                                val s = if (isSelected) 0.93f else 1f
+                                scaleX = s
+                                scaleY = s
+                            }
                             .squircle(22.dp)
                             .combinedClickable(
                                 interactionSource = interaction,
                                 indication = null,
-                                onClick = { onOpen(photo, row.photoIndex) }
+                                onClick = {
+                                    if (selecting) toggle() else onOpen(photo, row.photoIndex)
+                                },
+                                onLongClick = {
+                                    filterOpen = false
+                                    toggle()
+                                }
                             )
                     ) {
                         GalleryImage(
@@ -185,28 +221,74 @@ fun TimelineScreen(
                             modifier = Modifier.fillMaxSize(),
                             placeholder = tone.average
                         )
+                        if (isSelected) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                            ) {
+                                GlassCheckBead(
+                                    spec = spec,
+                                    backdrop = backdrop,
+                                    contentAverage = tone.average
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Top bar: month title pill + filter / search / gear icon pills.
-        ScreenTopBar(
-            title = visibleMonth.ifEmpty { "Pics" },
-            subtitle = filtered.size.toString(),
-            spec = spec,
-            backdrop = backdrop,
-            contentAverage = barAvg,
-            modifier = Modifier.align(Alignment.TopCenter),
-            onSearch = onSearch,
-            filterActive = filterAlbum != null,
-            onFilter = { filterOpen = !filterOpen },
-            onSettings = onSettings
-        )
+        // Top bar: month title pill + filter / search / gear icon pills. While selecting, the
+        // bar swaps to a "N selected" pill and an action strip (Select all / Move / Copy).
+        if (selecting) {
+            SelectionTopBar(
+                count = selected.size,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = barAvg,
+                modifier = Modifier.align(Alignment.TopCenter),
+                onCancel = { selected.clear() }
+            )
+            val allSelected = filtered.isNotEmpty() && filtered.all { selected.contains(it.id) }
+            SelectionActionStrip(
+                actions = listOf(
+                    (if (allSelected) "Clear all" else "Select all") to {
+                        if (allSelected) {
+                            val visibleIds = filtered.map { it.id }.toSet()
+                            selected.removeAll { it in visibleIds }
+                        } else {
+                            filtered.forEach { if (!selected.contains(it.id)) selected.add(it.id) }
+                        }
+                    },
+                    "Move" to { if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE },
+                    "Copy" to { if (selected.isNotEmpty()) sheetMode = TransferMode.COPY }
+                ),
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = barAvg,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topInset - 6.dp)
+            )
+        } else {
+            ScreenTopBar(
+                title = visibleMonth.ifEmpty { "Pics" },
+                subtitle = filtered.size.toString(),
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = barAvg,
+                modifier = Modifier.align(Alignment.TopCenter),
+                onSearch = onSearch,
+                filterActive = filterAlbum != null,
+                onFilter = { filterOpen = !filterOpen },
+                onSettings = onSettings
+            )
+        }
 
         // Filter chip sheet: slides out from under the top bar, pill chips per album.
         AnimatedVisibility(
-            visible = filterOpen,
+            visible = filterOpen && !selecting,
             enter = fadeIn(FluidMotion.standard<Float>()) +
                 slideInVertically(animationSpec = FluidMotion.pour<IntOffset>()) { -it / 2 },
             exit = fadeOut(FluidMotion.standard<Float>()) +
@@ -268,13 +350,14 @@ fun TimelineScreen(
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
+                .graphicsLayer { alpha = if (selecting) 0f else 1f }
                 .padding(top = topInset, bottom = bottomInset, end = 8.dp)
                 .width(30.dp)
                 .fillMaxSize()
                 .pointerInput(filtered) {
                     detectDragGestures(
                         onDragStart = { start ->
-                            if (filtered.isEmpty()) return@detectDragGestures
+                            if (selecting || filtered.isEmpty()) return@detectDragGestures
                             val usable = size.height - 40
                             val frac = ((start.y - 20f) / usable).coerceIn(0f, 1f)
                             scrubProgress = frac
@@ -284,7 +367,7 @@ fun TimelineScreen(
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            if (filtered.isEmpty()) return@detectDragGestures
+                            if (selecting || filtered.isEmpty()) return@detectDragGestures
                             val usable = size.height - 40
                             val frac = ((change.position.y - 20f) / usable).coerceIn(0f, 1f)
                             scrubProgress = frac
@@ -350,7 +433,7 @@ fun TimelineScreen(
         }
 
         // Magnifier bubble: shows the photo under the finger, scaled by drag velocity.
-        if (scrubIndex in filtered.indices) {
+        if (!selecting && scrubIndex in filtered.indices) {
             val photo = filtered[scrubIndex]
             val tone = tones[photo.key]
             val bubbleBackdrop = remember(tone) { sceneBackdrop(tone.brush()) }
@@ -384,6 +467,29 @@ fun TimelineScreen(
                     )
                 }
             }
+        }
+
+        // Destination picker for real copy / move of the selected photos.
+        val mode = sheetMode
+        if (mode != null) {
+            DestinationSheet(
+                mode = mode,
+                count = selectedFiles.size,
+                folders = folders,
+                excludedPaths = emptySet(),
+                allFilesGranted = allFilesGranted,
+                onRequestAllFiles = onRequestAllFiles,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = barAvg,
+                onPick = { path ->
+                    val files = selectedFiles
+                    sheetMode = null
+                    selected.clear()
+                    onTransfer(files, path, mode)
+                },
+                onDismiss = { sheetMode = null }
+            )
         }
     }
 }
