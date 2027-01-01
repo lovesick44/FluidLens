@@ -305,7 +305,12 @@ object ExifEraser {
                                 out.write(0xE0)
                                 out.write(0x00)
                                 out.write(0x10)
-                                out.write(src, payload, 14)
+                                out.write(src, payload, 12)
+                                // No thumbnail data follows, so the thumbnail dimensions must be 0,0
+                                // too — a header claiming a 2x2 thumbnail with no pixels after it
+                                // is malformed and some decoders reject it.
+                                out.write(0x00)
+                                out.write(0x00)
                             }
                         }
                         i = segEnd
