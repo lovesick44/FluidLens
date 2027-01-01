@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -109,20 +111,20 @@ fun MomentsScreen(
                     months.forEach { (label: String, key: String) ->
                         val isOn = key == activeMonth
                         LiquidSurface(
-                            modifier = Modifier.height(42.dp),
-                            radius = 21.dp,
+                            modifier = Modifier.height(34.dp),
+                            radius = 17.dp,
                             spec = spec,
                             backdrop = backdrop,
                             contentAverage = monthAvg,
                             castShadow = false,
                             onClick = { selectedMonth = key },
-                            contentPadding = PaddingValues(horizontal = 16.dp)
+                            contentPadding = PaddingValues(horizontal = 13.dp)
                         ) {
                             Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = (if (isOn) "\u2713 " else "") + label,
                                     color = colors.ink,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = if (isOn) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
                                     softWrap = false
@@ -131,48 +133,56 @@ fun MomentsScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
 
                 // ---- "This month in colour" card ----
                 LiquidSurface(
                     modifier = Modifier.fillMaxWidth(),
-                    radius = 36.dp,
+                    radius = 28.dp,
                     spec = spec,
                     backdrop = monthBackdrop,
                     contentAverage = monthAvg,
-                    contentPadding = PaddingValues(20.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
                 ) {
                     Column(Modifier.fillMaxWidth()) {
                         Text(
                             text = "THIS MONTH IN COLOUR",
                             color = colors.inkSoft,
-                            fontSize = 10.sp,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.6.sp
+                            letterSpacing = 1.5.sp
                         )
-                        Spacer(Modifier.height(14.dp))
-                        // One colour pill per album that appears in the month.
+                        Spacer(Modifier.height(10.dp))
+                        // One glossy colour droplet per album that appears in the month.
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             swatches.forEach { col ->
                                 Box(
                                     Modifier
                                         .weight(1f)
-                                        .height(54.dp)
-                                        .squircle(27.dp)
+                                        .height(28.dp)
+                                        .squircle(14.dp)
                                         .background(col)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    Color.White.copy(alpha = 0.42f),
+                                                    Color.White.copy(alpha = 0.0f)
+                                                )
+                                            )
+                                        )
                                 )
                             }
                         }
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
                         Text(
                             text = monthPhotos.size.toString() + " photos  \u00B7  " +
                                 albumGroups.size.toString() + " albums  \u00B7  shades " +
                                 swatches.size.toString(),
                             color = colors.inkSoft,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -207,8 +217,8 @@ fun MomentsScreen(
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .height(172.dp)
-                                .squircle(34.dp)
+                                .height(156.dp)
+                                .squircle(28.dp)
                                 .combinedClickable(
                                     interactionSource = interaction,
                                     indication = null,
@@ -221,59 +231,36 @@ fun MomentsScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 placeholder = coverTone.average
                             )
-                            // Photo-count pill, top-right.
-                            LiquidSurface(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(12.dp)
-                                    .height(32.dp),
-                                radius = 16.dp,
-                                spec = spec,
-                                backdrop = cardBackdrop,
-                                contentAverage = coverTone.average,
-                                castShadow = false,
-                                contentPadding = PaddingValues(horizontal = 12.dp)
-                            ) {
-                                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = albumPhotos.size.toString() +
-                                            (if (albumPhotos.size == 1) " photo" else " photos"),
-                                        color = colors.ink,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                            // Moment caption pill, bottom-left, refracting the cover.
+                            // Compact single-line caption pill, bottom-left, refracting the cover.
                             LiquidSurface(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
-                                    .padding(12.dp)
-                                    .height(62.dp),
-                                radius = 31.dp,
+                                    .padding(10.dp)
+                                    .height(26.dp),
+                                radius = 13.dp,
                                 spec = spec,
                                 backdrop = cardBackdrop,
                                 contentAverage = coverTone.average,
                                 castShadow = false,
                                 onClick = { onOpen(cover, coverIndex) },
-                                contentPadding = PaddingValues(horizontal = 18.dp)
+                                contentPadding = PaddingValues(horizontal = 11.dp)
                             ) {
-                                Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = album,
                                         color = colors.ink,
-                                        fontSize = 14.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         softWrap = false
                                     )
+                                    Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = albumPhotos.size.toString() +
                                             (if (albumPhotos.size == 1) " photo" else " photos") +
                                             "  \u00B7  " + moodOf(coverTone.average),
                                         color = colors.inkSoft,
-                                        fontSize = 11.sp,
+                                        fontSize = 9.sp,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 1,
                                         softWrap = false

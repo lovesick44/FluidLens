@@ -9,9 +9,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,8 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -134,13 +140,19 @@ fun PhotoDetailScreen(
     var sheetOpen by remember(photo.id) { mutableStateOf(false) }
     var dragX by remember(photo.id) { mutableFloatStateOf(0f) }
     var dragY by remember(photo.id) { mutableFloatStateOf(0f) }
+    // Zoom: pinch with two fingers, double-tap to toggle 1x / 2.2x, drag to pan while zoomed.
+    var zoom by remember(photo.id) { mutableFloatStateOf(1f) }
+    var panX by remember(photo.id) { mutableFloatStateOf(0f) }
+    var panY by remember(photo.id) { mutableFloatStateOf(0f) }
+    var boxW by remember { mutableIntStateOf(0) }
+    var boxH by remember { mutableIntStateOf(0) }
+    var lastTapMs by remember(photo.id) { mutableLongStateOf(0L) }
     val sheetProgress by animateFloatAsState(
         targetValue = if (sheetOpen) 1f else 0f,
         animationSpec = FluidMotion.pour(),
         label = "sheetPour"
     )
     val backdrop = remember(tone) { sceneBackdrop(tone.brush()) }
-    val tapInteraction = remember(photo.id) { MutableInteractionSource() }
 
     Box(
         modifier = modifier
@@ -151,18 +163,91 @@ fun PhotoDetailScreen(
                 )
             )
     ) {
-        // Edge-to-edge photo. Horizontal drag moves to the next / previous photo; vertical drag
-        // opens the info sheet (up) or closes it / dismisses (down). A tap toggles the chrome.
+        // Edge-to-edge photo with one unified gesture handler:
+        //  - pinch with two fingers to zoom (1x..5x), drag to pan while zoomed
+        //  - double-tap toggles 1x / 2.2x zoom
+        //  - single-finger swipe left / right = next / previous photo (when at 1x)
+        //  - swipe up opens the info sheet, swipe down closes it or dismisses (when at 1x)
+        //  - tap toggles the auto-hiding chrome
         Box(
             Modifier
                 .fillMaxSize()
+                .onSizeChanged {
+                    boxW = it.width
+                    boxH = it.height
+                }
                 .pointerInput(photo.id) {
-                    detectDragGestures(
-                        onDragStart = {
-                            dragX = 0f
-                            dragY = 0f
-                        },
-                        onDragEnd = {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var dx = 0f
+                        var dy = 0f
+                        var moved = false
+                        var multi = false
+                        var wasMulti = false
+                        var pinchStartZoom = zoom
+                        var event: PointerEvent
+                        do {
+                            event = awaitPointerEvent()
+                            val pressed = event.changes.count { it.pressed }
+                            if (pressed >= 2) {
+                                multi = true
+                                moved = true
+                                if (!wasMulti) {
+                                    wasMulti = true
+                                    pinchStartZoom = zoom
+                                }
+                                val z = (pinchStartZoom * event.calculateZoom()).coerceIn(1f, 5f)
+                                zoom = z
+                                val pan = event.calculatePan()
+                                if (z > 1f) {
+                                    val maxX = (boxW * (z - 1f)) / 2f
+                                    val maxY = (boxH * (z - 1f)) / 2f
+                                    panX = (panX + pan.x).coerceIn(-maxX, maxX)
+                                    panY = (panY + pan.y).coerceIn(-maxY, maxY)
+                                } else {
+                                    panX = 0f
+                                    panY = 0f
+                                }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            } else if (pressed == 1 && !multi) {
+                                val change = event.changes.first { it.pressed }
+                                val delta = change.positionChange()
+                                dx += delta.x
+                                dy += delta.y
+                                if (abs(dx) > 14f || abs(dy) > 14f) moved = true
+                                if (zoom > 1f) {
+                                    moved = true
+                                    val maxX = (boxW * (zoom - 1f)) / 2f
+                                    val maxY = (boxH * (zoom - 1f)) / 2f
+                                    panX = (panX + delta.x).coerceIn(-maxX, maxX)
+                                    panY = (panY + delta.y).coerceIn(-maxY, maxY)
+                                    change.consume()
+                                } else if (moved) {
+                                    dragX = (dragX + delta.x).coerceIn(-360f, 360f)
+                                    dragY = (dragY + delta.y).coerceIn(-420f, 260f)
+                                    change.consume()
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+                        if (!moved) {
+                            val now = down.uptimeMillis
+                            if (now - lastTapMs in 0..320) {
+                                lastTapMs = 0L
+                                if (zoom > 1f) {
+                                    zoom = 1f
+                                    panX = 0f
+                                    panY = 0f
+                                } else {
+                                    zoom = 2.2f
+                                    panX = 0f
+                                    panY = 0f
+                                }
+                            } else {
+                                lastTapMs = now
+                                chromeVisible = !chromeVisible
+                                if (chromeVisible) chromeTick++
+                            }
+                        } else if (!multi && zoom <= 1f) {
                             if (abs(dragX) > abs(dragY) && abs(dragX) > 90f) {
                                 if (dragX < 0f) goNext() else goPrev()
                             } else if (dragY < -110f) {
@@ -172,32 +257,20 @@ fun PhotoDetailScreen(
                             }
                             dragX = 0f
                             dragY = 0f
-                        },
-                        onDragCancel = {
+                        }
+                        if (zoom <= 1f) {
                             dragX = 0f
                             dragY = 0f
-                        },
-                        onDrag = { change, amount ->
-                            change.consume()
-                            dragX = (dragX + amount.x).coerceIn(-360f, 360f)
-                            dragY = (dragY + amount.y).coerceIn(-420f, 260f)
                         }
-                    )
+                    }
                 }
                 .graphicsLayer {
-                    scaleX = imageScale
-                    scaleY = imageScale
-                    translationX = slideX.value + dragX * 0.4f
-                    translationY = with(density) { imageOffsetY.toPx() } + dragY * 0.25f
+                    scaleX = imageScale * zoom
+                    scaleY = imageScale * zoom
+                    translationX = if (zoom > 1f) panX else slideX.value + dragX * 0.4f
+                    translationY = with(density) { imageOffsetY.toPx() } +
+                        (if (zoom > 1f) panY else dragY * 0.25f)
                 }
-                .combinedClickable(
-                    interactionSource = tapInteraction,
-                    indication = null,
-                    onClick = {
-                        chromeVisible = !chromeVisible
-                        if (chromeVisible) chromeTick++
-                    }
-                )
         ) {
             GalleryImage(
                 model = photo.uri,

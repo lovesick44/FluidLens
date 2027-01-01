@@ -58,6 +58,7 @@ import com.lovesick44.fluidlens.ui.glass.PourAnimatedContent
 import com.lovesick44.fluidlens.ui.glass.dialed
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.screens.AlbumsScreen
+import com.lovesick44.fluidlens.ui.screens.AllFilesPrompt
 import com.lovesick44.fluidlens.ui.screens.GalleryGate
 import com.lovesick44.fluidlens.ui.screens.HomeScreen
 import com.lovesick44.fluidlens.ui.screens.MomentsScreen
@@ -65,6 +66,7 @@ import com.lovesick44.fluidlens.ui.screens.PhotoDetailScreen
 import com.lovesick44.fluidlens.ui.screens.SearchScreen
 import com.lovesick44.fluidlens.ui.screens.SettingsScreen
 import com.lovesick44.fluidlens.ui.screens.TimelineScreen
+import com.lovesick44.fluidlens.ui.screens.TrashScreen
 import com.lovesick44.fluidlens.ui.screens.TransferMode
 import com.lovesick44.fluidlens.ui.screens.VideoPlayerScreen
 import com.lovesick44.fluidlens.ui.screens.VideosScreen
@@ -156,8 +158,11 @@ private fun AppScaffold(
     var videos by remember { mutableStateOf<List<GalleryVideo>>(emptyList()) }
     val tones = remember { ToneStore() }
     val tonedKeys = remember { mutableSetOf<String>() }
-    // Bumped after every real disk operation (copy / move / merge) to reload the gallery.
+    // Bumped after every real disk operation (copy / move / merge / trash) to reload the gallery.
     var refreshTick by remember { mutableIntStateOf(0) }
+    // Trash viewer overlay + the one-time ask for All files access once media access is granted.
+    var trashOpen by remember { mutableStateOf(false) }
+    var allFilesPromptDone by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(access, imagesAccess, videosAccess, refreshTick) {
         if (access) {
@@ -233,9 +238,9 @@ private fun AppScaffold(
             }
         }
     }
-    val overlayVisible = opened != null || settingsOpen || searchOpen || playingVideo != null
+    val overlayVisible = opened != null || settingsOpen || searchOpen || trashOpen || playingVideo != null
 
-    // ---- Real copy / move / merge on disk: toast the outcome, then reload the gallery ----
+    // ---- Real copy / move / merge / trash on disk: toast the outcome, then reload the gallery ----
     val resetDetail: () -> Unit = { refreshTick++ }
     val onTransferFiles: (List<GalleryFile>, String, TransferMode) -> Unit = { files, destPath, mode ->
         runTransferOp(
@@ -246,6 +251,16 @@ private fun AppScaffold(
         ) {
             if (mode == TransferMode.MOVE) GalleryOps.moveFiles(context, files, destPath)
             else GalleryOps.copyFiles(context, files, destPath)
+        }
+    }
+    // Trash: moves the real files into the app's trash folder; needs All files access.
+    val onTrashFiles: (List<GalleryFile>) -> Unit = { files ->
+        if (!allFilesGranted) {
+            requestAllFiles()
+        } else {
+            runTransferOp(scope = scope, context = context, verb = "Trashed", onDone = resetDetail) {
+                com.lovesick44.fluidlens.data.TrashStore.trash(context, files)
+            }
         }
     }
     val onTransferFolders: (List<String>, String, TransferMode) -> Unit = { sources, destPath, mode ->
@@ -295,7 +310,8 @@ private fun AppScaffold(
     BackHandler(enabled = opened == null && playingVideo != null) { playingVideo = null }
     BackHandler(enabled = opened == null && playingVideo == null && searchOpen) { searchOpen = false }
     BackHandler(enabled = opened == null && playingVideo == null && !searchOpen && settingsOpen) { settingsOpen = false }
-    BackHandler(enabled = opened == null && playingVideo == null && !searchOpen && !settingsOpen && tab != DockTab.HOME) {
+    BackHandler(enabled = opened == null && playingVideo == null && !searchOpen && !settingsOpen && trashOpen) { trashOpen = false }
+    BackHandler(enabled = opened == null && playingVideo == null && !searchOpen && !settingsOpen && !trashOpen && tab != DockTab.HOME) {
         tab = DockTab.HOME
     }
 
@@ -316,6 +332,7 @@ private fun AppScaffold(
                     onNavigate = { target: DockTab -> tab = target },
                     onSearch = { searchOpen = true },
                     onSettings = { settingsOpen = true },
+                    onTrash = { trashOpen = true },
                     modifier = Modifier.fillMaxSize()
                 )
                 DockTab.PICS -> TimelineScreen(
@@ -329,6 +346,7 @@ private fun AppScaffold(
                     allFilesGranted = allFilesGranted,
                     onRequestAllFiles = requestAllFiles,
                     onTransfer = onTransferFiles,
+                    onTrash = onTrashFiles,
                     modifier = Modifier.fillMaxSize()
                 )
                 DockTab.VIDEOS -> VideosScreen(
@@ -347,6 +365,7 @@ private fun AppScaffold(
                     allFilesGranted = allFilesGranted,
                     onRequestAllFiles = requestAllFiles,
                     onTransfer = onTransferFiles,
+                    onTrash = onTrashFiles,
                     modifier = Modifier.fillMaxSize()
                 )
                 DockTab.ALBUMS -> AlbumsScreen(
@@ -363,6 +382,7 @@ private fun AppScaffold(
                     onRequestAllFiles = requestAllFiles,
                     onTransferFolders = onTransferFolders,
                     onMerge = onMergeFolders,
+                    onTrash = onTrashFiles,
                     modifier = Modifier.fillMaxSize()
                 )
                 DockTab.MOMENTS -> MomentsScreen(
@@ -429,6 +449,34 @@ private fun AppScaffold(
                 allFilesGranted = allFilesGranted,
                 onRequestAllFiles = requestAllFiles,
                 modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Trash viewer overlay (opened from the bin circle on Home).
+        AnimatedVisibility(
+            visible = trashOpen,
+            enter = fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()) +
+                slideInVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.pour<androidx.compose.ui.unit.IntOffset>()) { it / 8 },
+            exit = fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>()) +
+                slideOutVertically(animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.standard<androidx.compose.ui.unit.IntOffset>()) { it / 10 }
+        ) {
+            TrashScreen(
+                spec = spec,
+                onBack = { trashOpen = false },
+                onChanged = { refreshTick++ },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Ask once for All files access (manage media) when media access is already granted.
+        if (!allFilesGranted && !allFilesPromptDone) {
+            AllFilesPrompt(
+                onAllow = {
+                    allFilesPromptDone = true
+                    requestAllFiles()
+                },
+                onDismiss = { allFilesPromptDone = true },
+                spec = spec
             )
         }
 

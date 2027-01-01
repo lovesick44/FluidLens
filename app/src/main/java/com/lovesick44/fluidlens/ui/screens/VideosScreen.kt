@@ -13,8 +13,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -33,21 +34,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed as columnItemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,8 +63,11 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +102,7 @@ import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipNextGlyph
+import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
@@ -118,9 +127,14 @@ fun VideosScreen(
     folders: List<FolderOption> = emptyList(),
     allFilesGranted: Boolean = false,
     onRequestAllFiles: () -> Unit = {},
-    onTransfer: (List<GalleryFile>, String, TransferMode) -> Unit = { _, _, _ -> }
+    onTransfer: (List<GalleryFile>, String, TransferMode) -> Unit = { _, _, _ -> },
+    onTrash: (List<GalleryFile>) -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
+    // Layout: grid or list, and the grid column count (2..5) chosen in the layout sheet.
+    var listMode by rememberSaveable { mutableStateOf(false) }
+    var gridCols by rememberSaveable { mutableIntStateOf(3) }
+    var layoutOpen by remember { mutableStateOf(false) }
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
     val backdropColors = videos.take(9).map { tones[it.key].average }
@@ -151,8 +165,54 @@ fun VideosScreen(
     }
 
     Box(modifier.fillMaxSize()) {
+        if (listMode) {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topInset, bottom = bottomInset),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                if (shown.isEmpty()) {
+                    item(key = "empty") {
+                        EmptyNote(
+                            title = "No videos to pour",
+                            body = if (onAllowVideos != null) {
+                                "Video access is off, so clips on this device cannot be shown yet. Allow it and they will appear here as glass-framed posters."
+                            } else {
+                                "Videos recorded or saved on this device will appear here as glass-framed posters."
+                            },
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = colors.rimBase,
+                            actionLabel = if (onAllowVideos != null) "Allow video access" else null,
+                            onAction = onAllowVideos
+                        )
+                    }
+                }
+                columnItemsIndexed(shown, key = { _, video -> video.id }) { _, video ->
+                    val tone = tones[video.key]
+                    val isSelected = selected.contains(video.id)
+                    val toggle = {
+                        if (isSelected) selected.remove(video.id)
+                        else if (!selected.contains(video.id)) selected.add(video.id)
+                    }
+                    MediaListRow(
+                        model = video.uri,
+                        isVideo = true,
+                        title = video.title,
+                        meta = video.album + "  \u00B7  " + video.durationLabel + "  \u00B7  " + video.date.toString(),
+                        selected = isSelected,
+                        placeholder = tone.average,
+                        contentAverage = tone.average,
+                        spec = spec,
+                        backdrop = backdrop,
+                        onClick = { if (selecting) toggle() else onPlay(video) },
+                        onLongClick = { toggle() }
+                    )
+                }
+            }
+        } else {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Fixed(gridCols),
             contentPadding = PaddingValues(
                 start = 12.dp,
                 end = 12.dp,
@@ -164,7 +224,7 @@ fun VideosScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             if (shown.isEmpty()) {
-                item(key = "empty", span = { GridItemSpan(3) }) {
+                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                     EmptyNote(
                         title = "No videos to pour",
                         body = if (onAllowVideos != null) {
@@ -227,9 +287,10 @@ fun VideosScreen(
                 }
             }
         }
+        }
 
         if (selecting) {
-            val allSelected = videos.isNotEmpty() && videos.all { selected.contains(it.id) }
+            val allSelected = shown.isNotEmpty() && shown.all { selected.contains(it.id) }
             SelectionTopBar(
                 count = selected.size,
                 actions = listOf(
@@ -237,7 +298,7 @@ fun VideosScreen(
                         if (allSelected) {
                             selected.clear()
                         } else {
-                            videos.forEach { if (!selected.contains(it.id)) selected.add(it.id) }
+                            shown.forEach { if (!selected.contains(it.id)) selected.add(it.id) }
                         }
                     },
                     SelectionAction({ tint, sw -> drawMoveGlyph(tint, sw) }) {
@@ -245,6 +306,13 @@ fun VideosScreen(
                     },
                     SelectionAction({ tint, sw -> drawCopyGlyph(tint, sw) }) {
                         if (selected.isNotEmpty()) sheetMode = TransferMode.COPY
+                    },
+                    SelectionAction({ tint, sw -> drawTrashGlyph(tint, sw) }) {
+                        val files = selectedFiles
+                        if (files.isNotEmpty()) {
+                            selected.clear()
+                            if (allFilesGranted) onTrash(files) else onRequestAllFiles()
+                        }
                     }
                 ),
                 spec = spec,
@@ -266,11 +334,19 @@ fun VideosScreen(
                 onSort = {
                     sortOpen = !sortOpen
                     filterOpen = false
+                    layoutOpen = false
                 },
                 filterActive = filterAlbum != null,
                 onFilter = {
                     filterOpen = !filterOpen
                     sortOpen = false
+                    layoutOpen = false
+                },
+                layoutActive = listMode || gridCols != 3,
+                onLayout = {
+                    layoutOpen = !layoutOpen
+                    sortOpen = false
+                    filterOpen = false
                 }
             )
         }
@@ -292,7 +368,7 @@ fun VideosScreen(
             chips
         }
         TopChipSheet(
-            visible = filterOpen && !selecting && !sortOpen,
+            visible = filterOpen && !selecting && !sortOpen && !layoutOpen,
             chips = filterChips,
             spec = spec,
             backdrop = backdrop,
@@ -309,10 +385,23 @@ fun VideosScreen(
             }
         }
         TopChipSheet(
-            visible = sortOpen && !selecting && !filterOpen,
+            visible = sortOpen && !selecting && !filterOpen && !layoutOpen,
             chips = sortChips,
             spec = spec,
             backdrop = backdrop,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+
+        // Layout sheet: Grid / List mode plus 2-5 column grid size presets.
+        TopLayoutSheet(
+            visible = layoutOpen && !selecting && !sortOpen && !filterOpen,
+            listMode = listMode,
+            columns = gridCols,
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = barAvg,
+            onMode = { listMode = it },
+            onColumns = { gridCols = it },
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
@@ -403,6 +492,19 @@ fun VideoPlayerScreen(
         }
     }
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+
+    // Zoom: pinch with two fingers, double-tap toggles 1x / 2x, drag to pan while zoomed.
+    var zoom by remember(video.id) { mutableFloatStateOf(1f) }
+    var panX by remember(video.id) { mutableFloatStateOf(0f) }
+    var panY by remember(video.id) { mutableFloatStateOf(0f) }
+    var boxW by remember { mutableIntStateOf(0) }
+    var boxH by remember { mutableIntStateOf(0) }
+    var lastTapMs by remember(video.id) { mutableLongStateOf(0L) }
+    LaunchedEffect(index) {
+        zoom = 1f
+        panX = 0f
+        panY = 0f
+    }
 
     val videoView = remember(context) {
         VideoView(context).apply {
@@ -498,29 +600,97 @@ fun VideoPlayerScreen(
             .fillMaxSize()
             .background(Color(0xFF0B0A09))
     ) {
-        // Edge-to-edge video pane: fills the whole screen, no inset or rounded frame.
+        // Edge-to-edge video pane: fills the whole screen, no inset or rounded frame, and zooms
+        // with the same pinch / double-tap / pan transform as the photo viewer.
         AndroidView(
             factory = { videoView },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = zoom
+                    scaleY = zoom
+                    translationX = panX
+                    translationY = panY
+                }
         )
 
-        // Full-screen gesture layer: swipe left / right for the next / previous clip, tap to toggle
-        // the chrome (a tap while it is visible restarts the auto-hide timer).
+        // Full-screen gesture layer: pinch to zoom, double-tap to toggle zoom, drag to pan while
+        // zoomed, swipe left / right for the next / previous clip at 1x, tap to toggle the chrome.
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
+                .onSizeChanged {
+                    boxW = it.width
+                    boxH = it.height
+                }
+                .pointerInput(video.id) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var dx = 0f
                         var dy = 0f
-                        drag(down.id) { change ->
-                            val delta = change.positionChange()
-                            dx += delta.x
-                            dy += delta.y
-                            change.consume()
-                        }
-                        if (abs(dx) > 80f && abs(dx) > abs(dy)) {
+                        var moved = false
+                        var multi = false
+                        var wasMulti = false
+                        var pinchStartZoom = zoom
+                        var event: PointerEvent
+                        do {
+                            event = awaitPointerEvent()
+                            val pressed = event.changes.count { it.pressed }
+                            if (pressed >= 2) {
+                                multi = true
+                                moved = true
+                                if (!wasMulti) {
+                                    wasMulti = true
+                                    pinchStartZoom = zoom
+                                }
+                                val z = (pinchStartZoom * event.calculateZoom()).coerceIn(1f, 4f)
+                                zoom = z
+                                val pan = event.calculatePan()
+                                if (z > 1f) {
+                                    val maxX = (boxW * (z - 1f)) / 2f
+                                    val maxY = (boxH * (z - 1f)) / 2f
+                                    panX = (panX + pan.x).coerceIn(-maxX, maxX)
+                                    panY = (panY + pan.y).coerceIn(-maxY, maxY)
+                                } else {
+                                    panX = 0f
+                                    panY = 0f
+                                }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            } else if (pressed == 1 && !multi) {
+                                val change = event.changes.first { it.pressed }
+                                val delta = change.positionChange()
+                                dx += delta.x
+                                dy += delta.y
+                                if (abs(dx) > 14f || abs(dy) > 14f) moved = true
+                                if (zoom > 1f) {
+                                    moved = true
+                                    val maxX = (boxW * (zoom - 1f)) / 2f
+                                    val maxY = (boxH * (zoom - 1f)) / 2f
+                                    panX = (panX + delta.x).coerceIn(-maxX, maxX)
+                                    panY = (panY + delta.y).coerceIn(-maxY, maxY)
+                                    change.consume()
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+                        if (!moved) {
+                            val now = down.uptimeMillis
+                            if (now - lastTapMs in 0..320) {
+                                lastTapMs = 0L
+                                if (zoom > 1f) {
+                                    zoom = 1f
+                                    panX = 0f
+                                    panY = 0f
+                                } else {
+                                    zoom = 2f
+                                    panX = 0f
+                                    panY = 0f
+                                }
+                            } else {
+                                lastTapMs = now
+                                chromeVisible = !chromeVisible
+                                if (chromeVisible) chromeTick++
+                            }
+                        } else if (!multi && zoom <= 1f && abs(dx) > 80f && abs(dx) > abs(dy)) {
                             poke()
                             if (items.isNotEmpty()) {
                                 playing = true
@@ -530,9 +700,6 @@ fun VideoPlayerScreen(
                                     (index - 1 + items.size) % items.size
                                 }
                             }
-                        } else if (abs(dx) < 24f && abs(dy) < 24f) {
-                            chromeVisible = !chromeVisible
-                            if (chromeVisible) chromeTick++
                         }
                     }
                 }

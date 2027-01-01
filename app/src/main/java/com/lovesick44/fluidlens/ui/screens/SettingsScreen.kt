@@ -182,9 +182,9 @@ fun SettingsScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = if (allFilesGranted) {
-                            "All files access is on. Copy, move and merge write real files into your folders on disk and rescan them so every gallery app sees the change."
+                            "All files access is on. Copy, move, merge, trash and restore write real files into your folders on disk and rescan them so every gallery app sees the change."
                         } else {
-                            "Copy, move and merge write real files into your folders on disk, which needs All files access. Without it the library stays read-only."
+                            "Copy, move, merge, trash and restore need All files access so FluidLens can manage the media files on this device. Without it the library stays read-only."
                         },
                         color = colors.inkSoft,
                         fontSize = 12.sp,
@@ -192,27 +192,35 @@ fun SettingsScreen(
                     )
                     if (!allFilesGranted) {
                         Spacer(Modifier.height(14.dp))
-                        // Round floating lock button: opens the All files access system screen.
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                        // Labeled glass pill: opens the All files access system screen.
+                        LiquidSurface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                            radius = 23.dp,
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = colors.rimBase,
+                            castShadow = false,
+                            onClick = onRequestAllFiles,
+                            contentPadding = PaddingValues(horizontal = 16.dp)
                         ) {
-                            Spacer(Modifier.weight(1f))
-                            RoundGlyphButton(
-                                spec = spec,
-                                backdrop = backdrop,
-                                contentAverage = colors.rimBase,
-                                glyph = { tint, sw -> drawLockGlyph(tint, sw) },
-                                onClick = onRequestAllFiles,
-                                size = 48.dp
-                            )
+                            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Allow all files access",
+                                    color = colors.ink,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
             }
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "Fluid Lens 0.4.5 - reads your device gallery, debug build",
+                text = "Fluid Lens 0.4.6 - reads your device gallery, debug build",
                 color = colors.inkSoft,
                 fontSize = 11.sp
             )

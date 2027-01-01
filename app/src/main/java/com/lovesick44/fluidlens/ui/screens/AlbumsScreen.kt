@@ -11,22 +11,27 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed as columnItemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,11 +48,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lovesick44.fluidlens.data.FolderOption
+import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryPhoto
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.parentFolderOf
 import com.lovesick44.fluidlens.data.sceneBrush
+import com.lovesick44.fluidlens.data.toFile
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
@@ -57,6 +64,7 @@ import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMergeGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
+import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
@@ -88,9 +96,14 @@ fun AlbumsScreen(
     allFilesGranted: Boolean = false,
     onRequestAllFiles: () -> Unit = {},
     onTransferFolders: (List<String>, String, TransferMode) -> Unit = { _, _, _ -> },
-    onMerge: (List<String>, String) -> Unit = { _, _ -> }
+    onMerge: (List<String>, String) -> Unit = { _, _ -> },
+    onTrash: (List<GalleryFile>) -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
+    // Layout: grid or list, and the grid column count (2..5) chosen in the layout sheet.
+    var listMode by rememberSaveable { mutableStateOf(false) }
+    var gridCols by rememberSaveable { mutableIntStateOf(2) }
+    var layoutOpen by remember { mutableStateOf(false) }
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
     val albums = remember(photos) {
@@ -110,8 +123,51 @@ fun AlbumsScreen(
     var mergePrompt by remember { mutableStateOf(false) }
 
     Box(modifier.fillMaxSize()) {
+        if (listMode) {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topInset, bottom = bottomInset),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                if (albums.isEmpty()) {
+                    item(key = "empty") {
+                        EmptyNote(
+                            title = "No albums yet",
+                            body = "Albums mirror the folders on this device. Once there are photos in the gallery, each folder shows up here as a glass-framed card.",
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = colors.rimBase
+                        )
+                    }
+                }
+                columnItemsIndexed(albums, key = { _, album -> album.name }) { _, album ->
+                    val id = album.name.hashCode()
+                    val isSelected = selected.contains(id)
+                    val albumAvg = averageColors(album.photos.map { tones[it.key].average })
+                    val toggle = {
+                        if (isSelected) selected.remove(id)
+                        else if (!selected.contains(id)) selected.add(id)
+                    }
+                    MediaListRow(
+                        model = album.cover.uri,
+                        isVideo = false,
+                        title = album.name,
+                        meta = album.photos.size.toString() + (if (album.photos.size == 1) " photo" else " photos"),
+                        selected = isSelected,
+                        placeholder = tones[album.cover.key].average,
+                        contentAverage = albumAvg,
+                        spec = spec,
+                        backdrop = backdrop,
+                        onClick = {
+                            if (selected.isEmpty()) onOpenAlbum(album.name) else toggle()
+                        },
+                        onLongClick = { toggle() }
+                    )
+                }
+            }
+        } else {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Fixed(gridCols),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(
@@ -123,7 +179,7 @@ fun AlbumsScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             if (albums.isEmpty()) {
-                item(key = "empty", span = { GridItemSpan(2) }) {
+                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                     EmptyNote(
                         title = "No albums yet",
                         body = "Albums mirror the folders on this device. Once there are photos in the gallery, each folder shows up here as a glass-framed card.",
@@ -165,7 +221,7 @@ fun AlbumsScreen(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(208.dp)
+                        .aspectRatio(0.84f)
                         .onGloballyPositioned { coords ->
                             val pos = coords.positionInRoot()
                             centers[id] = Offset(
@@ -272,6 +328,7 @@ fun AlbumsScreen(
                 }
             }
         }
+        }
 
         // Top bar: title pill + search / gear icon pills. While selecting, swaps to the
         // cancel-count pill plus floating round glyph buttons (all / merge / move / copy).
@@ -295,6 +352,15 @@ fun AlbumsScreen(
             actions += SelectionAction({ tint, sw -> drawCopyGlyph(tint, sw) }) {
                 if (selected.isNotEmpty()) sheetMode = TransferMode.COPY
             }
+            actions += SelectionAction({ tint, sw -> drawTrashGlyph(tint, sw) }) {
+                val files = albums.filter { selected.contains(it.name.hashCode()) }
+                    .flatMap { it.photos }
+                    .map { it.toFile() }
+                if (files.isNotEmpty()) {
+                    selected.clear()
+                    if (allFilesGranted) onTrash(files) else onRequestAllFiles()
+                }
+            }
             SelectionTopBar(
                 count = selected.size,
                 actions = actions,
@@ -315,9 +381,24 @@ fun AlbumsScreen(
                 backdrop = backdrop,
                 contentAverage = libraryAvg,
                 modifier = Modifier.align(Alignment.TopCenter),
-                onSearch = onSearch
+                onSearch = onSearch,
+                layoutActive = listMode || gridCols != 2,
+                onLayout = { layoutOpen = !layoutOpen }
             )
         }
+
+        // Layout sheet: Grid / List mode plus 2-5 column grid size presets.
+        TopLayoutSheet(
+            visible = layoutOpen && !selecting,
+            listMode = listMode,
+            columns = gridCols,
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = libraryAvg,
+            onMode = { listMode = it },
+            onColumns = { gridCols = it },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         // Liquid bridge between the dragged thumbnail and its nearest selected neighbour.
         Canvas(Modifier.fillMaxSize()) {

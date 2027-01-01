@@ -369,12 +369,14 @@ fun runTransferOp(
         } catch (e: Exception) {
             TransferResult("", 0, 0, listOf(e.message ?: "error"))
         }
-        val destName = result.destPath.substringAfterLast('/').ifEmpty { result.destPath }
+        val toTrash = result.destPath == "Trash"
+        val destName = if (toTrash) "" else result.destPath.substringAfterLast('/').ifEmpty { result.destPath }
+        val where = if (toTrash) "" else " into " + destName
         val items = result.count.toString() + (if (result.count == 1) " item" else " items")
         val message = when {
             result.count == 0 && result.errors.isNotEmpty() -> verb + " 0 items: " + result.errors.first()
-            result.errors.isEmpty() -> verb + " " + items + " into " + destName
-            else -> verb + " " + items + " into " + destName + " - " + result.errors.size + " skipped (" + result.errors.first() + ")"
+            result.errors.isEmpty() -> verb + " " + items + where
+            else -> verb + " " + items + where + " - " + result.errors.size + " skipped (" + result.errors.first() + ")"
         }
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         onDone()

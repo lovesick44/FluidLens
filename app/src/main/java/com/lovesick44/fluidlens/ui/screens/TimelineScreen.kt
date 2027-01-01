@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,10 +27,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed as columnItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
@@ -41,6 +44,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +77,7 @@ import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
+import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
@@ -101,9 +106,14 @@ fun TimelineScreen(
     folders: List<FolderOption> = emptyList(),
     allFilesGranted: Boolean = false,
     onRequestAllFiles: () -> Unit = {},
-    onTransfer: (List<GalleryFile>, String, TransferMode) -> Unit = { _, _, _ -> }
+    onTransfer: (List<GalleryFile>, String, TransferMode) -> Unit = { _, _, _ -> },
+    onTrash: (List<GalleryFile>) -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
+    // Layout: grid or list, and the grid column count (2..5) chosen in the layout sheet.
+    var listMode by rememberSaveable { mutableStateOf(false) }
+    var gridCols by rememberSaveable { mutableIntStateOf(3) }
+    var layoutOpen by remember { mutableStateOf(false) }
     var filterAlbum by remember { mutableStateOf<String?>(null) }
     var filterOpen by remember { mutableStateOf(false) }
     var sortOrder by remember { mutableStateOf(MediaSort.NEWEST) }
@@ -169,8 +179,53 @@ fun TimelineScreen(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val areaHeight = maxHeight
+        if (listMode) {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topInset, bottom = bottomInset),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                if (filtered.isEmpty()) {
+                    item(key = "empty") {
+                        EmptyNote(
+                            title = if (photos.isEmpty()) "No photos yet" else "Nothing in this album",
+                            body = if (photos.isEmpty()) {
+                                "Photos on this device will appear here, tinted glass and all, as soon as the gallery has some."
+                            } else {
+                                "This album is empty right now. Pick another filter to see the rest of the gallery."
+                            },
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = colors.rimBase,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                }
+                columnItemsIndexed(filtered, key = { _, photo -> photo.id }) { _, photo ->
+                    val tone = tones[photo.key]
+                    val isSelected = selected.contains(photo.id)
+                    val toggle = {
+                        if (isSelected) selected.remove(photo.id)
+                        else if (!selected.contains(photo.id)) selected.add(photo.id)
+                    }
+                    MediaListRow(
+                        model = photo.uri,
+                        isVideo = false,
+                        title = photo.title,
+                        meta = photo.album + "  \u00B7  " + photo.date.toString() + "  \u00B7  " + photo.sizeLabel,
+                        selected = isSelected,
+                        placeholder = tone.average,
+                        contentAverage = tone.average,
+                        spec = spec,
+                        backdrop = backdrop,
+                        onClick = { if (selecting) toggle() else onOpen(photo, filtered.indexOf(photo)) },
+                        onLongClick = { toggle() }
+                    )
+                }
+            }
+        } else {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Fixed(gridCols),
             state = gridState,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -183,7 +238,7 @@ fun TimelineScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             if (rows.isEmpty()) {
-                item(key = "empty", span = { GridItemSpan(3) }) {
+                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                     EmptyNote(
                         title = if (photos.isEmpty()) "No photos yet" else "Nothing in this album",
                         body = if (photos.isEmpty()) {
@@ -198,7 +253,7 @@ fun TimelineScreen(
                     )
                 }
             }
-            itemsIndexed(rows, span = { _, row -> if (row.month != null) GridItemSpan(3) else GridItemSpan(1) }) { _, row ->
+            itemsIndexed(rows, span = { _, row -> if (row.month != null) GridItemSpan(maxLineSpan) else GridItemSpan(1) }) { _, row ->
                 if (row.month != null) {
                     // Month band: the floating glass title pill above names the month.
                     Box(Modifier.fillMaxWidth().height(26.dp))
@@ -213,7 +268,7 @@ fun TimelineScreen(
                     }
                     Box(
                         Modifier
-                            .height(112.dp)
+                            .aspectRatio(1f)
                             .fillMaxWidth()
                             .graphicsLayer {
                                 val s = if (isSelected) 0.93f else 1f
@@ -256,6 +311,7 @@ fun TimelineScreen(
                 }
             }
         }
+        }
 
         // Top bar: month title pill + filter / search / gear icon pills. While selecting, the
         // bar swaps to the cancel-count pill plus floating round glyph buttons (all / move / copy).
@@ -277,6 +333,13 @@ fun TimelineScreen(
                     },
                     SelectionAction({ tint, sw -> drawCopyGlyph(tint, sw) }) {
                         if (selected.isNotEmpty()) sheetMode = TransferMode.COPY
+                    },
+                    SelectionAction({ tint, sw -> drawTrashGlyph(tint, sw) }) {
+                        val files = selectedFiles
+                        if (files.isNotEmpty()) {
+                            selected.clear()
+                            if (allFilesGranted) onTrash(files) else onRequestAllFiles()
+                        }
                     }
                 ),
                 spec = spec,
@@ -298,11 +361,19 @@ fun TimelineScreen(
                 onSort = {
                     sortOpen = !sortOpen
                     filterOpen = false
+                    layoutOpen = false
                 },
                 filterActive = filterAlbum != null,
                 onFilter = {
                     filterOpen = !filterOpen
                     sortOpen = false
+                    layoutOpen = false
+                },
+                layoutActive = listMode || gridCols != 3,
+                onLayout = {
+                    layoutOpen = !layoutOpen
+                    sortOpen = false
+                    filterOpen = false
                 }
             )
         }
@@ -324,7 +395,7 @@ fun TimelineScreen(
             chips
         }
         TopChipSheet(
-            visible = filterOpen && !selecting && !sortOpen,
+            visible = filterOpen && !selecting && !sortOpen && !layoutOpen,
             chips = filterChips,
             spec = spec,
             backdrop = backdrop,
@@ -341,10 +412,23 @@ fun TimelineScreen(
             }
         }
         TopChipSheet(
-            visible = sortOpen && !selecting && !filterOpen,
+            visible = sortOpen && !selecting && !filterOpen && !layoutOpen,
             chips = sortChips,
             spec = spec,
             backdrop = backdrop,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+
+        // Layout sheet: Grid / List mode plus 2-5 column grid size presets.
+        TopLayoutSheet(
+            visible = layoutOpen && !selecting && !sortOpen && !filterOpen,
+            listMode = listMode,
+            columns = gridCols,
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = barAvg,
+            onMode = { listMode = it },
+            onColumns = { gridCols = it },
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
@@ -353,14 +437,14 @@ fun TimelineScreen(
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
-                .graphicsLayer { alpha = scrubVisible }
+                .graphicsLayer { alpha = if (listMode) 0f else scrubVisible }
                 .padding(top = topInset, bottom = bottomInset, end = 8.dp)
                 .width(30.dp)
                 .fillMaxSize()
                 .pointerInput(filtered) {
                     detectDragGestures(
                         onDragStart = { start ->
-                            if (selecting || filtered.isEmpty()) return@detectDragGestures
+                            if (selecting || listMode || filtered.isEmpty()) return@detectDragGestures
                             val usable = size.height - 40
                             val frac = ((start.y - 20f) / usable).coerceIn(0f, 1f)
                             scrubProgress = frac
@@ -370,7 +454,7 @@ fun TimelineScreen(
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            if (selecting || filtered.isEmpty()) return@detectDragGestures
+                            if (selecting || listMode || filtered.isEmpty()) return@detectDragGestures
                             val usable = size.height - 40
                             val frac = ((change.position.y - 20f) / usable).coerceIn(0f, 1f)
                             scrubProgress = frac
@@ -436,7 +520,7 @@ fun TimelineScreen(
         }
 
         // Magnifier bubble: shows the photo under the finger, scaled by drag velocity.
-        if (!selecting && scrubIndex in filtered.indices) {
+        if (!selecting && !listMode && scrubIndex in filtered.indices) {
             val photo = filtered[scrubIndex]
             val tone = tones[photo.key]
             val bubbleBackdrop = remember(tone) { sceneBackdrop(tone.brush()) }

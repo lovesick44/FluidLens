@@ -64,7 +64,8 @@ fun HomeScreen(
     onNavigate: (DockTab) -> Unit,
     modifier: Modifier = Modifier,
     onSearch: () -> Unit = {},
-    onSettings: () -> Unit = {}
+    onSettings: () -> Unit = {},
+    onTrash: () -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
     val topInset = topContentInset()
@@ -354,6 +355,7 @@ fun HomeScreen(
             contentAverage = featuredTone?.average ?: colors.rimBase,
             modifier = Modifier.align(Alignment.TopCenter),
             onSearch = onSearch,
+            onTrash = onTrash,
             onSettings = onSettings
         )
     }

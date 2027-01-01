@@ -6,6 +6,9 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -254,6 +257,113 @@ fun GalleryGate(
                     lineHeight = 15.sp,
                     textAlign = TextAlign.Center
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Glass prompt asking for All files access (manage media). Android only grants this on a system
+ * settings screen, so Allow opens that screen and the app re-checks the grant on resume.
+ */
+@Composable
+fun AllFilesPrompt(
+    onAllow: () -> Unit,
+    onDismiss: () -> Unit,
+    spec: GlassSpec
+) {
+    val colors = LocalFluidColors.current
+    val backdropBrush = remember {
+        sceneBrush(listOf(Color(0xFFF1E4D6), Color(0xFFD9C3B4), Color(0xFF9FB7C9), Color(0xFF3E5B77)))
+    }
+    val backdrop = remember(backdropBrush) { sceneBackdrop(backdropBrush) }
+    val avg = remember { Color(0xFFB9A999) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(colors.scrim)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        LiquidSurface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            radius = 32.dp,
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = avg,
+            contentPadding = PaddingValues(22.dp)
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Manage media files",
+                    color = colors.ink,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "To move, copy, trash and restore photos and videos, FluidLens needs All files access. Android will ask you to allow it on the next screen.",
+                    color = colors.inkSoft,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LiquidSurface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        radius = 22.dp,
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = avg,
+                        castShadow = false,
+                        onClick = onDismiss,
+                        contentPadding = PaddingValues(horizontal = 14.dp)
+                    ) {
+                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Not now",
+                                color = colors.ink,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    LiquidSurface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                        radius = 22.dp,
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = avg,
+                        castShadow = false,
+                        onClick = onAllow,
+                        contentPadding = PaddingValues(horizontal = 14.dp)
+                    ) {
+                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Allow",
+                                color = colors.ink,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
         }
     }

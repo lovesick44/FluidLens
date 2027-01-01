@@ -108,6 +108,9 @@ fun ScreenTopBar(
     onSort: (() -> Unit)? = null,
     filterActive: Boolean = false,
     onFilter: (() -> Unit)? = null,
+    layoutActive: Boolean = false,
+    onLayout: (() -> Unit)? = null,
+    onTrash: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
     searchActive: Boolean = false,
     settingsActive: Boolean = false
@@ -200,6 +203,27 @@ fun ScreenTopBar(
                 backdrop = backdrop,
                 contentAverage = contentAverage,
                 glyph = { tint, sw -> drawFilterGlyph(tint, sw) }
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        if (onLayout != null) {
+            GlassIconButton(
+                onClick = onLayout,
+                active = layoutActive,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = contentAverage,
+                glyph = { tint, sw -> drawLayoutGlyph(tint, sw) }
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        if (onTrash != null) {
+            GlassIconButton(
+                onClick = onTrash,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = contentAverage,
+                glyph = { tint, sw -> drawTrashGlyph(tint, sw) }
             )
             Spacer(Modifier.width(8.dp))
         }

@@ -421,3 +421,59 @@ fun DrawScope.drawSortGlyph(tint: Color, stroke: Float) {
     drawLine(tint, Offset(w * 0.70f, h * 0.14f), Offset(w * 0.89f, h * 0.35f), strokeWidth = sw, cap = StrokeCap.Round)
 }
 
+/** Trash glyph: a lidded bin with two slats. */
+fun DrawScope.drawTrashGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawLine(tint, Offset(w * 0.14f, h * 0.27f), Offset(w * 0.86f, h * 0.27f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.38f, h * 0.27f), Offset(w * 0.38f, h * 0.15f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.38f, h * 0.15f), Offset(w * 0.62f, h * 0.15f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.62f, h * 0.15f), Offset(w * 0.62f, h * 0.27f), strokeWidth = stroke, cap = StrokeCap.Round)
+    val body = Path().apply {
+        moveTo(w * 0.22f, h * 0.27f)
+        lineTo(w * 0.27f, h * 0.86f)
+        lineTo(w * 0.73f, h * 0.86f)
+        lineTo(w * 0.78f, h * 0.27f)
+    }
+    drawPath(body, tint, style = sw)
+    drawLine(tint, Offset(w * 0.42f, h * 0.43f), Offset(w * 0.44f, h * 0.72f), strokeWidth = stroke * 0.85f, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.58f, h * 0.43f), Offset(w * 0.56f, h * 0.72f), strokeWidth = stroke * 0.85f, cap = StrokeCap.Round)
+}
+
+/** Restore glyph: an up arrow rising out of an open tray. */
+fun DrawScope.drawRestoreGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawLine(tint, Offset(w * 0.50f, h * 0.70f), Offset(w * 0.50f, h * 0.16f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.50f, h * 0.16f), Offset(w * 0.28f, h * 0.38f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.50f, h * 0.16f), Offset(w * 0.72f, h * 0.38f), strokeWidth = stroke, cap = StrokeCap.Round)
+    val tray = Path().apply {
+        moveTo(w * 0.12f, h * 0.62f)
+        lineTo(w * 0.12f, h * 0.86f)
+        lineTo(w * 0.88f, h * 0.86f)
+        lineTo(w * 0.88f, h * 0.62f)
+    }
+    drawPath(tray, tint, style = sw)
+}
+
+/** Layout glyph: four rounded tiles in a 2 x 2 grid (grid / list / size picker). */
+fun DrawScope.drawLayoutGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val s = w * 0.32f
+    val r = CornerRadius(w * 0.09f, w * 0.09f)
+    val cells = listOf(0.10f to 0.10f, 0.58f to 0.10f, 0.10f to 0.58f, 0.58f to 0.58f)
+    cells.forEach { (x, y) ->
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * x, h * y),
+            size = Size(s, s),
+            cornerRadius = r,
+            style = sw
+        )
+    }
+}
+
