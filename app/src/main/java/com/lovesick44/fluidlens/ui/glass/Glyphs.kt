@@ -183,7 +183,7 @@ fun DrawScope.drawSearchGlyph(tint: Color, stroke: Float) {
     drawArc(
         color = tint.copy(alpha = 0.62f),
         startAngle = 195f,
-        sweep = 80f,
+        sweepAngle = 80f,
         useCenter = false,
         topLeft = Offset(c.x - w * 0.18f, c.y - h * 0.18f),
         size = Size(w * 0.36f, h * 0.36f),
@@ -195,7 +195,6 @@ fun DrawScope.drawSearchGlyph(tint: Color, stroke: Float) {
 fun DrawScope.drawListGlyph(tint: Color, stroke: Float) {
     val w = size.width
     val h = size.height
-    val sw = Stroke(width = stroke, cap = StrokeCap.Round)
     listOf(0.25f, 0.50f, 0.75f).forEach { y ->
         drawCircle(tint, radius = stroke * 0.62f, center = Offset(w * 0.20f, h * y))
         drawLine(tint, Offset(w * 0.38f, h * y), Offset(w * 0.86f, h * y), strokeWidth = stroke, cap = StrokeCap.Round)
