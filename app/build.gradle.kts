@@ -16,9 +16,25 @@ android {
         versionName = "0.6.6"
     }
 
+    signingConfigs {
+        // Fixed key committed in the repo so every CI build shares one signature and Obtainium
+        // can update the app in place. Debug builds only.
+        create("fluidlens") {
+            storeFile = file("fluidlens-signing.jks")
+            storePassword = "fluidlens"
+            keyAlias = "fluidlens"
+            keyPassword = "fluidlens"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+        }
+        debug {
+            if (file("fluidlens-signing.jks").exists()) {
+                signingConfig = signingConfigs.getByName("fluidlens")
+            }
         }
     }
     compileOptions {

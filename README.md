@@ -1,6 +1,24 @@
 # Fluid Lens
 
-[**Download the latest APK**](https://github.com/lovesick44/FluidLens/releases/latest/download/FluidLens.apk) · [All releases](https://github.com/lovesick44/FluidLens/releases)
+[**Download the latest APK**](https://github.com/lovesick44/FluidLens/releases/latest/download/FluidLens.apk) · [All releases](https://github.com/lovesick44/FluidLens/releases) · [Add to Obtainium](#install-with-obtainium)
+
+## Install with Obtainium
+
+[Obtainium](https://github.com/ImranR98/Obtainium) installs Fluid Lens straight from GitHub Releases and updates it in place every time a new version is tagged.
+
+- **One tap:** [Add Fluid Lens to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.lovesick44.fluidlens%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Flovesick44%2FFluidLens%22%2C%22author%22%3A%22lovesick44%22%2C%22name%22%3A%22Fluid%20Lens%22%7D) — needs Obtainium installed; the page hands the config over to the app (it pre-fills package `com.lovesick44.fluidlens`, source `https://github.com/lovesick44/FluidLens`, and asks you to confirm).
+- **By hand:** open Obtainium, tap Add App, and paste `https://github.com/lovesick44/FluidLens`.
+- **QR:** scan the code below with the phone camera; it opens the same page.
+
+<img src="assets/obtainium-qr.png" alt="QR code to add Fluid Lens to Obtainium" width="240" />
+
+Raw deep link (for pasting into a QR generator or a link on another device):
+
+```
+obtainium://app/%7B%22id%22%3A%22com.lovesick44.fluidlens%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Flovesick44%2FFluidLens%22%2C%22author%22%3A%22lovesick44%22%2C%22name%22%3A%22Fluid%20Lens%22%7D
+```
+
+One-time uninstall: APKs up to v0.6.5 were signed with a key regenerated on every CI run, so Android will refuse to update over them. Uninstall any older Fluid Lens once, then install from Obtainium. From v0.6.6 on every build is signed with the same fixed key (`app/fluidlens-signing.jks`), so later versions install over the top and Obtainium updates them normally.
 
 An Android gallery (Kotlin, Jetpack Compose, minSdk 34) built around the **Fluid Lens** material: glass surfaces that refract what is behind them, bend light at the rim with chromatic dispersion, and deform like a drop when pressed. Always light; reads only the device's real photos and videos (no demo content).
 
@@ -14,6 +32,6 @@ An Android gallery (Kotlin, Jetpack Compose, minSdk 34) built around the **Fluid
 - **Search**: lens-glyph capsule field with a round clear button and Esc on the right, a 4-column RECENT grid, ALBUMS chips with photo counts, and a live result list (thumb, name, album - month, PHOTO tag).
 - **Glass**: AGSL runtime shader refraction with dispersion, squircle corners, prismatic rim tinted from each item's palette, spring-only motion, icons drawn in code.
 
-Build: `gradle :app:assembleDebug` (debug-signed; CI builds the APK on every push and attaches it to tagged releases).
+Build: `gradle :app:assembleDebug` (debug-signed with the fixed key in `app/fluidlens-signing.jks` when present, otherwise the local debug key; CI builds the APK on every push and attaches it to tagged releases).
 
 Status: v0.6.6 - debug build. Redesigned the full-screen photo viewer and video player after the approved player mock: the top bar is now pin on the left, the media name centred and the round Esc button on the right (back arrow dropped); player controls are 25% larger (43dp round glass buttons, 58dp slideshow play / pause, 50dp play / pause in the video transport capsule); both players gain a rotate button with a new phone-and-sweep-arrow glyph (bottom-left in the photo viewer, first on the video rail - the photo turns inside the frame, the video swaps to a rotated cover matrix); the video player's controls moved to a right-hand vertical rail (rotate, prev / play / next transport capsule, loop, trash at the bottom) and the bottom edge is a full-width scrub line with elapsed time, played fill and a draggable knob; the auto-next button was removed. [v0.6.5] Fixed the off-centre text on Android: the Home PHOTOS / VIDEOS / ALBUMS stat pills, the THIS MONTH tag, the video duration pill on Recent tiles, the Trash empty-state icon and the Settings title capsule were drawn at the top-left of their glass because align() is ignored on wrap-content surfaces; they now fill their surface and centre properly. The selection bar select-all, move, copy and merge icons were redrawn to match the mock's 24-grid art (rounded checked square, folder with arrow, overlapping sheets, merging chevron), and a toggled-on round icon button such as select-all now fills dark with a light glyph. [v0.6.4] Every pill, chip, row button and glass control now uses true pill or circle geometry (the superellipse squircle outline is kept only for cards and the bottom dock), so single-icon buttons are real circles like Esc and pills have fully rounded ends. Month rows, stats, toggles, segmented controls, dialog buttons and search/trash rows were re-radiused to match, and the remaining sheet / dialog / picker close buttons now show the circular Esc control instead of an X. Moments now has a full control set: search and settings buttons in the top bar (with the photo count under the title), previous / next month arrows around the month strip, slideshow and shuffle buttons on the THIS MONTH IN COLOUR card, a round open button over a bottom-shaded cover on every album card, an N HIGHLIGHTS heading, and an Open Pics action in the empty state. Selection on Pics / Videos / Albums uses one 36dp row: check-count pill, icon-only select-all / move / copy / merge / delete buttons and a round Esc pinned to the right. The Trash entry sits on Home only. Move to / Copy to open on a 3x3 folder grid with cover thumbnails. Esc is now a true circle with its label centred, Trash has an opaque page background (it was showing the tab underneath), and Search uses a lazy, capped result list so typing stays smooth on large libraries. Refined Home (THIS MONTH hero with glass caption bar, counts strip, RECENT strip mixing photos and videos, MONTHS rows), extended persisted Settings (Appearance, Playback, Library, Trash retention, Permissions, Storage & About), revamped Trash (list / grid, select all / restore / delete icon toolbar, Esc button, confirm sheet) and revamped Search (new lens glyph, clear button, 4-column RECENT, ALBUMS chips with counts, PHOTO-tagged results). Changes are listed on the [releases page](https://github.com/lovesick44/FluidLens/releases).

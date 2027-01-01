@@ -14,11 +14,41 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
+      # The APK is signed with a fixed key kept in the repo, so every build shares one
+      # signature and Obtainium can update the app in place. On the first push to main without
+      # the key, create it and commit it back (pushes made with GITHUB_TOKEN do not retrigger CI).
+      - name: Ensure persistent signing key
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          if [ ! -f app/fluidlens-signing.jks ]; then
+            keytool -genkeypair -keystore app/fluidlens-signing.jks -storetype PKCS12 \
+              -alias fluidlens -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass fluidlens -keypass fluidlens \
+              -dname "CN=Fluid Lens, O=FluidLens, C=US"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app/fluidlens-signing.jks
+            git commit -m "Add persistent signing key for Obtainium in-place updates"
+            git fetch origin main
+            git rebase FETCH_HEAD
+            git push origin HEAD:main
+          fi
+
+      - name: Require signing key on release tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if [ ! -f app/fluidlens-signing.jks ]; then
+            echo "::error::app/fluidlens-signing.jks is missing on this commit - tag the latest main instead"
+            exit 1
+          fi
 
       - uses: gradle/actions/setup-gradle@v4
         with:
