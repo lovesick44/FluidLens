@@ -2,8 +2,14 @@
 
 package com.lovesick44.fluidlens.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
-import android.widget.VideoView
+import android.view.Surface
+import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,6 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,12 +77,16 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryVideo
@@ -106,8 +118,13 @@ import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * Videos: a stack of pill cards, each showing a real poster frame decoded from the device clip
@@ -446,10 +463,12 @@ private enum class LoopMode {
 }
 
 /**
- * Real video player overlay with the playlist features of the previous gallery: plays through the
- * videos of the current scope with auto-next, loop Off / All / One, a Next toggle, previous / next
- * controls and a "i / n" counter in the title. A plain platform VideoView plays the clip inside a
- * rounded pane; the bottom transport pill shows the live position and seeks on tap.
+ * Real video player overlay: plays through the videos of the current scope with auto-next, loop
+ * Off / All / One, an auto-next toggle, previous / next controls and an "i / n" counter in the
+ * title. A TextureView fed by a MediaPlayer prepared off the main thread draws the clip, scaled to
+ * cover the whole screen edge to edge while the system bars stay hidden; pinch / double-tap zoom
+ * and drag-to-pan work like the photo viewer. The bottom row holds prev, play/pause with a seek
+ * ring, next, loop, auto-next and a trash circle that moves the current clip to Trash.
  */
 @Composable
 fun VideoPlayerScreen(
@@ -457,29 +476,58 @@ fun VideoPlayerScreen(
     playlist: List<GalleryVideo>,
     spec: GlassSpec,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    allFilesGranted: Boolean = false,
+    onRequestAllFiles: () -> Unit = {},
+    onTrash: (List<GalleryFile>) -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
     val context = LocalContext.current
+    val view = LocalView.current
     val chromeBrush = remember { sceneBrush(listOf(Color(0xFF3B332B), Color(0xFF1E1A16), Color(0xFF0E0C0A))) }
     val backdrop = remember(chromeBrush) { sceneBackdrop(chromeBrush) }
     val avg = remember { Color(0xFF6A5E52) }
 
+    // Immersive full screen: hide the status and navigation bars while the player is open and
+    // bring them back when it closes.
+    DisposableEffect(view) {
+        val window = view.context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previousBehavior = controller?.systemBarsBehavior
+        if (controller != null) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (controller != null) {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+                if (previousBehavior != null) controller.systemBarsBehavior = previousBehavior
+            }
+        }
+    }
+
     // The playlist is every video of the current scope; the tapped clip is the starting point.
-    val items = remember(playlist, video.id) {
-        if (playlist.any { it.id == video.id }) playlist else listOf(video)
+    // It lives in a snapshot list so the trash button can remove the current clip and move on.
+    val queue = remember(playlist, video.id) {
+        mutableStateListOf<GalleryVideo>().apply {
+            addAll(if (playlist.any { it.id == video.id }) playlist else listOf(video))
+        }
     }
     var index by remember(video.id) {
-        mutableIntStateOf(items.indexOfFirst { it.id == video.id }.coerceAtLeast(0))
+        mutableIntStateOf(queue.indexOfFirst { it.id == video.id }.coerceAtLeast(0))
     }
-    val current = items[index.coerceIn(0, items.lastIndex)]
+    val safeIndex = index.coerceIn(0, queue.lastIndex)
+    val current = queue[safeIndex]
     var playing by remember(video.id) { mutableStateOf(true) }
     var positionMs by remember(video.id) { mutableLongStateOf(0L) }
     var durationMs by remember(video.id) { mutableLongStateOf(current.durationSec * 1000L) }
     var loopMode by remember(video.id) { mutableStateOf(LoopMode.OFF) }
     var autoNext by remember(video.id) { mutableStateOf(true) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var videoW by remember { mutableIntStateOf(0) }
+    var videoH by remember { mutableIntStateOf(0) }
     var completionTick by remember { mutableIntStateOf(0) }
+    var confirmDelete by remember { mutableStateOf(false) }
     // Player chrome auto-hides after a moment; tapping the video toggles it back on.
     var chromeVisible by remember { mutableStateOf(true) }
     var chromeTick by remember { mutableIntStateOf(0) }
@@ -493,7 +541,13 @@ fun VideoPlayerScreen(
             chromeVisible = false
         }
     }
-    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    // The ring's sweep is derived from the polled position and only read in the draw phase, so
+    // the live position redraws the thin ring without recomposing the player tree.
+    val progressState = remember {
+        derivedStateOf {
+            if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+        }
+    }
 
     // Zoom: pinch with two fingers, double-tap toggles 1x / 2x, drag to pan while zoomed.
     var zoom by remember(video.id) { mutableFloatStateOf(1f) }
@@ -502,42 +556,95 @@ fun VideoPlayerScreen(
     var boxW by remember { mutableIntStateOf(0) }
     var boxH by remember { mutableIntStateOf(0) }
     var lastTapMs by remember(video.id) { mutableLongStateOf(0L) }
-    LaunchedEffect(index) {
+    LaunchedEffect(current.id) {
         zoom = 1f
         panX = 0f
         panY = 0f
     }
 
-    val videoView = remember(context) {
-        VideoView(context).apply {
-            setOnPreparedListener { mp ->
-                player = mp
-                mp.isLooping = loopMode == LoopMode.ONE
-                if (mp.duration > 0) durationMs = mp.duration.toLong()
-                if (playing) runCatching { start() }
+    // TextureView renders the video inside the normal view hierarchy, so the surface can be
+    // scaled to cover the screen edge to edge and transformed by the pinch zoom. A plain
+    // SurfaceView (VideoView) cannot be scaled or centre-cropped reliably.
+    var surfaceTexture by remember { mutableStateOf<SurfaceTexture?>(null) }
+    var surfaceTick by remember { mutableIntStateOf(0) }
+    val surfaceListener = remember {
+        object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                surfaceTexture = st
+                surfaceTick++
             }
-            setOnCompletionListener { completionTick++ }
-            setOnErrorListener { _, _, _ -> true }
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                if (surfaceTexture === st) surfaceTexture = null
+                return true
+            }
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
         }
     }
-    DisposableEffect(videoView) {
+    val textureView = remember(context) { TextureView(context) }
+    DisposableEffect(textureView) {
+        textureView.surfaceTextureListener = surfaceListener
         onDispose {
-            player = null
-            runCatching { videoView.stopPlayback() }
+            textureView.surfaceTextureListener = null
         }
     }
 
-    // Load the current clip whenever the index changes. start()/pause() right after setVideoURI
-    // tell VideoView whether to begin as soon as the clip is prepared.
-    LaunchedEffect(index) {
-        val clip = items.getOrNull(index) ?: return@LaunchedEffect
-        positionMs = 0L
-        durationMs = clip.durationSec * 1000L
-        runCatching {
-            videoView.setVideoURI(clip.uri)
-            if (playing) videoView.start() else videoView.pause()
+    // One MediaPlayer per clip (and per surface): the data source is opened on an IO thread and
+    // prepared asynchronously, so the main thread never waits on storage or the decoder.
+    LaunchedEffect(current.id, surfaceTick) {
+        val st = surfaceTexture ?: return@LaunchedEffect
+        val mp = MediaPlayer()
+        player = mp
+        val surface = Surface(st)
+        mp.setOnVideoSizeChangedListener { _, w, h ->
+            if (w > 0 && h > 0) {
+                videoW = w
+                videoH = h
+            }
+        }
+        mp.setOnPreparedListener { p ->
+            if (p !== player) return@setOnPreparedListener
+            if (p.videoWidth > 0 && p.videoHeight > 0) {
+                videoW = p.videoWidth
+                videoH = p.videoHeight
+            }
+            val d = runCatching { p.duration }.getOrDefault(0)
+            if (d > 0) durationMs = d.toLong()
+            runCatching { p.isLooping = loopMode == LoopMode.ONE }
+            if (playing) runCatching { p.start() }
+        }
+        mp.setOnCompletionListener { completionTick++ }
+        mp.setOnErrorListener { _, _, _ -> true }
+        try {
+            withContext(Dispatchers.IO) {
+                mp.setDataSource(context, current.uri)
+            }
+            mp.setSurface(surface)
+            mp.prepareAsync()
+            awaitCancellation()
+        } catch (_: CancellationException) {
+            // Expected when the clip changes or the player closes; finally cleans up.
+        } catch (_: Exception) {
+            // Unreadable clip: keep the black surface and the chrome usable.
+        } finally {
+            runCatching { mp.setSurface(null) }
+            runCatching { mp.release() }
+            runCatching { surface.release() }
+            if (player === mp) player = null
         }
     }
+
+    // Cover the whole screen: the video keeps its aspect ratio, is scaled to fill the view and
+    // is centred, cropping the excess instead of letterboxing it with black bars.
+    LaunchedEffect(videoW, videoH, boxW, boxH) {
+        val m = Matrix()
+        if (videoW > 0 && videoH > 0 && boxW > 0 && boxH > 0) {
+            val cover = max(boxW.toFloat() / videoW, boxH.toFloat() / videoH)
+            m.setScale(videoW * cover / boxW, videoH * cover / boxH, boxW / 2f, boxH / 2f)
+        }
+        textureView.setTransform(m)
+    }
+
     // Loop one: keep the MediaPlayer looping the current clip.
     LaunchedEffect(loopMode, player) {
         runCatching { player?.isLooping = loopMode == LoopMode.ONE }
@@ -549,20 +656,20 @@ fun VideoPlayerScreen(
         when (loopMode) {
             LoopMode.ONE -> {
                 runCatching {
-                    videoView.seekTo(0)
-                    if (playing) videoView.start()
+                    player?.seekTo(0)
+                    if (playing) player?.start()
                 }
             }
             LoopMode.ALL -> {
-                if (items.isNotEmpty()) {
+                if (queue.isNotEmpty()) {
                     playing = true
-                    index = (index + 1) % items.size
+                    index = (safeIndex + 1) % queue.size
                 }
             }
             LoopMode.OFF -> {
-                if (autoNext && index < items.lastIndex) {
+                if (autoNext && safeIndex < queue.lastIndex) {
                     playing = true
-                    index += 1
+                    index = safeIndex + 1
                 } else {
                     playing = false
                     positionMs = durationMs
@@ -570,15 +677,19 @@ fun VideoPlayerScreen(
             }
         }
     }
-    // Poll the live position while playing.
-    LaunchedEffect(index, playing) {
+    // Poll the live position while playing (four times a second is plenty for the ring).
+    LaunchedEffect(current.id, playing) {
         if (!playing) return@LaunchedEffect
         while (true) {
-            runCatching {
-                positionMs = videoView.currentPosition.toLong()
-                if (videoView.duration > 0) durationMs = videoView.duration.toLong()
+            val p = player
+            if (p != null) {
+                runCatching {
+                    positionMs = p.currentPosition.toLong()
+                    val d = p.duration
+                    if (d > 0) durationMs = d.toLong()
+                }
             }
-            delay(200)
+            delay(250)
         }
     }
 
@@ -586,14 +697,24 @@ fun VideoPlayerScreen(
         poke()
         if (playing) {
             playing = false
-            runCatching { videoView.pause() }
+            runCatching { player?.pause() }
         } else {
-            if (durationMs > 0L && positionMs >= durationMs - 200L) {
-                positionMs = 0L
-                runCatching { videoView.seekTo(0) }
+            val p = player
+            if (p != null) {
+                if (durationMs > 0L && positionMs >= durationMs - 200L) {
+                    positionMs = 0L
+                    runCatching { p.seekTo(0) }
+                }
+                playing = true
+                runCatching { p.start() }
             }
+        }
+    }
+    val goTo: (Int) -> Unit = { target ->
+        if (queue.isNotEmpty()) {
+            poke()
             playing = true
-            runCatching { videoView.start() }
+            index = ((target % queue.size) + queue.size) % queue.size
         }
     }
 
@@ -602,10 +723,12 @@ fun VideoPlayerScreen(
             .fillMaxSize()
             .background(Color(0xFF0B0A09))
     ) {
-        // Edge-to-edge video pane: fills the whole screen, no inset or rounded frame, and zooms
-        // with the same pinch / double-tap / pan transform as the photo viewer.
+        // Edge-to-edge video: fills the whole screen, centre-cropped by the cover matrix and
+        // zoomed with the same pinch / double-tap / pan transform as the photo viewer.
         AndroidView(
-            factory = { videoView },
+            factory = {
+                textureView.apply { surfaceTextureListener = surfaceListener }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -625,7 +748,7 @@ fun VideoPlayerScreen(
                     boxW = it.width
                     boxH = it.height
                 }
-                .pointerInput(video.id) {
+                .pointerInput(current.id) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var dx = 0f
@@ -693,15 +816,7 @@ fun VideoPlayerScreen(
                                 if (chromeVisible) chromeTick++
                             }
                         } else if (!multi && zoom <= 1f && abs(dx) > 80f && abs(dx) > abs(dy)) {
-                            poke()
-                            if (items.isNotEmpty()) {
-                                playing = true
-                                index = if (dx < 0f) {
-                                    (index + 1) % items.size
-                                } else {
-                                    (index - 1 + items.size) % items.size
-                                }
-                            }
+                            goTo(if (dx < 0f) safeIndex + 1 else safeIndex - 1)
                         }
                     }
                 }
@@ -718,6 +833,7 @@ fun VideoPlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
+                    .displayCutoutPadding()
                     .padding(start = 10.dp, end = 14.dp, top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -731,7 +847,7 @@ fun VideoPlayerScreen(
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = (index + 1).toString() + " / " + items.size + "  ·  " + current.title,
+                    text = (safeIndex + 1).toString() + " / " + queue.size + "  \u00B7  " + current.title,
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -751,6 +867,7 @@ fun VideoPlayerScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
+                .displayCutoutPadding()
                 .padding(top = 52.dp)
         ) {
             LiquidSurface(
@@ -765,7 +882,7 @@ fun VideoPlayerScreen(
                 Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = zoomLabel(zoom),
-                        color = LocalFluidColors.current.ink,
+                        color = colors.ink,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -776,9 +893,11 @@ fun VideoPlayerScreen(
         }
 
         // Bottom chrome: one row of floating glass circles - prev, play/pause (inside a thin
-        // circular progress ring; tap the ring to seek), next, loop, auto-next. Fades with the rest.
+        // circular progress ring; tap the ring to seek), next, loop, auto-next and trash. The
+        // ring reads the derived progress in its draw phase only, so polling never recomposes
+        // the row. Fades with the rest of the chrome.
         AnimatedVisibility(
-            visible = chromeVisible,
+            visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
             exit = fadeOut(FluidMotion.standard<Float>()),
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -796,13 +915,7 @@ fun VideoPlayerScreen(
                     contentAverage = avg,
                     size = 38.dp,
                     glyph = { tint, sw -> drawBackGlyph(tint, sw) },
-                    onClick = {
-                        poke()
-                        if (items.isNotEmpty()) {
-                            playing = true
-                            index = (index - 1 + items.size) % items.size
-                        }
-                    }
+                    onClick = { goTo(safeIndex - 1) }
                 )
                 // Play / pause circle with a thin progress ring around it; tap the ring to seek.
                 Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
@@ -822,10 +935,13 @@ fun VideoPlayerScreen(
                                     if (durationMs > 0L) {
                                         val target = (frac * durationMs).toLong()
                                         positionMs = target
-                                        runCatching { videoView.seekTo(target.toInt()) }
-                                        if (!playing) {
-                                            playing = true
-                                            runCatching { videoView.start() }
+                                        val p = player
+                                        if (p != null) {
+                                            runCatching { p.seekTo(target.toInt()) }
+                                            if (!playing) {
+                                                playing = true
+                                                runCatching { p.start() }
+                                            }
                                         }
                                     }
                                 }
@@ -836,7 +952,7 @@ fun VideoPlayerScreen(
                         val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                         val topLeft = Offset(inset, inset)
                         drawArc(
-                            color = Color.White.copy(alpha = 0.32f),
+                            color = Color.White.copy(alpha = 0.26f),
                             startAngle = -90f,
                             sweepAngle = 360f,
                             useCenter = false,
@@ -847,7 +963,7 @@ fun VideoPlayerScreen(
                         drawArc(
                             color = Color.White,
                             startAngle = -90f,
-                            sweepAngle = 360f * progress.coerceIn(0f, 1f),
+                            sweepAngle = 360f * progressState.value.coerceIn(0f, 1f),
                             useCenter = false,
                             topLeft = topLeft,
                             size = arcSize,
@@ -869,13 +985,7 @@ fun VideoPlayerScreen(
                     contentAverage = avg,
                     size = 38.dp,
                     glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
-                    onClick = {
-                        poke()
-                        if (items.isNotEmpty()) {
-                            playing = true
-                            index = (index + 1) % items.size
-                        }
-                    }
+                    onClick = { goTo(safeIndex + 1) }
                 )
                 RoundGlyphButton(
                     spec = spec,
@@ -901,8 +1011,122 @@ fun VideoPlayerScreen(
                         autoNext = !autoNext
                     }
                 )
+                // Trash: moves the current clip into FluidLens Trash (needs All files access).
+                RoundGlyphButton(
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    size = 38.dp,
+                    glyph = { tint, sw -> drawTrashGlyph(tint, sw) },
+                    onClick = {
+                        poke()
+                        if (allFilesGranted) confirmDelete = true else onRequestAllFiles()
+                    }
+                )
+            }
+        }
+
+        // Confirmation card before a clip moves to Trash, so a stray tap never deletes anything.
+        if (confirmDelete) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(colors.scrim)
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { confirmDelete = false }
+                    )
+            )
+            LiquidSurface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+                    .fillMaxWidth(),
+                radius = 30.dp,
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = avg,
+                contentPadding = PaddingValues(20.dp)
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Move to trash?",
+                        color = colors.ink,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "\u201C" + current.title + "\u201D moves to FluidLens Trash. Restore it any time from the bin on Home.",
+                        color = colors.inkSoft,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LiquidSurface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp),
+                            radius = 22.dp,
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = avg,
+                            castShadow = false,
+                            onClick = { confirmDelete = false },
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Cancel", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        LiquidSurface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp),
+                            radius = 22.dp,
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = avg,
+                            castShadow = false,
+                            onClick = {
+                                val clip = current
+                                confirmDelete = false
+                                runCatching { player?.pause() }
+                                playing = false
+                                onTrash(listOf(clip.toFile()))
+                                queue.removeAll { it.id == clip.id }
+                                if (queue.isEmpty()) {
+                                    onDismiss()
+                                } else {
+                                    index = safeIndex.coerceAtMost(queue.lastIndex)
+                                    playing = true
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Move to trash", color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+/** Walks the context wrapper chain to find the Activity that owns the window. */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

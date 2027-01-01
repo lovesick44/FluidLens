@@ -177,11 +177,12 @@ private fun AppScaffold(
     val folders = remember(photos, videos) { GalleryOps.destinationFolders(photos, videos) }
     val scope = rememberCoroutineScope()
 
-    // Sample each new item once through Coil's palette (72px rendition, 4 at a time, main-thread writes).
-    LaunchedEffect(photos, videos) {
+    // Sample each new photo once through Coil's palette (72px rendition, 4 at a time, main-thread
+    // writes). Videos are left on the neutral tone: decoding a frame of every clip just to tint a
+    // placeholder made the Videos tab crawl, and their posters cover the tile within a frame or two.
+    LaunchedEffect(photos) {
         val items = ArrayList<Triple<String, Any, Long?>>()
         photos.forEach { p -> if (p.key !in tonedKeys) items += Triple(p.key, p.uri, null) }
-        videos.forEach { v -> if (v.key !in tonedKeys) items += Triple(v.key, v.uri, 600L) }
         items.chunked(4).forEach { chunk ->
             val results = coroutineScope {
                 chunk.map { item ->
@@ -495,7 +496,10 @@ private fun AppScaffold(
                     playlist = videoPlaylist.ifEmpty { listOf(video) },
                     spec = spec,
                     onDismiss = { playingVideo = null },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    allFilesGranted = allFilesGranted,
+                    onRequestAllFiles = requestAllFiles,
+                    onTrash = onTrashFiles
                 )
             }
         }
