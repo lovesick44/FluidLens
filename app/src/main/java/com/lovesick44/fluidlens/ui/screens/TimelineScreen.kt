@@ -120,16 +120,16 @@ fun TimelineScreen(
     var filterOpen by remember { mutableStateOf(false) }
     var sortOrder by remember { mutableStateOf(MediaSort.NEWEST) }
     var sortOpen by remember { mutableStateOf(false) }
+    // Selection: long-press selects, tap toggles while anything is selected, tap opens otherwise.
+    val selected = remember { mutableStateListOf<Long>() }
+    var sheetMode by remember { mutableStateOf<TransferMode?>(null) }
+    val selecting = selected.isNotEmpty()
     // Back closes the open top-bar picker (filter / sort / layout) before it leaves the tab.
     BackHandler(enabled = (filterOpen || sortOpen || layoutOpen) && !selecting) {
         filterOpen = false
         sortOpen = false
         layoutOpen = false
     }
-    // Selection: long-press selects, tap toggles while anything is selected, tap opens otherwise.
-    val selected = remember { mutableStateListOf<Long>() }
-    var sheetMode by remember { mutableStateOf<TransferMode?>(null) }
-    val selecting = selected.isNotEmpty()
     val selectedFiles = remember(selected.toList(), photos) {
         photos.filter { selected.contains(it.id) }.map { it.toFile() }
     }

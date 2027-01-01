@@ -136,8 +136,6 @@ fun AlbumsScreen(
     var listMode by rememberSaveable { mutableStateOf(false) }
     var gridCols by rememberSaveable { mutableIntStateOf(2) }
     var layoutOpen by remember { mutableStateOf(false) }
-    // Back closes the open layout strip before it leaves the tab.
-    BackHandler(enabled = layoutOpen && !selecting) { layoutOpen = false }
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
     // Every bucket that holds a photo OR a video becomes an album, newest activity first, so
@@ -173,6 +171,8 @@ fun AlbumsScreen(
     val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
     val libraryAvg = averageColors(backdropColors)
     val selecting = selected.isNotEmpty()
+    // Back closes the open layout strip before it leaves the tab.
+    BackHandler(enabled = layoutOpen && !selecting) { layoutOpen = false }
     // Real folder paths of the selected albums (sources for Move / Copy, inputs for Merge).
     val selectedFolders = albums.filter { selected.contains(it.name.hashCode()) }.map { it.folder }.filter { it.isNotEmpty() }
     var sheetMode by remember { mutableStateOf<TransferMode?>(null) }
