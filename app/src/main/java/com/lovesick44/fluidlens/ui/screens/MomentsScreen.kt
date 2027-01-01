@@ -120,6 +120,7 @@ fun MomentsScreen(
                         spec = spec,
                         backdrop = backdrop,
                         contentAverage = monthAvg,
+                        label = "Previous month",
                         glyph = { tint, sw -> drawBackGlyph(tint, sw) },
                         onClick = {
                             months.getOrNull(activeIndex - 1)?.let { selectedMonth = it.second }
@@ -162,6 +163,7 @@ fun MomentsScreen(
                         spec = spec,
                         backdrop = backdrop,
                         contentAverage = monthAvg,
+                        label = "Next month",
                         glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
                         onClick = {
                             months.getOrNull(activeIndex + 1)?.let { selectedMonth = it.second }
@@ -199,6 +201,7 @@ fun MomentsScreen(
                                 spec = spec,
                                 backdrop = monthBackdrop,
                                 contentAverage = monthAvg,
+                                label = "Play slideshow of this month",
                                 glyph = { tint, sw -> drawPlayGlyph(tint, sw) },
                                 onClick = {
                                     monthPhotos.firstOrNull()?.let { onOpenSlideshow(it, photos.indexOf(it)) }
@@ -210,6 +213,7 @@ fun MomentsScreen(
                                 spec = spec,
                                 backdrop = monthBackdrop,
                                 contentAverage = monthAvg,
+                                label = "Shuffle photos of this month",
                                 glyph = { tint, sw -> drawShuffleGlyph(tint, sw) },
                                 onClick = {
                                     val pick = albumGroups.randomOrNull()?.second?.firstOrNull()
@@ -329,6 +333,7 @@ fun MomentsScreen(
                                 spec = spec,
                                 backdrop = cardBackdrop,
                                 contentAverage = coverTone.average,
+                                label = "Open photo",
                                 glyph = { tint, sw -> drawOpenGlyph(tint, sw) },
                                 onClick = { onOpen(cover, coverIndex) },
                                 modifier = Modifier

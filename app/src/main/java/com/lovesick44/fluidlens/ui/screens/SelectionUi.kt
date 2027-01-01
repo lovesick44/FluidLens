@@ -66,6 +66,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -118,7 +123,12 @@ fun EscButton(
     // exponent = 2 turns the superellipse into an exact circle, so the Esc button is truly round;
     // the label fills the surface and centres on its line box (no font padding offset).
     LiquidSurface(
-        modifier = modifier.size(size),
+        modifier = modifier
+            .size(size)
+            .semantics {
+                contentDescription = "Close"
+                role = Role.Button
+            },
         radius = size / 2,
         spec = spec,
         backdrop = backdrop,
@@ -180,13 +190,15 @@ fun RoundGlyphButton(
     contentAverage: Color,
     glyph: DrawScope.(Color, Float) -> Unit,
     onClick: () -> Unit,
+    /** Spoken label for TalkBack; these buttons are glyph-only. */
+    label: String,
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
     active: Boolean = false
 ) {
     val colors = LocalFluidColors.current
     // Active = dark ink disc with a light glyph (matches the mock's "on" icon buttons).
-    val tint = if (active) Color(0xFFF8F6F2) else colors.ink.copy(alpha = 0.72f)
+    val tint = if (active) colors.onInk else colors.ink.copy(alpha = 0.72f)
     // Feedback that works on every platform: the glyph springs on every press, and springs harder
     // with a smooth ink change whenever "active" flips (pin, loop, auto-next, slideshow).
     val pop = remember { Animatable(1f) }
@@ -211,7 +223,13 @@ fun RoundGlyphButton(
         label = "glyphActiveFill"
     )
     LiquidSurface(
-        modifier = modifier.size(size),
+        modifier = modifier
+            .size(size)
+            .semantics {
+                contentDescription = label
+                if (active) stateDescription = "On" else stateDescription = "Off"
+                role = Role.Button
+            },
         radius = size / 2,
         spec = spec,
         backdrop = backdrop,
@@ -322,6 +340,7 @@ fun SelectionTopBar(
                         contentAverage = contentAverage,
                         glyph = glyph,
                         onClick = action.onClick,
+                        label = action.label,
                         size = 36.dp,
                         active = action.active
                     )
@@ -519,6 +538,7 @@ fun DestinationSheet(
                                 backdrop = backdrop,
                                 contentAverage = contentAverage,
                                 size = 44.dp,
+                                label = "Allow all files access",
                                 glyph = { tint, sw -> drawLockGlyph(tint, sw) },
                                 onClick = onRequestAllFiles
                             )
@@ -574,6 +594,7 @@ fun DestinationSheet(
                             backdrop = backdrop,
                             contentAverage = contentAverage,
                             active = creating,
+                            label = if (creating) "Cancel new folder" else "New folder",
                             glyph = { tint, sw -> drawPlusGlyph(tint, sw) },
                             onClick = {
                                 if (creating) {
@@ -628,6 +649,7 @@ fun DestinationSheet(
                                 backdrop = backdrop,
                                 contentAverage = contentAverage,
                                 active = newName.isNotBlank() && !busy,
+                                label = "Create folder",
                                 glyph = { tint, sw -> drawCheckGlyph(tint, sw) },
                                 onClick = {
                                     if (newName.isNotBlank() && !busy) {
@@ -851,6 +873,7 @@ fun TextPromptSheet(
                             backdrop = backdrop,
                             contentAverage = contentAverage,
                             size = 48.dp,
+                            label = "Confirm",
                             glyph = { tint, sw -> drawCheckGlyph(tint, sw) },
                             onClick = { onConfirm(text) }
                         )
@@ -965,8 +988,9 @@ fun TrashConfirmSheet(
     modifier: Modifier = Modifier,
     thumb: (@Composable (Modifier) -> Unit)? = null
 ) {
-    val ink = Color(0xFF1D1B18)
-    val inkSoft = ink.copy(alpha = 0.60f)
+    val colors = LocalFluidColors.current
+    val ink = colors.ink
+    val inkSoft = colors.inkSoft
     val sheetBrush = remember { Brush.verticalGradient(listOf(Color(0xFFFCFBF8), Color(0xFFECE8E0))) }
     // Back closes the sheet instead of leaving the viewer behind it.
     BackHandler(enabled = visible) { onCancel() }
@@ -1102,7 +1126,7 @@ fun TrashConfirmSheet(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(confirmLabel, color = Color(0xFFF8F6F2), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(confirmLabel, color = colors.onInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }

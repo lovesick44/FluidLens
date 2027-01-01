@@ -44,6 +44,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -55,6 +60,7 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.LocalGlassSpec
 import com.lovesick44.fluidlens.theme.shiftHue
 import com.lovesick44.fluidlens.theme.toGlassLight
+import kotlin.math.abs
 
 enum class DockTab(val label: String) {
     HOME("Home"),
@@ -89,10 +95,21 @@ fun DropletDock(
         val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val accel = manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val listener = object : SensorEventListener {
+            // Smoothed tilt: a light low-pass removes hand shake and road vibration, and the
+            // state is only published when the smoothed value actually moved, so the dock no
+            // longer recomposes on every accelerometer sample.
+            private var fx = 0f
+            private var fy = 0f
             override fun onSensorChanged(event: SensorEvent) {
                 val g = SensorManager.GRAVITY_EARTH
-                tiltX = (-event.values[0] / g).coerceIn(-1f, 1f)
-                tiltY = (event.values[1] / g).coerceIn(-1f, 1f)
+                val rawX = (-event.values[0] / g).coerceIn(-1f, 1f)
+                val rawY = (event.values[1] / g).coerceIn(-1f, 1f)
+                fx += (rawX - fx) * 0.12f
+                fy += (rawY - fy) * 0.12f
+                if (abs(fx - tiltX) > 0.02f || abs(fy - tiltY) > 0.02f) {
+                    tiltX = fx
+                    tiltY = fy
+                }
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
@@ -173,6 +190,11 @@ fun DropletDock(
                     modifier = Modifier
                         .width(widths[tab.ordinal])
                         .fillMaxHeight()
+                        .semantics {
+                            contentDescription = tab.label
+                            role = Role.Tab
+                            selected = isSel
+                        }
                         .combinedClickable(
                             interactionSource = interactions.getValue(tab),
                             indication = null,

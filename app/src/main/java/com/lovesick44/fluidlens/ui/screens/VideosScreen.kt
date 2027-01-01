@@ -93,6 +93,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -1115,6 +1119,7 @@ fun VideoPlayerScreen(
                     contentAverage = avg,
                     size = 43.dp,
                     active = pinned,
+                    label = if (pinned) "Unpin controls" else "Pin controls",
                     glyph = { tint, sw -> drawPinGlyph(tint, sw, pinned) },
                     onClick = {
                         pinned = !pinned
@@ -1155,7 +1160,7 @@ fun VideoPlayerScreen(
                             )
                             Text(
                                 text = (safeIndex + 1).toString() + " / " + queue.size + "  \u00B7  " + current.album,
-                                color = colors.ink.copy(alpha = 0.62f),
+                                color = colors.inkSoft,
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -1249,6 +1254,7 @@ fun VideoPlayerScreen(
                             backdrop = backdrop,
                             contentAverage = avg,
                             size = 43.dp,
+                            label = "Rotate 90 degrees",
                             glyph = { tint, sw -> drawRotateGlyph(tint, sw) },
                             onClick = {
                                 poke()
@@ -1272,6 +1278,7 @@ fun VideoPlayerScreen(
                             contentAverage = avg,
                             size = 43.dp,
                             active = loopMode != LoopMode.OFF,
+                            label = "Loop",
                             glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
                             onClick = {
                                 poke()
@@ -1285,6 +1292,7 @@ fun VideoPlayerScreen(
                         backdrop = backdrop,
                         contentAverage = avg,
                         size = 43.dp,
+                        label = "Move to trash",
                         glyph = { tint, sw -> drawTrashGlyph(tint, sw) },
                         onClick = {
                             poke()
@@ -1401,6 +1409,7 @@ private fun TransportCapsule(
                 backdrop = backdrop,
                 contentAverage = contentAverage,
                 size = 50.dp,
+                label = if (playing) "Pause" else "Play",
                 glyph = { tint, sw -> if (playing) drawPauseGlyph(tint, sw) else drawPlayGlyph(tint, sw) },
                 onClick = onPlay
             )
@@ -1478,6 +1487,12 @@ private fun ScrubBar(
                 .weight(1f)
                 .height(34.dp)
                 .onSizeChanged { width = it.width }
+                // TalkBack: announced as a progress bar; the range info is read when the
+                // accessibility tree is built, so polling the player doesn't recompose the bar.
+                .semantics {
+                    contentDescription = "Playback position"
+                    progressBarRangeInfo = ProgressBarRangeInfo(progressState.value.coerceIn(0f, 1f), 0f..1f)
+                }
                 .pointerInput(Unit) {
                     detectTapGestures { off -> if (width > 0) onSeek(off.x / width) }
                 }

@@ -352,6 +352,7 @@ private fun TrashToolbar(
             spec = spec,
             backdrop = backdrop,
             contentAverage = average,
+            label = "Select all",
             glyph = { tint, sw -> drawSelectAllGlyph(tint, sw) },
             onClick = onSelectAll,
             active = allSelected
@@ -361,6 +362,7 @@ private fun TrashToolbar(
             spec = spec,
             backdrop = backdrop,
             contentAverage = average,
+            label = "Restore selected",
             glyph = { tint, sw -> drawRestoreGlyph(tint, sw) },
             onClick = onRestore,
             modifier = Modifier.alpha(if (hasSelection) 1f else 0.38f)
@@ -370,6 +372,7 @@ private fun TrashToolbar(
             spec = spec,
             backdrop = backdrop,
             contentAverage = average,
+            label = "Delete selected permanently",
             glyph = { tint, sw -> drawTrashGlyph(tint, sw) },
             onClick = onDelete,
             active = hasSelection,
@@ -527,7 +530,7 @@ private fun TrashTile(
         ) {
             if (selected) {
                 Canvas(Modifier.size(11.dp)) {
-                    drawCheckGlyph(Color(0xFFF8F6F2), 2.2.dp.toPx())
+                    drawCheckGlyph(colors.onInk, 2.2.dp.toPx())
                 }
             }
         }

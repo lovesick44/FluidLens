@@ -35,6 +35,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,6 +54,8 @@ import kotlin.math.min
 @Composable
 fun GlassIconButton(
     onClick: () -> Unit,
+    /** Spoken label for TalkBack ("Search", "Sort", "Trash" ...); the button has no text. */
+    label: String,
     modifier: Modifier = Modifier,
     size: Dp = 38.dp,
     active: Boolean = false,
@@ -72,6 +78,10 @@ fun GlassIconButton(
         Box(
             Modifier
                 .fillMaxSize()
+                .semantics {
+                    contentDescription = label
+                    role = Role.Button
+                }
                 .combinedClickable(
                     interactionSource = interaction,
                     indication = null,
@@ -146,18 +156,26 @@ fun ScreenTopBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (onBack != null) {
-                    Canvas(
-                        Modifier
-                            .size(22.dp)
+                    // Full pill-height (40dp) touch target around the 22dp glyph, labelled for TalkBack.
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .semantics {
+                                contentDescription = "Back"
+                                role = Role.Button
+                            }
                             .combinedClickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = onBack
-                            )
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        drawBackGlyph(colors.ink, 2.dp.toPx())
+                        Canvas(Modifier.size(22.dp)) {
+                            drawBackGlyph(colors.ink, 2.dp.toPx())
+                        }
                     }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(2.dp))
                 }
                 Text(
                     text = title,
@@ -188,6 +206,7 @@ fun ScreenTopBar(
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = contentAverage,
+                label = "Search",
                 glyph = { tint, sw -> drawSearchGlyph(tint, sw) }
             )
             Spacer(Modifier.width(6.dp))
@@ -199,6 +218,7 @@ fun ScreenTopBar(
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = contentAverage,
+                label = "Sort",
                 glyph = { tint, sw -> drawSortGlyph(tint, sw) }
             )
             Spacer(Modifier.width(6.dp))
@@ -210,6 +230,7 @@ fun ScreenTopBar(
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = contentAverage,
+                label = "Filter",
                 glyph = { tint, sw -> drawFilterGlyph(tint, sw) }
             )
             Spacer(Modifier.width(6.dp))
@@ -221,6 +242,7 @@ fun ScreenTopBar(
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = contentAverage,
+                label = "Layout",
                 glyph = { tint, sw -> drawLayoutGlyph(tint, sw) }
             )
             Spacer(Modifier.width(6.dp))
@@ -231,6 +253,7 @@ fun ScreenTopBar(
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = contentAverage,
+                label = "Trash",
                 glyph = { tint, sw -> drawTrashGlyph(tint, sw) }
             )
             if (onSettings != null) Spacer(Modifier.width(6.dp))
@@ -242,6 +265,7 @@ fun ScreenTopBar(
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = contentAverage,
+                label = "Settings",
                 glyph = { tint, sw -> drawGearGlyph(tint, sw) }
             )
         }

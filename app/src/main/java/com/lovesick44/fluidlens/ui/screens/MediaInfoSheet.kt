@@ -195,6 +195,7 @@ fun MediaInfoSheet(
                             contentAverage = contentAverage,
                             size = 36.dp,
                             active = exifErased,
+                            label = if (exifErased) "EXIF data erased" else "Erase EXIF data",
                             glyph = { tint, sw -> drawEraseExifGlyph(tint, sw) },
                             onClick = onEraseExif
                         )

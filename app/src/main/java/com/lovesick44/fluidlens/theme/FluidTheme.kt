@@ -22,19 +22,25 @@ data class FluidColors(
     val inkSoft: Color,
     val rimBase: Color,
     val scrim: Color,
-    val dark: Boolean
+    val dark: Boolean,
+    /** Text / glyph drawn on top of [ink] fills (dark discs, primary pills). */
+    val onInk: Color = Color(0xFFF8F6F2),
+    /** Positive status dot (permissions granted, checks). */
+    val success: Color = Color(0xFF3E9B55)
 )
 
 val LightFluidColors = FluidColors(
     backdrop = Color(0xFFF2F0EC),
     backdropDeep = Color(0xFFE6E1D8),
     ink = Color(0xFF1D1B18),
-    inkSoft = Color(0xFF1D1B18).copy(alpha = 0.58f),
+    // 0.68 over the light surfaces reads 5.4-5.9:1 (WCAG AA needs 4.5:1); 0.58 was only ~4.1:1.
+    inkSoft = Color(0xFF1D1B18).copy(alpha = 0.68f),
     rimBase = Color(0xFFB8AFA2),
     scrim = Color(0x331D1B18),
     dark = false
 )
 
+/** Unused: Fluid Lens is always light (see [FluidLensTheme]); kept only as a reference palette. */
 val DarkFluidColors = FluidColors(
     backdrop = Color(0xFF141210),
     backdropDeep = Color(0xFF0B0A09),
@@ -96,7 +102,7 @@ val DefaultGlassSpec = GlassSpec()
 val LocalGlassSpec = staticCompositionLocalOf { DefaultGlassSpec }
 
 fun GlassSpec.withQuality(q: GlassQuality): GlassSpec =
-    if (q == quality) this else copy(quality = q, shaderEnabled = q != GlassQuality.LOW || shaderEnabled)
+    if (q == quality) this else copy(quality = q, shaderEnabled = q != GlassQuality.LOW)
 
 /** Shifts a colour along the hue wheel (degrees) keeping saturation/value. */
 fun Color.shiftHue(degrees: Float, satur: Float = 1f, value: Float = 1f): Color {

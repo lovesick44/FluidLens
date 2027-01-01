@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +41,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -367,7 +373,7 @@ private fun GroupLabel(text: String) {
     val colors = LocalFluidColors.current
     Text(
         text = text,
-        color = colors.ink.copy(alpha = 0.58f),
+        color = colors.inkSoft,
         fontSize = 9.sp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = 1.sp,
@@ -499,48 +505,82 @@ private fun SegmentSetting(
 @Composable
 private fun GlassSegment(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val colors = LocalFluidColors.current
-    Row(
+    // 48dp touch row around the 30dp visual track: the pills stay as light as before, but the
+    // whole row height is tappable and each cell is a proper TalkBack "Tab" (selected state).
+    val interactions = options.indices.map { remember { MutableInteractionSource() } }
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .squircle(18.dp, 2f)
-            .background(colors.ink.copy(alpha = 0.08f))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .height(48.dp),
+        contentAlignment = Alignment.Center
     ) {
-        options.forEachIndexed { i, label ->
-            val on = i == selected
-            val interaction = remember { MutableInteractionSource() }
-            val pressed by interaction.collectIsPressedAsState()
-            val scale by animateFloatAsState(
-                targetValue = if (pressed) 0.93f else 1f,
-                animationSpec = FluidMotion.press(),
-                label = "segmentPress"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(30.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .squircle(15.dp, 2f)
-                    .background(if (on) Color(0xF2FFFFFF) else Color.Transparent)
-                    .combinedClickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = { onSelect(i) }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    color = if (on) colors.ink else colors.inkSoft,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false
+        // Visual track: drawn only, never receives touches; its text is hidden from TalkBack
+        // because the overlay cells below announce the same labels.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .squircle(18.dp, 2f)
+                .background(colors.ink.copy(alpha = 0.08f))
+                .padding(3.dp)
+                .clearAndSetSemantics {},
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEachIndexed { i, label ->
+                val on = i == selected
+                val interaction = interactions[i]
+                val pressed by interaction.collectIsPressedAsState()
+                val scale by animateFloatAsState(
+                    targetValue = if (pressed) 0.93f else 1f,
+                    animationSpec = FluidMotion.press(),
+                    label = "segmentPress"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .squircle(15.dp, 2f)
+                        .background(if (on) Color(0xF2FFFFFF) else Color.Transparent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = if (on) colors.ink else colors.inkSoft,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+        // Invisible 48dp-tall click cells: each one drives the pressed state of the pill above
+        // through the shared interaction source, and exposes Tab semantics.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .padding(horizontal = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEachIndexed { i, label ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .selectable(
+                            selected = i == selected,
+                            interactionSource = interactions[i],
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onSelect(i) }
+                        )
+                        .semantics { contentDescription = label }
                 )
             }
         }
@@ -610,7 +650,7 @@ private fun ActionPill(label: String, filled: Boolean, onClick: () -> Unit) {
             text = if (done) "Done \u2713" else label,
             color = when {
                 done -> colors.inkSoft
-                filled -> Color(0xFFF8F6F2)
+                filled -> colors.onInk
                 else -> colors.ink
             },
             fontSize = 10.5.sp,
@@ -650,7 +690,7 @@ private fun StatusSetting(
             Modifier
                 .size(8.dp)
                 .squircle(4.dp, 2f)
-                .background(if (ok) Color(0xFF3E9B55) else colors.ink.copy(alpha = 0.32f))
+                .background(if (ok) colors.success else colors.ink.copy(alpha = 0.32f))
         )
         Spacer(Modifier.width(5.dp))
         Text(

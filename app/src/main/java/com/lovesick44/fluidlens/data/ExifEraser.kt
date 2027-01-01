@@ -1,7 +1,14 @@
 package com.lovesick44.fluidlens.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.util.Log
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -11,6 +18,10 @@ import java.util.Locale
 enum class ExifEraseResult {
     /** Metadata was stripped and the file rewritten. */
     DONE,
+    /** EXIF removed and the photo's orientation tag was baked into the pixels (re-saved upright). */
+    DONE_ROTATED,
+    /** EXIF removed, but the photo carried a non-normal orientation that could not be baked in, so it may now display rotated. */
+    DONE_ORIENTATION_LOST,
     /** The file had no EXIF / metadata chunks left to remove. */
     CLEAN,
     /** The container format is not one we can rewrite (HEIC, GIF, BMP ...). */
@@ -36,18 +47,78 @@ enum class ExifEraseResult {
  */
 object ExifEraser {
 
+    private const val TAG = "FluidLens"
+
+    /** Hard cap on the file we are willing to load and rewrite in memory (64 MB). */
+    private const val MAX_BYTES = 64L * 1024L * 1024L
+
     fun erase(context: Context, path: String, uri: Uri, fileName: String): ExifEraseResult {
+        // Nothing in here may crash the viewer: any unexpected failure is reported as FAILED.
+        return try {
+            eraseInner(context, path, uri, fileName)
+        } catch (t: Throwable) {
+            Log.w(TAG, "EXIF erase failed for " + fileName, t)
+            ExifEraseResult.FAILED
+        }
+    }
+
+    private fun eraseInner(context: Context, path: String, uri: Uri, fileName: String): ExifEraseResult {
         val src = readSource(context, path, uri) ?: return ExifEraseResult.FAILED
         if (src.isEmpty()) return ExifEraseResult.FAILED
+        var outcome = ExifEraseResult.DONE
         val stripped = when (formatOf(fileName, context, uri, src)) {
-            "jpeg" -> stripJpeg(src)
+            "jpeg" -> {
+                // Camera JPEGs are usually stored sideways with an EXIF orientation tag. Removing
+                // EXIF would leave the pixels sideways, so the rotation is baked in first. That
+                // re-encodes the image once; every other photo stays bit-exact at container level.
+                val orientation = jpegOrientation(src)
+                if (orientation in 2..8) {
+                    val upright = rotateJpeg(src, orientation)
+                    if (upright != null) {
+                        outcome = ExifEraseResult.DONE_ROTATED
+                        stripJpeg(upright) ?: upright
+                    } else {
+                        outcome = ExifEraseResult.DONE_ORIENTATION_LOST
+                        stripJpeg(src)
+                    }
+                } else {
+                    stripJpeg(src)
+                }
+            }
             "png" -> stripPng(src)
             "webp" -> stripWebp(src)
             else -> return ExifEraseResult.UNSUPPORTED
         } ?: return ExifEraseResult.FAILED
-        if (stripped.contentEquals(src)) return ExifEraseResult.CLEAN
-        return if (writeBack(context, path, uri, stripped)) ExifEraseResult.DONE else ExifEraseResult.FAILED
+        if (outcome == ExifEraseResult.DONE && stripped.contentEquals(src)) return ExifEraseResult.CLEAN
+        return if (writeBack(context, path, uri, stripped)) outcome else ExifEraseResult.FAILED
     }
+
+    /** EXIF orientation (1..8) of a JPEG, or 1 when there is no readable EXIF. */
+    private fun jpegOrientation(src: ByteArray): Int = runCatching {
+        val exif = ExifInterface(ByteArrayInputStream(src))
+        exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+    /** Decodes, applies the orientation transform and re-encodes at high quality; null on failure. */
+    private fun rotateJpeg(src: ByteArray, orientation: Int): ByteArray? = runCatching {
+        val bmp = BitmapFactory.decodeByteArray(src, 0, src.size) ?: return null
+        val m = Matrix()
+        when (orientation) {
+            2 -> m.setScale(-1f, 1f)
+            3 -> m.setRotate(180f)
+            4 -> { m.setRotate(180f); m.postScale(-1f, 1f) }
+            5 -> { m.setRotate(90f); m.postScale(-1f, 1f) }
+            6 -> m.setRotate(90f)
+            7 -> { m.setRotate(-90f); m.postScale(-1f, 1f) }
+            8 -> m.setRotate(-90f)
+        }
+        val upright = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+        if (upright !== bmp) bmp.recycle()
+        val bos = ByteArrayOutputStream(src.size)
+        upright.compress(Bitmap.CompressFormat.JPEG, 95, bos)
+        upright.recycle()
+        bos.toByteArray()
+    }.onFailure { Log.w(TAG, "Could not bake EXIF orientation " + orientation, it) }.getOrNull()
 
     // ---------------------------------------------------------------------------------------
     // Format detection, IO
@@ -80,19 +151,31 @@ object ExifEraser {
         if (path.isNotEmpty()) {
             runCatching {
                 val f = File(path)
-                if (f.exists() && f.canRead()) return f.readBytes()
-            }
+                if (f.exists() && f.canRead() && f.length() in 1..MAX_BYTES) return f.readBytes()
+            }.onFailure { Log.w(TAG, "Could not read " + path, it) }
         }
         return runCatching {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        }.getOrNull()
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                // Bounded read: never slurp an arbitrarily large stream into memory.
+                val buf = ByteArrayOutputStream()
+                val chunk = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(chunk)
+                    if (n < 0) break
+                    buf.write(chunk, 0, n)
+                    if (buf.size() > MAX_BYTES) return null
+                }
+                if (buf.size() == 0) null else buf.toByteArray()
+            }
+        }.onFailure { Log.w(TAG, "Could not open " + uri, it) }.getOrNull()
     }
 
     private fun writeBack(context: Context, path: String, uri: Uri, bytes: ByteArray): Boolean {
         // Preferred: rewrite the real file next to itself through a temp file, so a crash can
         // never leave a half-written photo behind.
+        var ok = false
         if (path.isNotEmpty()) {
-            runCatching {
+            ok = runCatching {
                 val target = File(path)
                 if (!target.exists() || !target.canWrite()) return@runCatching false
                 val temp = File(target.parentFile, "." + target.name + ".fluidlens-tmp")
@@ -101,19 +184,31 @@ object ExifEraser {
                     out.flush()
                     runCatching { out.fd.sync() }
                 }
-                if (temp.renameTo(target)) return true
-                // Rename can fail on some FUSE mounts: fall back to an in-place overwrite.
-                FileOutputStream(target).use { out -> out.write(bytes) }
-                temp.delete()
-                return true
-            }.onFailure { /* fall through to the content resolver */ }
+                if (temp.renameTo(target)) {
+                    true
+                } else {
+                    // Rename can fail on some FUSE mounts: fall back to an in-place overwrite.
+                    FileOutputStream(target).use { out -> out.write(bytes) }
+                    temp.delete()
+                    true
+                }
+            }.onFailure { Log.w(TAG, "Could not rewrite " + path, it) }.getOrDefault(false)
         }
-        return runCatching {
-            context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                out.write(bytes)
-                out.flush()
-            } != null
-        }.getOrDefault(false)
+        if (!ok) {
+            ok = runCatching {
+                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                } != null
+            }.onFailure { Log.w(TAG, "Could not rewrite " + uri, it) }.getOrDefault(false)
+        }
+        if (ok && path.isNotEmpty()) {
+            // Tell MediaStore the bytes changed, so its cached size / orientation / date refresh.
+            runCatching {
+                MediaScannerConnection.scanFile(context.applicationContext, arrayOf(path), null, null)
+            }.onFailure { Log.w(TAG, "Media scan failed for " + path, it) }
+        }
+        return ok
     }
 
     // ---------------------------------------------------------------------------------------

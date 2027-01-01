@@ -323,25 +323,38 @@ fun PhotoDetailScreen(
         if (!exifBusy && !exifErased) {
             exifBusy = true
             scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    ExifEraser.erase(context, photo.path, photo.uri, photo.fileName.ifEmpty { photo.title })
-                }
-                exifBusy = false
-                when (result) {
-                    ExifEraseResult.DONE -> {
-                        exifErased = true
-                        val facts = withContext(Dispatchers.IO) { readFileFacts(context, photo.path, photo.uri) }
-                        mediaInfo = buildPhotoInfo(photo, tone, PhotoExif(), facts.first, facts.second)
-                        Toast.makeText(context, "EXIF data removed", Toast.LENGTH_SHORT).show()
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        ExifEraser.erase(context, photo.path, photo.uri, photo.fileName.ifEmpty { photo.title })
                     }
-                    ExifEraseResult.CLEAN -> {
-                        exifErased = true
-                        Toast.makeText(context, "No EXIF data left in this file", Toast.LENGTH_SHORT).show()
+                    when (result) {
+                        ExifEraseResult.DONE, ExifEraseResult.DONE_ROTATED, ExifEraseResult.DONE_ORIENTATION_LOST -> {
+                            exifErased = true
+                            val facts = withContext(Dispatchers.IO) { readFileFacts(context, photo.path, photo.uri) }
+                            mediaInfo = buildPhotoInfo(photo, tone, PhotoExif(), facts.first, facts.second)
+                            val note = when (result) {
+                                ExifEraseResult.DONE_ROTATED ->
+                                    "EXIF removed. The photo's rotation was baked in and it was re-saved upright."
+                                ExifEraseResult.DONE_ORIENTATION_LOST ->
+                                    "EXIF removed. Its orientation tag is gone, so this photo may now look rotated."
+                                else -> "EXIF data removed"
+                            }
+                            Toast.makeText(context, note, Toast.LENGTH_LONG).show()
+                        }
+                        ExifEraseResult.CLEAN -> {
+                            exifErased = true
+                            Toast.makeText(context, "No EXIF data left in this file", Toast.LENGTH_SHORT).show()
+                        }
+                        ExifEraseResult.UNSUPPORTED ->
+                            Toast.makeText(context, "EXIF erase works on JPEG, PNG and WebP photos", Toast.LENGTH_LONG).show()
+                        ExifEraseResult.FAILED ->
+                            Toast.makeText(context, "Could not modify this photo - allow All files access", Toast.LENGTH_LONG).show()
                     }
-                    ExifEraseResult.UNSUPPORTED ->
-                        Toast.makeText(context, "EXIF erase works on JPEG, PNG and WebP photos", Toast.LENGTH_LONG).show()
-                    ExifEraseResult.FAILED ->
-                        Toast.makeText(context, "Could not modify this photo - allow All files access", Toast.LENGTH_LONG).show()
+                } catch (t: Throwable) {
+                    Toast.makeText(context, "Could not modify this photo", Toast.LENGTH_LONG).show()
+                } finally {
+                    // The button must never stay stuck busy, even if the coroutine is cancelled.
+                    exifBusy = false
                 }
             }
         }
@@ -621,6 +634,7 @@ fun PhotoDetailScreen(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = tone.average,
+                    label = if (pinned) "Unpin controls" else "Pin controls",
                     glyph = { tint, sw -> drawPinGlyph(tint, sw, pinned) },
                     onClick = {
                         pinned = !pinned
@@ -728,6 +742,7 @@ fun PhotoDetailScreen(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = tone.average,
+                    label = "Rotate 90 degrees",
                     glyph = { tint, sw -> drawRotateGlyph(tint, sw) },
                     onClick = {
                         quarterTurns = (quarterTurns + 1) % 4
@@ -744,6 +759,7 @@ fun PhotoDetailScreen(
                         spec = spec,
                         backdrop = backdrop,
                         contentAverage = tone.average,
+                        label = "Previous photo",
                         glyph = { tint, sw -> drawBackGlyph(tint, sw) },
                         onClick = goPrev,
                         size = 43.dp
@@ -753,6 +769,7 @@ fun PhotoDetailScreen(
                         spec = spec,
                         backdrop = backdrop,
                         contentAverage = tone.average,
+                        label = if (slideshow) "Pause slideshow" else "Play slideshow",
                         glyph = { tint, sw -> if (slideshow) drawPauseGlyph(tint, sw) else drawPlayGlyph(tint, sw) },
                         onClick = { slideshow = !slideshow },
                         size = 58.dp,
@@ -762,6 +779,7 @@ fun PhotoDetailScreen(
                         spec = spec,
                         backdrop = backdrop,
                         contentAverage = tone.average,
+                        label = "Next photo",
                         glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
                         onClick = goNext,
                         size = 43.dp
@@ -772,6 +790,7 @@ fun PhotoDetailScreen(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = tone.average,
+                    label = "Move to trash",
                     glyph = { tint, sw -> drawTrashGlyph(tint, sw) },
                     onClick = {
                         chromeVisible = true

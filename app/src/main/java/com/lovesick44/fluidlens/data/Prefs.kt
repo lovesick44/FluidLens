@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.lovesick44.fluidlens.theme.GlassQuality
 
 /**
  * Real, persisted gallery settings (SharedPreferences "fluidlens_prefs"). Every field is a
@@ -46,6 +47,10 @@ object Prefs {
     var lastTab by mutableStateOf<String?>(null)
         private set
 
+    /** Glass render quality (LOW / MEDIUM / HIGH), persisted so it survives the next launch. */
+    var glassQuality by mutableStateOf(GlassQuality.HIGH)
+        private set
+
     fun load(c: Context) {
         val p = sp(c)
         homeCounts = p.getBoolean("homeCounts", true)
@@ -58,6 +63,8 @@ object Prefs {
         sort = p.getInt("sort", 0).coerceIn(0, 2)
         keepDays = p.getInt("keepDays", 0).coerceIn(0, 3650)
         lastTab = p.getString("lastTab", null)
+        glassQuality = runCatching { GlassQuality.valueOf(p.getString("glassQuality", null) ?: "") }
+            .getOrDefault(GlassQuality.HIGH)
     }
 
     fun setHomeCounts(c: Context, v: Boolean) { homeCounts = v; sp(c).edit().putBoolean("homeCounts", v).apply() }
@@ -73,6 +80,11 @@ object Prefs {
         if (lastTab == name) return
         lastTab = name
         sp(c).edit().putString("lastTab", name).apply()
+    }
+
+    fun setGlassQuality(c: Context, q: GlassQuality) {
+        glassQuality = q
+        sp(c).edit().putString("glassQuality", q.name).apply()
     }
 
     /** Default sort for the Pics and Videos tabs. */

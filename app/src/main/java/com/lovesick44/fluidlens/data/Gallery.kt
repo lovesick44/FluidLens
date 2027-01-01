@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateMapOf
@@ -171,6 +172,8 @@ class ToneStore {
 /** Reads the device gallery through MediaStore and derives tones through Coil's palette. */
 object GalleryRepository {
 
+    private const val TAG = "FluidLens"
+
     fun hasImagesAccess(context: Context): Boolean =
         granted(context, Manifest.permission.READ_MEDIA_IMAGES) ||
             granted(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
@@ -225,7 +228,7 @@ object GalleryRepository {
                     )
                 }
             }
-        }
+        }.onFailure { Log.w(TAG, "Photo query failed", it) }
         out
     }
 
@@ -269,7 +272,7 @@ object GalleryRepository {
                     )
                 }
             }
-        }
+        }.onFailure { Log.w(TAG, "Video query failed", it) }
         out
     }
 

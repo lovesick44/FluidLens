@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -153,7 +154,10 @@ fun LiquidSurface(
         with(density) { radius.toPx() } >= minOf(boxSize.width, boxSize.height) / 2f - 0.5f
     val shapeExponent = if (pillShape) 2f else exponent
 
-    val shader = remember { runCatching { RuntimeShader(REFRACT_AGSL) }.getOrNull() }
+    // Only build the AGSL shader when the spec actually uses it (LOW quality turns it off).
+    val shader = remember(spec.shaderEnabled) {
+        if (!spec.shaderEnabled) null else runCatching { RuntimeShader(REFRACT_AGSL) }.getOrNull()
+    }
 
     val blurPx = with(density) { if (spec.quality.blurAllowed) spec.blur.toPx() else 0f }
     val strengthPx = with(density) {
@@ -190,27 +194,35 @@ fun LiquidSurface(
 
     Box(
         modifier = modifier
-            .onGloballyPositioned { rootOffset = it.positionInRoot() }
+            .onGloballyPositioned {
+                val p = it.positionInRoot()
+                // Only publish a moved offset: the value is read in draw, and re-assigning the
+                // same Offset on every scroll frame would invalidate every surface needlessly.
+                if (p != rootOffset) rootOffset = p
+            }
             .onSizeChanged { boxSize = it }
             .graphicsLayer {
                 scaleX = scaleAnim
                 scaleY = scaleAnim
             }
             .then(clickModifier)
-            .drawBehind {
-                if (!castShadow) return@drawBehind
-                val path = squirclePath(size, with(density) { radiusAnim.toPx() }, shapeExponent).apply {
+            .drawWithCache {
+                // Shadow path + paint are built once per (size, radius, exponent, tint) change
+                // instead of allocating a Path, Paint and BlurMaskFilter on every single draw.
+                if (!castShadow || spec.shadowAlpha <= 0f) return@drawWithCache onDrawBehind { }
+                val shadowPath = squirclePath(size, radiusAnim.toPx(), shapeExponent).apply {
                     translate(Offset(0f, spec.shadowOffsetY.toPx()))
                 }
-                val paint = AndroidPaint().apply {
+                val shadowPaint = AndroidPaint().apply {
                     isAntiAlias = true
                     color = contentAverage.copy(alpha = spec.shadowAlpha).toArgb()
                     maskFilter = BlurMaskFilter(spec.shadowBlur.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
-                drawIntoCanvas { canvas ->
-                    canvas.nativeCanvas.drawPath(path.asAndroidPath(), paint)
+                onDrawBehind {
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawPath(shadowPath.asAndroidPath(), shadowPaint)
+                    }
                 }
-                paint.maskFilter = null
             }
     ) {
         // 2. refracted backdrop
@@ -291,5 +303,7 @@ fun DrawScope.drawLiquidOverlay(
 /** Low-end helper: derived spec that keeps the identity but cuts GPU cost. */
 fun GlassSpec.dialed(quality: GlassQuality): GlassSpec = copy(
     quality = quality,
-    blur = if (quality == GlassQuality.LOW) 12.dp else blur
+    blur = if (quality == GlassQuality.LOW) 12.dp else blur,
+    // LOW really turns the AGSL refraction shader off (it used to keep running at reduced strength).
+    shaderEnabled = quality != GlassQuality.LOW
 )

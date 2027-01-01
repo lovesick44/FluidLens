@@ -9,12 +9,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -103,10 +105,16 @@ private fun FluidLensApp(launchScreen: String? = null) {
     LaunchedEffect(Unit) {
         TrashStore.purgeOlderThan(context.applicationContext, Prefs.keepDays)
     }
-    var quality by rememberSaveable { mutableStateOf(GlassQuality.HIGH) }
+    // Render quality is persisted in Prefs so a LOW / MEDIUM choice survives the next launch.
+    val quality = Prefs.glassQuality
     val spec = remember(quality) { DefaultGlassSpec.dialed(quality) }
     FluidLensTheme(glass = spec) {
-        AppScaffold(spec = spec, quality = quality, onQualityChange = { quality = it }, launchScreen = launchScreen)
+        AppScaffold(
+            spec = spec,
+            quality = quality,
+            onQualityChange = { Prefs.setGlassQuality(context.applicationContext, it) },
+            launchScreen = launchScreen
+        )
     }
 }
 
@@ -534,13 +542,18 @@ private fun AppScaffold(
         }
 
         // Real video player overlay (opened from a Videos card).
-        val video = playingVideo
         // Fade only: the player starts full-frame at the top, never sliding up from below.
-        AnimatedVisibility(
-            visible = video != null,
-            enter = fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()),
-            exit = fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>())
-        ) {
+        // AnimatedContent keeps the outgoing player composed while it fades out (the old
+        // AnimatedVisibility wrapped an "if (video != null)" that went blank the moment the
+        // state was cleared, so the exit fade faded an empty box and the overlay vanished).
+        AnimatedContent(
+            targetState = playingVideo,
+            transitionSpec = {
+                fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()) togetherWith
+                    fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>())
+            },
+            label = "videoOverlay"
+        ) { video ->
             if (video != null) {
                 VideoPlayerScreen(
                     video = video,
@@ -559,20 +572,22 @@ private fun AppScaffold(
         }
 
         // Detail overlay (topmost): pours in over everything; reverse on dismiss.
-        val current = opened
-        // Wrapping neighbours for the carousel peek and the page-turn animation in the viewer.
-        val currentIndex = if (current != null) photos.indexOfFirst { it.id == current.id } else -1
-        val detailNext = if (current == null || currentIndex < 0 || photos.size < 2) null
-            else photos[(currentIndex + 1) % photos.size]
-        val detailPrev = if (current == null || currentIndex < 0 || photos.size < 2) null
-            else photos[(currentIndex - 1 + photos.size) % photos.size]
-        // Fade only: the viewer starts full-frame at the top, never sliding up from below.
-        AnimatedVisibility(
-            visible = current != null,
-            enter = fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()),
-            exit = fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>())
-        ) {
+        // AnimatedContent keeps the outgoing viewer composed during the fade-out (see videoOverlay).
+        AnimatedContent(
+            targetState = opened,
+            transitionSpec = {
+                fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()) togetherWith
+                    fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>())
+            },
+            label = "detailOverlay"
+        ) { current ->
             if (current != null) {
+                // Wrapping neighbours for the carousel peek and the page-turn animation in the viewer.
+                val currentIndex = photos.indexOfFirst { it.id == current.id }
+                val detailNext = if (currentIndex < 0 || photos.size < 2) null
+                    else photos[(currentIndex + 1) % photos.size]
+                val detailPrev = if (currentIndex < 0 || photos.size < 2) null
+                    else photos[(currentIndex - 1 + photos.size) % photos.size]
                 PhotoDetailScreen(
                     photo = current,
                     tones = tones,

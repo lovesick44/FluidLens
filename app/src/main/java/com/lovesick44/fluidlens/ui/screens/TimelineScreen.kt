@@ -179,7 +179,8 @@ fun TimelineScreen(
             verticalArrangement = Arrangement.spacedBy(if (listMode) 8.dp else 6.dp),
             contentPadding = PaddingValues(
                 start = if (listMode) 10.dp else 12.dp,
-                end = if (listMode) 10.dp else 12.dp,
+                // Extra right gutter in grid mode so the last column never sits under the scrubber.
+                end = if (listMode) 10.dp else 28.dp,
                 top = topInset,
                 bottom = bottomInset
             ),
@@ -413,45 +414,52 @@ fun TimelineScreen(
             Modifier
                 .align(Alignment.CenterEnd)
                 .graphicsLayer { alpha = if (listMode) 0f else scrubVisible }
-                .padding(top = topInset, bottom = bottomInset, end = 8.dp)
-                .width(30.dp)
+                .padding(top = topInset, bottom = bottomInset, end = 4.dp)
+                // Narrower 20dp strip (was 30dp) that covers the rod and the thumb's swing, so
+                // the right edge of the grid stays reachable; the gesture is only attached while
+                // the scrubber is actually usable (grid mode, not selecting, something to scrub).
+                .width(20.dp)
                 .fillMaxSize()
-                .pointerInput(filtered) {
-                    detectDragGestures(
-                        onDragStart = { start ->
-                            if (selecting || listMode || filtered.isEmpty()) return@detectDragGestures
-                            val usable = size.height - 40
-                            val frac = ((start.y - 20f) / usable).coerceIn(0f, 1f)
-                            scrubProgress = frac
-                            scrubIndex = (frac * (filtered.size - 1)).toInt().coerceIn(0, filtered.lastIndex)
-                            scrubScale = 1f
-                            lastDragY = start.y
-                        },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            if (selecting || listMode || filtered.isEmpty()) return@detectDragGestures
-                            val usable = size.height - 40
-                            val frac = ((change.position.y - 20f) / usable).coerceIn(0f, 1f)
-                            scrubProgress = frac
-                            scrubIndex = (frac * (filtered.size - 1)).toInt().coerceIn(0, filtered.lastIndex)
-                            val dy = abs(change.position.y - lastDragY)
-                            // Velocity-ish magnitude from per-event travel: magnify with speed.
-                            scrubScale = (1f + (dy / 60f).coerceIn(0f, 0.22f))
-                            lastDragY = change.position.y
-                        },
-                        onDragEnd = {
-                            // Commit: jump the grid to the scrubbed photo's month header.
-                            if (scrubIndex in filtered.indices) {
-                                val headerRow = filtered.indexOfFirst { it.monthLabel == filtered[scrubIndex].monthLabel }
-                                if (headerRow >= 0) {
-                                    scope.launch { gridState.scrollToItem(headerRow) }
+                .then(
+                    if (!listMode && !selecting && filtered.isNotEmpty()) {
+                        Modifier.pointerInput(filtered) {
+                            detectDragGestures(
+                                onDragStart = { start ->
+                                    val usable = size.height - 40
+                                    val frac = ((start.y - 20f) / usable).coerceIn(0f, 1f)
+                                    scrubProgress = frac
+                                    scrubIndex = (frac * (filtered.size - 1)).toInt().coerceIn(0, filtered.lastIndex)
+                                    scrubScale = 1f
+                                    lastDragY = start.y
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    val usable = size.height - 40
+                                    val frac = ((change.position.y - 20f) / usable).coerceIn(0f, 1f)
+                                    scrubProgress = frac
+                                    scrubIndex = (frac * (filtered.size - 1)).toInt().coerceIn(0, filtered.lastIndex)
+                                    val dy = abs(change.position.y - lastDragY)
+                                    // Velocity-ish magnitude from per-event travel: magnify with speed.
+                                    scrubScale = (1f + (dy / 60f).coerceIn(0f, 0.22f))
+                                    lastDragY = change.position.y
+                                },
+                                onDragEnd = {
+                                    // Commit: jump the grid to the scrubbed photo's month header.
+                                    if (scrubIndex in filtered.indices) {
+                                        val headerRow = filtered.indexOfFirst { it.monthLabel == filtered[scrubIndex].monthLabel }
+                                        if (headerRow >= 0) {
+                                            scope.launch { gridState.scrollToItem(headerRow) }
+                                        }
+                                    }
+                                    scrubIndex = -1
+                                    scrubScale = 1f
                                 }
-                            }
-                            scrubIndex = -1
-                            scrubScale = 1f
+                            )
                         }
-                    )
-                }
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 val rodW = 10.dp.toPx()
