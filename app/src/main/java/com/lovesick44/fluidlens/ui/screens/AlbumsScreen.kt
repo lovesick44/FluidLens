@@ -394,7 +394,7 @@ fun AlbumsScreen(
             val ids = albums.map { it.name.hashCode() }
             val allSelected = ids.isNotEmpty() && ids.all { selected.contains(it) }
             val actions = ArrayList<SelectionAction>()
-            actions += SelectionAction("All", active = allSelected) {
+            actions += SelectionAction("All", active = allSelected, icon = SelectionIcon.SELECT_ALL) {
                 if (allSelected) {
                     selected.clear()
                 } else {
@@ -402,15 +402,15 @@ fun AlbumsScreen(
                 }
             }
             if (selected.size >= 2) {
-                actions += SelectionAction("Merge") { mergePrompt = true }
+                actions += SelectionAction("Merge", icon = SelectionIcon.MERGE) { mergePrompt = true }
             }
-            actions += SelectionAction("Move") {
+            actions += SelectionAction("Move", icon = SelectionIcon.MOVE) {
                 if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE
             }
-            actions += SelectionAction("Copy") {
+            actions += SelectionAction("Copy", icon = SelectionIcon.COPY) {
                 if (selected.isNotEmpty()) sheetMode = TransferMode.COPY
             }
-            actions += SelectionAction("Trash") {
+            actions += SelectionAction("Trash", icon = SelectionIcon.DELETE) {
                 val files = albums.filter { selected.contains(it.name.hashCode()) }
                     .flatMap { card -> card.photos.map { it.toFile() } + card.videos.map { it.toFile() } }
                 if (files.isNotEmpty()) {
@@ -432,7 +432,7 @@ fun AlbumsScreen(
             )
         } else if (!layoutOpen) {
             // The top bar steps aside while the layout strip is open: the strip takes its slot.
-            // Top bar: title + album count, then only the layout picker and the trash bin.
+            // Top bar: title + album count, then only the layout picker. Trash lives on Home.
             ScreenTopBar(
                 title = "Albums",
                 subtitle = albums.size.toString() + " albums",
@@ -441,8 +441,7 @@ fun AlbumsScreen(
                 contentAverage = libraryAvg,
                 modifier = Modifier.align(Alignment.TopCenter),
                 layoutActive = listMode || gridCols != 2,
-                onLayout = { layoutOpen = !layoutOpen },
-                onTrash = onOpenTrash
+                onLayout = { layoutOpen = !layoutOpen }
             )
         }
 
@@ -521,6 +520,14 @@ fun AlbumsScreen(
         }
 
         // Destination picker for moving / copying the selected folders into another folder.
+        val folderThumbs = remember(albums) {
+            albums.mapNotNull { card ->
+                val cover = card.coverPhoto?.uri ?: card.coverVideo?.uri
+                if (card.folder.isNotEmpty() && cover != null) {
+                    card.folder to FolderThumb(cover, isVideo = card.coverPhoto == null && card.coverVideo != null)
+                } else null
+            }.toMap()
+        }
         val mode = sheetMode
         if (mode != null) {
             val sources = selectedFolders
@@ -528,6 +535,9 @@ fun AlbumsScreen(
                 mode = mode,
                 count = sources.size,
                 folders = folders,
+                thumbs = folderThumbs,
+                unit = "photos",
+                countUnit = "albums",
                 excludedPaths = sources.toSet(),
                 allFilesGranted = allFilesGranted,
                 onRequestAllFiles = onRequestAllFiles,

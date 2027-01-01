@@ -94,6 +94,7 @@ import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryVideo
 import com.lovesick44.fluidlens.data.MediaSort
+import com.lovesick44.fluidlens.data.parentFolderOf
 import com.lovesick44.fluidlens.data.Prefs
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.brush
@@ -297,20 +298,20 @@ fun VideosScreen(
             SelectionTopBar(
                 count = selected.size,
                 actions = listOf(
-                    SelectionAction("All", active = allSelected) {
+                    SelectionAction("All", active = allSelected, icon = SelectionIcon.SELECT_ALL) {
                         if (allSelected) {
                             selected.clear()
                         } else {
                             shown.forEach { if (!selected.contains(it.id)) selected.add(it.id) }
                         }
                     },
-                    SelectionAction("Move") {
+                    SelectionAction("Move", icon = SelectionIcon.MOVE) {
                         if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE
                     },
-                    SelectionAction("Copy") {
+                    SelectionAction("Copy", icon = SelectionIcon.COPY) {
                         if (selected.isNotEmpty()) sheetMode = TransferMode.COPY
                     },
-                    SelectionAction("Trash") {
+                    SelectionAction("Trash", icon = SelectionIcon.DELETE) {
                         val files = selectedFiles
                         if (files.isNotEmpty()) {
                             selected.clear()
@@ -326,7 +327,7 @@ fun VideosScreen(
             )
         } else if (!filterOpen && !sortOpen && !layoutOpen) {
             // The top bar steps aside while a picker is open: the picker takes over its slot.
-            // Top bar: title + clip count, then only sort / filter / layout / trash buttons.
+            // Top bar: title + clip count, then only sort / filter / layout. Trash lives on Home.
             // Search and the gear live on Home alone.
             ScreenTopBar(
                 title = filterAlbum ?: "Videos",
@@ -353,7 +354,6 @@ fun VideosScreen(
                     sortOpen = false
                     filterOpen = false
                 },
-                onTrash = onOpenTrash
             )
         }
 
@@ -417,12 +417,17 @@ fun VideosScreen(
         )
 
         // Destination picker for moving / copying the selected videos.
+        val folderThumbs = remember(videos) {
+            videos.groupBy { parentFolderOf(it.path) }.mapValues { FolderThumb(it.value.first().uri, isVideo = true) }
+        }
         val mode = sheetMode
         if (mode != null) {
             DestinationSheet(
                 mode = mode,
                 count = selectedFiles.size,
                 folders = folders,
+                thumbs = folderThumbs,
+                unit = "videos",
                 excludedPaths = emptySet(),
                 allFilesGranted = allFilesGranted,
                 onRequestAllFiles = onRequestAllFiles,
@@ -1131,23 +1136,3 @@ fun VideoPlayerScreen(
                 } else {
                     index = safeIndex.coerceAtMost(queue.lastIndex)
                     playing = true
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        ) {
-            VideoPoster(
-                video = current,
-                contentDescription = null,
-                modifier = it.squircle(16.dp),
-                placeholder = avg
-            )
-        }
-    }
-}
-
-/** Walks the context wrapper chain to find the Activity that owns the window. */
-internal tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}

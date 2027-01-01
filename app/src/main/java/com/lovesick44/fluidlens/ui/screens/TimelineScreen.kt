@@ -65,6 +65,7 @@ import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryPhoto
 import com.lovesick44.fluidlens.data.MediaSort
+import com.lovesick44.fluidlens.data.parentFolderOf
 import com.lovesick44.fluidlens.data.Prefs
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.brush
@@ -287,7 +288,7 @@ fun TimelineScreen(
             SelectionTopBar(
                 count = selected.size,
                 actions = listOf(
-                    SelectionAction("All", active = allSelected) {
+                    SelectionAction("All", active = allSelected, icon = SelectionIcon.SELECT_ALL) {
                         if (allSelected) {
                             val visibleIds = filtered.map { it.id }.toSet()
                             selected.removeAll { it in visibleIds }
@@ -295,13 +296,13 @@ fun TimelineScreen(
                             filtered.forEach { if (!selected.contains(it.id)) selected.add(it.id) }
                         }
                     },
-                    SelectionAction("Move") {
+                    SelectionAction("Move", icon = SelectionIcon.MOVE) {
                         if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE
                     },
-                    SelectionAction("Copy") {
+                    SelectionAction("Copy", icon = SelectionIcon.COPY) {
                         if (selected.isNotEmpty()) sheetMode = TransferMode.COPY
                     },
-                    SelectionAction("Trash") {
+                    SelectionAction("Trash", icon = SelectionIcon.DELETE) {
                         val files = selectedFiles
                         if (files.isNotEmpty()) {
                             selected.clear()
@@ -317,7 +318,7 @@ fun TimelineScreen(
             )
         } else if (!filterOpen && !sortOpen && !layoutOpen) {
             // The top bar steps aside while a picker is open: the picker takes over its slot.
-            // Top bar: title + photo count, then only sort / filter / layout / trash buttons.
+            // Top bar: title + photo count, then only sort / filter / layout. Trash lives on Home.
             // Search and the gear live on Home alone.
             ScreenTopBar(
                 title = filterAlbum ?: "Pics",
@@ -344,7 +345,6 @@ fun TimelineScreen(
                     sortOpen = false
                     filterOpen = false
                 },
-                onTrash = onOpenTrash
             )
         }
 
@@ -532,12 +532,17 @@ fun TimelineScreen(
         }
 
         // Destination picker for real copy / move of the selected photos.
+        val folderThumbs = remember(photos) {
+            photos.groupBy { parentFolderOf(it.path) }.mapValues { FolderThumb(it.value.first().uri) }
+        }
         val mode = sheetMode
         if (mode != null) {
             DestinationSheet(
                 mode = mode,
                 count = selectedFiles.size,
                 folders = folders,
+                thumbs = folderThumbs,
+                unit = "photos",
                 excludedPaths = emptySet(),
                 allFilesGranted = allFilesGranted,
                 onRequestAllFiles = onRequestAllFiles,

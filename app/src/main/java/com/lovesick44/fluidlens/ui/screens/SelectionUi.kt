@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,6 +40,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -58,6 +63,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -68,6 +74,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.request.videoFramePercent
 import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryOps
 import com.lovesick44.fluidlens.theme.FluidMotion
@@ -76,13 +85,17 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.GlassIconButton
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.drawAlbumsGlyph
 import com.lovesick44.fluidlens.ui.glass.drawCheckGlyph
 import com.lovesick44.fluidlens.ui.glass.drawCloseGlyph
 import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
 import com.lovesick44.fluidlens.ui.glass.drawLockGlyph
+import com.lovesick44.fluidlens.ui.glass.drawMergeGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlusGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSearchGlyph
+import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
+import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlinx.coroutines.launch
@@ -145,9 +158,13 @@ enum class TransferMode { MOVE, COPY }
  * before tapping; [active] marks a toggle that is currently on (e.g. All when everything is
  * selected).
  */
+/** Draw glyph used by an icon-only selection-bar action (no text label in the bar). */
+enum class SelectionIcon { SELECT_ALL, MOVE, COPY, MERGE, DELETE }
+
 class SelectionAction(
     val label: String,
     val active: Boolean = false,
+    val icon: SelectionIcon? = null,
     val onClick: () -> Unit
 )
 
@@ -239,28 +256,29 @@ fun SelectionTopBar(
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(start = 10.dp, end = 10.dp, top = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Check-count pill: check glyph + number. Every control in this bar is 36dp tall so the
+        // pill, the round icon buttons and Esc read as one equal row.
         LiquidSurface(
-            modifier = Modifier.height(40.dp),
-            radius = 20.dp,
+            modifier = Modifier.height(36.dp),
+            radius = 18.dp,
             spec = spec,
             backdrop = backdrop,
             contentAverage = contentAverage,
             castShadow = false,
-            onClick = onCancel,
             contentPadding = PaddingValues(horizontal = 12.dp)
         ) {
             Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                Canvas(Modifier.size(12.dp)) {
-                    drawCloseGlyph(colors.ink, 2.dp.toPx())
+                Canvas(Modifier.size(13.dp)) {
+                    drawCheckGlyph(colors.ink, 2.1.dp.toPx())
                 }
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 Text(
                     text = count.toString(),
                     color = colors.ink,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false
@@ -270,32 +288,60 @@ fun SelectionTopBar(
         Spacer(Modifier.weight(1f))
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             actions.forEach { action ->
-                LiquidSurface(
-                    modifier = Modifier.height(40.dp),
-                    radius = 20.dp,
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = contentAverage,
-                    castShadow = false,
-                    onClick = action.onClick,
-                    contentPadding = PaddingValues(horizontal = 13.dp)
-                ) {
-                    Text(
-                        text = if (action.active) "\u2713 " + action.label else action.label,
-                        color = if (action.active) colors.ink else colors.ink.copy(alpha = 0.84f),
-                        fontSize = 11.5.sp,
-                        fontWeight = if (action.active) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.align(Alignment.Center)
+                val icon = action.icon
+                if (icon != null) {
+                    val glyph: DrawScope.(Color, Float) -> Unit = when (icon) {
+                        SelectionIcon.SELECT_ALL -> { tint, sw -> drawSelectAllGlyph(tint, sw) }
+                        SelectionIcon.MOVE -> { tint, sw -> drawMoveGlyph(tint, sw) }
+                        SelectionIcon.COPY -> { tint, sw -> drawCopyGlyph(tint, sw) }
+                        SelectionIcon.MERGE -> { tint, sw -> drawMergeGlyph(tint, sw) }
+                        SelectionIcon.DELETE -> { tint, sw -> drawTrashGlyph(tint, sw) }
+                    }
+                    RoundGlyphButton(
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = contentAverage,
+                        glyph = glyph,
+                        onClick = action.onClick,
+                        size = 36.dp,
+                        active = action.active
                     )
+                } else {
+                    LiquidSurface(
+                        modifier = Modifier.height(36.dp),
+                        radius = 18.dp,
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = contentAverage,
+                        castShadow = false,
+                        onClick = action.onClick,
+                        contentPadding = PaddingValues(horizontal = 12.dp)
+                    ) {
+                        Text(
+                            text = action.label,
+                            color = colors.ink,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                    }
                 }
             }
         }
+        // Esc is always pinned to the far right, same 36dp as the icon buttons.
+        EscButton(
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = contentAverage,
+            onClick = onCancel,
+            size = 36.dp
+        )
     }
 }
 
@@ -345,12 +391,18 @@ private fun SheetScrim(onDismiss: () -> Unit) {
  * search capsule, an inline "new folder under Pictures" field, the all-files-access note when
  * that permission is still off, and the list of destination folders.
  */
+/** Cover thumbnail (photo uri or video frame) for a destination folder tile. */
+data class FolderThumb(val model: Any?, val isVideo: Boolean = false)
+
 @Composable
 fun DestinationSheet(
     mode: TransferMode,
     count: Int,
     folders: List<FolderOption>,
     excludedPaths: Set<String>,
+    unit: String = "photos",
+    countUnit: String = unit,
+    thumbs: Map<String, FolderThumb> = emptyMap(),
     allFilesGranted: Boolean,
     onRequestAllFiles: () -> Unit,
     spec: GlassSpec,
@@ -408,20 +460,27 @@ fun DestinationSheet(
                         }
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = count.toString(),
+                            text = if (mode == TransferMode.MOVE) "Move to" else "Copy to",
                             color = colors.ink,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = count.toString() + " " + countUnit,
+                            color = colors.inkSoft,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             modifier = Modifier.weight(1f)
                         )
-                        GlassIconButton(
-                            onClick = onDismiss,
-                            size = 36.dp,
+                        EscButton(
                             spec = spec,
                             backdrop = backdrop,
                             contentAverage = contentAverage,
-                            glyph = { tint, sw -> drawCloseGlyph(tint, sw) }
+                            onClick = onDismiss,
+                            size = 36.dp
                         )
                     }
 
@@ -584,14 +643,17 @@ fun DestinationSheet(
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    LazyColumn(
+                    // 3x3 folder grid by default: cover thumbnail, name, count.
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 286.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .heightIn(max = 300.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (filtered.isEmpty()) {
-                            item(key = "none") {
+                            item(key = "none", span = { GridItemSpan(3) }) {
                                 Text(
                                     text = if (options.isEmpty()) "No folders yet. Create one under Pictures." else "No folders match \"" + query + "\"",
                                     color = colors.inkSoft,
@@ -600,40 +662,63 @@ fun DestinationSheet(
                                 )
                             }
                         }
-                        items(filtered, key = { it.path }) { folder ->
+                        gridItems(filtered, key = { it.path }) { folder ->
+                            val thumb = thumbs[folder.path]
                             LiquidSurface(
-                                modifier = Modifier.fillMaxWidth().height(52.dp),
-                                radius = 26.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                                radius = 16.dp,
                                 spec = spec,
                                 backdrop = backdrop,
                                 contentAverage = contentAverage,
                                 castShadow = false,
                                 onClick = { onPick(folder.path) },
-                                contentPadding = PaddingValues(horizontal = 16.dp)
+                                contentPadding = PaddingValues(5.dp)
                             ) {
-                                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = folder.name,
-                                            color = colors.ink,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1
-                                        )
-                                        Text(
-                                            text = folder.path,
-                                            color = colors.inkSoft,
-                                            fontSize = 10.sp,
-                                            maxLines = 1
-                                        )
+                                Column(Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f)
+                                            .squircle(12.dp)
+                                            .background(colors.ink.copy(alpha = 0.06f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (thumb != null && thumb.model != null) {
+                                            val request = ImageRequest.Builder(context)
+                                                .data(thumb.model)
+                                                .apply { if (thumb.isVideo) videoFramePercent(0.25) }
+                                                .crossfade(false)
+                                                .build()
+                                            AsyncImage(
+                                                model = request,
+                                                contentDescription = folder.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize().squircle(12.dp)
+                                            )
+                                        } else {
+                                            Canvas(Modifier.size(28.dp)) {
+                                                drawAlbumsGlyph(colors.inkSoft, this.size.width * 0.09f)
+                                            }
+                                        }
                                     }
-                                    Spacer(Modifier.width(8.dp))
+                                    Spacer(Modifier.height(5.dp))
                                     Text(
-                                        text = folder.count.toString(),
-                                        color = colors.inkSoft,
-                                        fontSize = 12.sp,
+                                        text = folder.name,
+                                        color = colors.ink,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 2.dp)
+                                    )
+                                    Text(
+                                        text = if (folder.count == 0) "empty" else folder.count.toString() + " " + unit,
+                                        color = colors.inkSoft,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 2.dp)
                                     )
                                 }
                             }
