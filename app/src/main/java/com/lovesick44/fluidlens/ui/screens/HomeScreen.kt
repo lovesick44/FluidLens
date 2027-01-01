@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -30,6 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,12 +43,15 @@ import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
+import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.DockTab
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
+import com.lovesick44.fluidlens.ui.glass.VideoPoster
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.drawForwardGlyph
+import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
@@ -65,10 +69,19 @@ private fun monthKeyOf(d: LocalDate): String = "%04d-%02d".format(d.year, d.mont
 private fun monthLabelOf(d: LocalDate): String =
     d.month.name.lowercase().replaceFirstChar { it.uppercase() } + " " + d.year
 
+/** "38 photos  ·  5 videos" for a month card or row. */
+private fun monthCounts(photosCount: Int, videosCount: Int): String {
+    val parts = ArrayList<String>()
+    if (photosCount > 0) parts += photosCount.toString() + if (photosCount == 1) " photo" else " photos"
+    if (videosCount > 0) parts += videosCount.toString() + if (videosCount == 1) " video" else " videos"
+    return if (parts.isEmpty()) "empty" else parts.joinToString("  \u00B7  ")
+}
+
 /**
- * Home: "Fluid Lens" title + newest month, a wide hero card for this month's photos, a
- * horizontal RECENT strip, and MONTHS rows with photo / video counts. Month text and the
- * trash / search / gear buttons appear here only; the other tabs keep to their own pickers.
+ * Home (refined): "Fluid Lens" + newest month on the left with bin / search / gear on the right.
+ * Then the THIS MONTH hero card (wide squircle with a glass caption bar), the PHOTOS / VIDEOS /
+ * ALBUMS counts strip, a RECENT strip that mixes photos and videos (videos get a play + duration
+ * badge and open the player), and MONTHS rows with a cover, counts and a forward glyph.
  */
 @Composable
 fun HomeScreen(
@@ -81,7 +94,10 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     onSearch: () -> Unit = {},
     onSettings: () -> Unit = {},
-    onTrash: () -> Unit = {}
+    onTrash: () -> Unit = {},
+    showCounts: Boolean = true,
+    recentVideos: Boolean = true,
+    onPlayVideo: (GalleryVideo) -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
     val topInset = topContentInset()
@@ -93,6 +109,7 @@ fun HomeScreen(
     val newestBackdrop = remember(newestTone) {
         if (newest != null && newestTone != null) sceneBackdrop(newestTone.brush()) else null
     }
+    val libraryAvg = newestTone?.average ?: colors.rimBase
     val homeMonths = remember(photos, videos) {
         val photosByKey = LinkedHashMap<String, MutableList<GalleryPhoto>>()
         photos.forEach { p -> photosByKey.getOrPut(p.monthKey) { ArrayList() }.add(p) }
@@ -111,15 +128,29 @@ fun HomeScreen(
         keys.map { k -> HomeMonth(k, labels[k] ?: k, photosByKey[k] ?: emptyList(), videoCounts[k] ?: 0) }
     }
     val thisMonth = homeMonths.firstOrNull()
+    val albumCount = remember(photos, videos) {
+        (photos.map { it.album } + videos.map { it.album }).filter { it.isNotBlank() }.distinct().size
+    }
+    // RECENT: newest photos plus, when enabled, newest videos, merged by date.
+    val recent = remember(photos, videos, recentVideos) {
+        if (!recentVideos) {
+            photos.take(12).map { it as Any }
+        } else {
+            val merged = ArrayList<Pair<Any, Long>>()
+            photos.take(12).forEach { merged += (it as Any) to it.date.toEpochDay() }
+            videos.take(12).forEach { merged += (it as Any) to it.date.toEpochDay() * 2 + 1 }
+            merged.sortedByDescending { it.second }.take(12).map { it.first }
+        }
+    }
 
     Box(modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(top = topInset + 4.dp, start = 14.dp, end = 14.dp)
+                .padding(top = topInset + 4.dp, start = 12.dp, end = 12.dp)
         ) {
-            if (photos.isEmpty()) {
+            if (photos.isEmpty() && videos.isEmpty()) {
                 EmptyNote(
                     title = "No photos yet",
                     body = "Photos saved on this device will pour in here as soon as the gallery has some.",
@@ -129,13 +160,13 @@ fun HomeScreen(
                     modifier = Modifier.padding(top = 8.dp)
                 )
             } else {
-                // ---- This month hero card ----
+                // ---- THIS MONTH hero card ----
                 if (newest != null && newestTone != null && thisMonth != null) {
                     val heroInteraction = remember(newest.id) { MutableInteractionSource() }
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .aspectRatio(1.75f)
+                            .aspectRatio(1.55f)
                             .squircle(30.dp)
                             .combinedClickable(
                                 interactionSource = heroInteraction,
@@ -149,34 +180,66 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxSize(),
                             placeholder = newestTone.average
                         )
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.48f to Color.Transparent,
+                                        1f to Color(0x66201410)
+                                    )
+                                )
+                        )
                         LiquidSurface(
                             modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(8.dp)
-                                .widthIn(max = 260.dp)
-                                .height(36.dp),
-                            radius = 18.dp,
+                                .align(Alignment.TopStart)
+                                .padding(10.dp)
+                                .height(26.dp),
+                            radius = 13.dp,
                             spec = spec,
                             backdrop = newestBackdrop,
                             contentAverage = newestTone.average,
                             castShadow = false,
-                            contentPadding = PaddingValues(horizontal = 12.dp)
+                            contentPadding = PaddingValues(horizontal = 11.dp)
                         ) {
-                            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "THIS MONTH",
+                                color = colors.ink,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.8.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.align(Alignment.Center)
+                            )
+                        }
+                        LiquidSurface(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(10.dp)
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            radius = 22.dp,
+                            spec = spec,
+                            backdrop = newestBackdrop,
+                            contentAverage = newestTone.average,
+                            castShadow = false,
+                            contentPadding = PaddingValues(horizontal = 14.dp)
+                        ) {
+                            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = thisMonth.label,
                                     color = colors.ink,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1,
-                                    softWrap = false
+                                    softWrap = false,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = thisMonth.photos.size.toString() +
-                                        if (thisMonth.photos.size == 1) " photo" else " photos",
+                                    text = monthCounts(thisMonth.photos.size, thisMonth.videoCount),
                                     color = colors.inkSoft,
-                                    fontSize = 9.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     softWrap = false
@@ -184,61 +247,117 @@ fun HomeScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                 }
 
-                // ---- Recent strip ----
-                HomeNote("RECENT")
+                // ---- Counts strip: PHOTOS / VIDEOS / ALBUMS ----
+                if (showCounts) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatPill("PHOTOS", photos.size, spec, backdrop, libraryAvg, Modifier.weight(1f))
+                        StatPill("VIDEOS", videos.size, spec, backdrop, libraryAvg, Modifier.weight(1f))
+                        StatPill("ALBUMS", albumCount, spec, backdrop, libraryAvg, Modifier.weight(1f))
+                    }
+                }
+
+                // ---- Recent strip: photos + videos mixed ----
+                HomeNote("RECENT", trailing = "See all \u203A", onTrailing = { onNavigate(DockTab.PICS) })
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    photos.take(12).forEachIndexed { index, photo ->
-                        val interaction = remember(photo.id) { MutableInteractionSource() }
-                        val tone = tones[photo.key]
-                        Box(
-                            Modifier
-                                .size(86.dp)
-                                .squircle(16.dp)
-                                .combinedClickable(
-                                    interactionSource = interaction,
-                                    indication = null,
-                                    onClick = { onOpen(photo, index) }
-                                )
-                        ) {
-                            GalleryImage(
-                                model = photo.uri,
-                                contentDescription = photo.title,
-                                modifier = Modifier.fillMaxSize(),
-                                placeholder = tone.average
-                            )
+                    recent.forEach { entry ->
+                        when (entry) {
+                            is GalleryPhoto -> {
+                                val interaction = remember(entry.id) { MutableInteractionSource() }
+                                val tone = tones[entry.key]
+                                Box(
+                                    Modifier
+                                        .size(84.dp)
+                                        .squircle(22.dp)
+                                        .combinedClickable(
+                                            interactionSource = interaction,
+                                            indication = null,
+                                            onClick = {
+                                                val index = photos.indexOf(entry).coerceAtLeast(0)
+                                                onOpen(entry, index)
+                                            }
+                                        )
+                                ) {
+                                    GalleryImage(
+                                        model = entry.uri,
+                                        contentDescription = entry.title,
+                                        modifier = Modifier.fillMaxSize(),
+                                        placeholder = tone.average
+                                    )
+                                }
+                            }
+                            is GalleryVideo -> {
+                                val interaction = remember(entry.id) { MutableInteractionSource() }
+                                val tone = tones[entry.key]
+                                Box(
+                                    Modifier
+                                        .size(84.dp)
+                                        .squircle(22.dp)
+                                        .combinedClickable(
+                                            interactionSource = interaction,
+                                            indication = null,
+                                            onClick = { onPlayVideo(entry) }
+                                        )
+                                ) {
+                                    VideoPoster(
+                                        video = entry,
+                                        contentDescription = entry.title,
+                                        modifier = Modifier.fillMaxSize(),
+                                        placeholder = tone.average
+                                    )
+                                    LiquidSurface(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(5.dp)
+                                            .height(20.dp),
+                                        radius = 10.dp,
+                                        spec = spec,
+                                        backdrop = null,
+                                        contentAverage = tone.average,
+                                        castShadow = false,
+                                        contentPadding = PaddingValues(start = 4.dp, end = 6.dp)
+                                    ) {
+                                        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                                            Canvas(Modifier.size(9.dp)) {
+                                                drawPlayGlyph(colors.ink, 1.dp.toPx())
+                                            }
+                                            Spacer(Modifier.width(2.dp))
+                                            Text(
+                                                text = entry.durationLabel,
+                                                color = colors.ink,
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
 
                 // ---- Month rows ----
-                HomeNote("MONTHS")
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                HomeNote("MONTHS", trailing = homeMonths.size.toString() + if (homeMonths.size == 1) " month" else " months")
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     homeMonths.forEach { m ->
                         val interaction = remember(m.key) { MutableInteractionSource() }
                         val cover = m.photos.firstOrNull()
                         val coverTone = if (cover != null) tones[cover.key] else null
-                        val parts = ArrayList<String>()
-                        if (m.photos.isNotEmpty()) {
-                            parts += m.photos.size.toString() + if (m.photos.size == 1) " photo" else " photos"
-                        }
-                        if (m.videoCount > 0) {
-                            parts += m.videoCount.toString() + if (m.videoCount == 1) " video" else " videos"
-                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(58.dp)
-                                .squircle(20.dp)
-                                .background(colors.ink.copy(alpha = 0.06f))
+                                .squircle(21.dp)
+                                .background(colors.ink.copy(alpha = 0.05f))
                                 .combinedClickable(
                                     interactionSource = interaction,
                                     indication = null,
@@ -251,6 +370,7 @@ fun HomeScreen(
                                 Modifier
                                     .size(42.dp)
                                     .squircle(13.dp)
+                                    .background(colors.ink.copy(alpha = 0.07f))
                             ) {
                                 if (cover != null && coverTone != null) {
                                     GalleryImage(
@@ -267,13 +387,13 @@ fun HomeScreen(
                                     text = m.label,
                                     color = colors.ink,
                                     fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(Modifier.height(1.dp))
+                                Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = parts.joinToString("  \u00B7  "),
+                                    text = monthCounts(m.photos.size, m.videoCount),
                                     color = colors.inkSoft,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium,
@@ -281,15 +401,22 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Canvas(Modifier.size(15.dp)) {
-                                drawForwardGlyph(colors.ink.copy(alpha = 0.45f), 1.6.dp.toPx())
+                            Box(
+                                Modifier
+                                    .size(26.dp)
+                                    .squircle(13.dp)
+                                    .background(colors.ink.copy(alpha = 0.06f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Canvas(Modifier.size(11.dp)) {
+                                    drawForwardGlyph(colors.ink.copy(alpha = 0.62f), 1.7.dp.toPx())
+                                }
                             }
-                            Spacer(Modifier.width(4.dp))
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(bottomInset))
+            Spacer(Modifier.height(bottomInset + 12.dp))
         }
 
         // Top bar: the app name + newest month, then bin / search / gear - the only place those live.
@@ -298,7 +425,7 @@ fun HomeScreen(
             subtitle = newest?.monthLabel,
             spec = spec,
             backdrop = backdrop,
-            contentAverage = newestTone?.average ?: colors.rimBase,
+            contentAverage = libraryAvg,
             modifier = Modifier.align(Alignment.TopCenter),
             onSearch = onSearch,
             onTrash = onTrash,
@@ -307,15 +434,81 @@ fun HomeScreen(
     }
 }
 
+/** One glass cell of the Home counts strip: bold count over a small uppercase label. */
 @Composable
-private fun HomeNote(text: String) {
+private fun StatPill(
+    label: String,
+    count: Int,
+    spec: GlassSpec,
+    backdrop: BackdropDraw?,
+    average: Color,
+    modifier: Modifier = Modifier
+) {
     val colors = LocalFluidColors.current
-    Text(
-        text = text,
-        color = colors.inkSoft,
-        fontSize = 9.5.sp,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 1.sp,
-        modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 6.dp)
-    )
+    LiquidSurface(
+        modifier = modifier.height(58.dp),
+        radius = 22.dp,
+        spec = spec,
+        backdrop = backdrop,
+        contentAverage = average,
+        castShadow = false
+    ) {
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = count.toString(),
+                color = colors.ink,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = label,
+                color = colors.inkSoft,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+/** Section header: small caps label on the left and optional trailing text ("See all >", "6 months"). */
+@Composable
+private fun HomeNote(text: String, trailing: String? = null, onTrailing: (() -> Unit)? = null) {
+    val colors = LocalFluidColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, top = 14.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = text,
+            color = colors.inkSoft,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.sp,
+            modifier = Modifier.weight(1f)
+        )
+        if (trailing != null) {
+            val interaction = remember { MutableInteractionSource() }
+            Text(
+                text = trailing,
+                color = colors.ink.copy(alpha = 0.66f),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = if (onTrailing != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onTrailing
+                    ).padding(start = 10.dp, top = 2.dp, bottom = 2.dp)
+                } else Modifier
+            )
+        }
+    }
 }

@@ -109,7 +109,9 @@ fun PhotoDetailScreen(
     onPrev: () -> Unit = {},
     allFilesGranted: Boolean = false,
     onRequestAllFiles: () -> Unit = {},
-    onTrash: (List<GalleryFile>) -> Unit = {}
+    onTrash: (List<GalleryFile>) -> Unit = {},
+    slideshowSec: Int = 4,
+    hideSec: Int = 5
 ) {
     val colors = LocalFluidColors.current
     val tone = tones[photo.key]
@@ -156,7 +158,7 @@ fun PhotoDetailScreen(
     // Chrome auto-hides after a short moment unless pinned; a tap brings it back.
     LaunchedEffect(chromeTick, slideshow, pinned) {
         if (chromeVisible && !pinned) {
-            delay(2600)
+            delay(hideSec * 1000L)
             chromeVisible = false
         }
     }
@@ -182,10 +184,10 @@ fun PhotoDetailScreen(
         }
     }
 
-    // Slideshow: advance to the next photo every 3 seconds; the overlay wraps around.
-    LaunchedEffect(slideshow, photo.id) {
+    // Slideshow: advance to the next photo every slideshowSec seconds; the overlay wraps around.
+    LaunchedEffect(slideshow, photo.id, slideshowSec) {
         if (slideshow) {
-            delay(3000)
+            delay(slideshowSec * 1000L)
             goNext()
         }
     }

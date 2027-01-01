@@ -173,12 +173,46 @@ fun DrawScope.drawFilterGlyph(tint: Color, stroke: Float) {
     }
 }
 
+/** Search: a lens with an inner highlight arc and a full-length handle (revamped). */
 fun DrawScope.drawSearchGlyph(tint: Color, stroke: Float) {
     val w = size.width
     val h = size.height
     val c = Offset(w * 0.44f, h * 0.44f)
-    drawCircle(tint, radius = w * 0.29f, center = c, style = Stroke(width = stroke))
-    drawLine(tint, Offset(w * 0.66f, h * 0.66f), Offset(w * 0.93f, h * 0.93f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawCircle(tint, radius = w * 0.30f, center = c, style = Stroke(width = stroke))
+    drawLine(tint, Offset(w * 0.66f, h * 0.66f), Offset(w * 0.94f, h * 0.94f), strokeWidth = stroke * 1.1f, cap = StrokeCap.Round)
+    drawArc(
+        color = tint.copy(alpha = 0.62f),
+        startAngle = 195f,
+        sweep = 80f,
+        useCenter = false,
+        topLeft = Offset(c.x - w * 0.18f, c.y - h * 0.18f),
+        size = Size(w * 0.36f, h * 0.36f),
+        style = Stroke(width = stroke * 0.85f, cap = StrokeCap.Round)
+    )
+}
+
+/** List glyph: three rows, each a dot and a line (Trash / layout switches). */
+fun DrawScope.drawListGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round)
+    listOf(0.25f, 0.50f, 0.75f).forEach { y ->
+        drawCircle(tint, radius = stroke * 0.62f, center = Offset(w * 0.20f, h * y))
+        drawLine(tint, Offset(w * 0.38f, h * y), Offset(w * 0.86f, h * y), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+}
+
+/** Grid glyph: four rounded tiles in a 2 x 2 grid, slightly tighter than [drawLayoutGlyph]. */
+fun DrawScope.drawGridGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val s = w * 0.31f
+    val r = CornerRadius(w * 0.09f, w * 0.09f)
+    val cells = listOf(0.12f to 0.12f, 0.57f to 0.12f, 0.12f to 0.57f, 0.57f to 0.57f)
+    cells.forEach { (x, y) ->
+        drawRoundRect(color = tint, topLeft = Offset(w * x, h * y), size = Size(s, s), cornerRadius = r, style = sw)
+    }
 }
 
 fun DrawScope.drawPlayGlyph(tint: Color, stroke: Float) {

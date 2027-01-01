@@ -65,6 +65,7 @@ import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryPhoto
 import com.lovesick44.fluidlens.data.MediaSort
+import com.lovesick44.fluidlens.data.Prefs
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.sceneBrush
@@ -115,7 +116,7 @@ fun TimelineScreen(
     var layoutOpen by remember { mutableStateOf(false) }
     var filterAlbum by remember { mutableStateOf<String?>(null) }
     var filterOpen by remember { mutableStateOf(false) }
-    var sortOrder by remember { mutableStateOf(MediaSort.NEWEST) }
+    var sortOrder by remember { mutableStateOf(Prefs.defaultMediaSort()) }
     var sortOpen by remember { mutableStateOf(false) }
     // Selection: long-press selects, tap toggles while anything is selected, tap opens otherwise.
     val selected = remember { mutableStateListOf<Long>() }

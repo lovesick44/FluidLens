@@ -85,6 +85,43 @@ import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlinx.coroutines.launch
 
+/**
+ * Round glass "Esc" button that closes Trash, Search and Settings. It sits at the RIGHT end of
+ * those headers (plain word instead of a back chevron); the system Back gesture still works too.
+ */
+@Composable
+fun EscButton(
+    spec: GlassSpec,
+    backdrop: BackdropDraw?,
+    contentAverage: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp
+) {
+    val colors = LocalFluidColors.current
+    LiquidSurface(
+        modifier = modifier.size(size),
+        radius = size / 2,
+        spec = spec,
+        backdrop = backdrop,
+        contentAverage = contentAverage,
+        castShadow = false,
+        onClick = onClick,
+        contentPadding = PaddingValues(0.dp)
+    ) {
+        Text(
+            text = "Esc",
+            color = colors.ink,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.align(Alignment.Center)
+        )
+    }
+}
+
+
 /** Which real disk operation the destination picker will run. */
 enum class TransferMode { MOVE, COPY }
 

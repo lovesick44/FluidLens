@@ -44,7 +44,9 @@ import com.lovesick44.fluidlens.data.GalleryOps
 import com.lovesick44.fluidlens.data.GalleryPhoto
 import com.lovesick44.fluidlens.data.GalleryRepository
 import com.lovesick44.fluidlens.data.GalleryVideo
+import com.lovesick44.fluidlens.data.Prefs
 import com.lovesick44.fluidlens.data.ToneStore
+import com.lovesick44.fluidlens.data.TrashStore
 import com.lovesick44.fluidlens.data.runTransferOp
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.DefaultGlassSpec
@@ -95,6 +97,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun FluidLensApp(launchScreen: String? = null) {
+    val context = LocalContext.current
+    // Read the persisted settings once, then purge trash past its retention window.
+    remember { Prefs.load(context.applicationContext); true }
+    LaunchedEffect(Unit) {
+        TrashStore.purgeOlderThan(context.applicationContext, Prefs.keepDays)
+    }
     var quality by rememberSaveable { mutableStateOf(GlassQuality.HIGH) }
     val spec = remember(quality) { DefaultGlassSpec.dialed(quality) }
     FluidLensTheme(glass = spec) {
@@ -212,13 +220,22 @@ private fun AppScaffold(
     var tab by rememberSaveable {
         mutableStateOf(
             when (launchScreen) {
+                "home" -> DockTab.HOME
                 "pics", "timeline" -> DockTab.PICS
                 "videos" -> DockTab.VIDEOS
                 "albums" -> DockTab.ALBUMS
                 "moments" -> DockTab.MOMENTS
-                else -> DockTab.HOME
+                else -> if (Prefs.rememberTab) {
+                    DockTab.entries.firstOrNull { it.name == Prefs.lastTab } ?: DockTab.HOME
+                } else {
+                    DockTab.HOME
+                }
             }
         )
+    }
+    // Remember the tab you leave (only while the setting is on).
+    LaunchedEffect(tab) {
+        if (Prefs.rememberTab) Prefs.setLastTab(context, tab.name)
     }
     var opened by remember { mutableStateOf<GalleryPhoto?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(launchScreen == "settings") }
@@ -334,7 +351,13 @@ private fun AppScaffold(
                     onSearch = { searchOpen = true },
                     onSettings = { settingsOpen = true },
                     onTrash = { trashOpen = true },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    showCounts = Prefs.homeCounts,
+                    recentVideos = Prefs.recentVideos,
+                    onPlayVideo = { v: GalleryVideo ->
+                        videoPlaylist = videos
+                        playingVideo = v
+                    }
                 )
                 DockTab.PICS -> TimelineScreen(
                     photos = photos,
@@ -455,6 +478,13 @@ private fun AppScaffold(
                 onBack = { settingsOpen = false },
                 allFilesGranted = allFilesGranted,
                 onRequestAllFiles = requestAllFiles,
+                photosAllowed = imagesAccess || videosAccess,
+                onManagePhotos = { if (imagesAccess && videosAccess) openAppSettings(context) else requestAccess() },
+                onOpenTrash = {
+                    settingsOpen = false
+                    trashOpen = true
+                },
+                onRescan = { refreshTick++ },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -504,7 +534,10 @@ private fun AppScaffold(
                     modifier = Modifier.fillMaxSize(),
                     allFilesGranted = allFilesGranted,
                     onRequestAllFiles = requestAllFiles,
-                    onTrash = onTrashFiles
+                    onTrash = onTrashFiles,
+                    initialLoop = Prefs.loopMode,
+                    initialAutoNext = Prefs.autoNext,
+                    hideSec = Prefs.hideSec
                 )
             }
         }
@@ -532,7 +565,9 @@ private fun AppScaffold(
                         onTrashFiles(files)
                         // Last photo gone (or the reload will empty the scope): leave the viewer.
                         if (photos.size <= 1) opened = null
-                    }
+                    },
+                    slideshowSec = Prefs.slideshowSec,
+                    hideSec = Prefs.hideSec
                 )
             }
         }

@@ -4,6 +4,7 @@ package com.lovesick44.fluidlens.ui.screens
 
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,17 +37,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -53,25 +59,29 @@ import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
+import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
-import com.lovesick44.fluidlens.ui.glass.drawBackGlyph
+import com.lovesick44.fluidlens.ui.glass.drawCheckGlyph
+import com.lovesick44.fluidlens.ui.glass.drawGridGlyph
+import com.lovesick44.fluidlens.ui.glass.drawListGlyph
+import com.lovesick44.fluidlens.ui.glass.drawRestoreGlyph
+import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
+import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlinx.coroutines.launch
 
-private sealed interface TrashConfirm {
-    data object All : TrashConfirm
-    data class One(val id: String) : TrashConfirm
-}
+/** What the forever-delete sheet will remove: specific ids, or everything when [all] is true. */
+private data class TrashPending(val ids: List<String>, val all: Boolean)
 
 /**
- * Trash viewer, laid out like the approved preview: a back circle + wide "Trash · N items"
- * capsule, a note that nothing is auto-deleted, one row per trashed file (thumb, name,
- * album · kind · age, then labelled Restore / Delete pills), a full-width ink "Empty trash" pill
- * and a hint card. Restore puts the file back where it came from; Delete and Empty trash ask
- * first in the same solid light confirmation sheet the viewers use.
+ * Trash page (revamped): "Trash - N items" capsule on the left and a round Esc button on the
+ * RIGHT. A toolbar offers list / grid view, select all, restore (round arrow glyph) and delete
+ * (bin glyph) as icon buttons - no text pills, no notes, no hint paragraphs. Tap rows or tiles
+ * to pick them; restore returns files to their folder, delete asks once in the solid light sheet
+ * and then removes them from the phone. Select all + delete empties the trash.
  */
 @Composable
 fun TrashScreen(
@@ -84,19 +94,26 @@ fun TrashScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf(TrashStore.list(context)) }
-    var confirm by remember { mutableStateOf<TrashConfirm?>(null) }
+    var gridMode by rememberSaveable { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var pending by remember { mutableStateOf<TrashPending?>(null) }
     val backdropBrush = remember { sceneBrush(listOf(Color(0xFFE7E0D5), Color(0xFFD2C7B8), Color(0xFFC6B8A8))) }
     val backdrop = remember(backdropBrush) { sceneBackdrop(backdropBrush) }
     val avg = remember { Color(0xFFB5A898) }
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
+    val allIds = items.map { it.id }
+    val allSelected = items.isNotEmpty() && selected.size == items.size
 
     fun refresh() {
         items = TrashStore.list(context)
+        val alive = items.map { it.id }.toSet()
+        selected = selected.filter { it in alive }.toSet()
         onChanged()
     }
 
     fun restore(ids: List<String>) {
+        if (ids.isEmpty()) return
         scope.launch {
             val restored = TrashStore.restore(context, ids)
             Toast.makeText(
@@ -104,69 +121,98 @@ fun TrashScreen(
                 "Restored " + restored + (if (restored == 1) " item" else " items"),
                 Toast.LENGTH_SHORT
             ).show()
+            selected = emptySet()
             refresh()
         }
     }
 
+    val toolbar: @Composable () -> Unit = {
+        TrashToolbar(
+            gridMode = gridMode,
+            onList = { gridMode = false },
+            onGrid = { gridMode = true },
+            allSelected = allSelected,
+            onSelectAll = { selected = if (allSelected) emptySet() else allIds.toSet() },
+            hasSelection = selected.isNotEmpty(),
+            onRestore = { restore(selected.toList()) },
+            onDelete = {
+                if (selected.isNotEmpty()) {
+                    pending = TrashPending(selected.toList(), allSelected)
+                }
+            },
+            spec = spec,
+            backdrop = backdrop,
+            average = avg
+        )
+    }
+
     Box(modifier.fillMaxSize()) {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topInset + 2.dp, bottom = bottomInset + 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            if (items.isEmpty()) {
-                item(key = "empty") {
-                    EmptyNote(
-                        title = "Trash is empty",
-                        body = "Photos and videos you trash are kept here until you restore them or delete them forever.",
-                        spec = spec,
-                        backdrop = backdrop,
-                        contentAverage = avg
+        if (items.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = topInset + 48.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                LiquidSurface(
+                    modifier = Modifier.size(64.dp),
+                    radius = 32.dp,
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    castShadow = false
+                ) {
+                    Canvas(Modifier.align(Alignment.Center).size(26.dp)) {
+                        drawTrashGlyph(colors.ink.copy(alpha = 0.68f), 1.9.dp.toPx())
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "Trash is empty",
+                    color = colors.ink,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        } else if (gridMode) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topInset + 2.dp, bottom = bottomInset + 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item(key = "toolbar", span = { GridItemSpan(3) }) { toolbar() }
+                gridItems(items, key = { it.id }) { item ->
+                    TrashTile(
+                        item = item,
+                        selected = item.id in selected,
+                        onToggle = {
+                            selected = if (item.id in selected) selected - item.id else selected + item.id
+                        }
                     )
                 }
-            } else {
-                item(key = "note") {
-                    Text(
-                        text = "MOVED TO FLUIDLENS TRASH - NOTHING IS AUTO-DELETED",
-                        color = colors.inkSoft,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.6.sp,
-                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                    )
-                }
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topInset + 2.dp, bottom = bottomInset + 12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item(key = "toolbar") { toolbar() }
                 items(items, key = { it.id }) { item ->
                     TrashRow(
                         item = item,
-                        onRestore = { restore(listOf(item.id)) },
-                        onDelete = { confirm = TrashConfirm.One(item.id) }
-                    )
-                }
-                item(key = "emptyAll") {
-                    MiniPill(
-                        label = "Empty trash",
-                        filled = true,
-                        height = 40.dp,
-                        fontSize = 11.5.sp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp)
-                    ) { confirm = TrashConfirm.All }
-                }
-                item(key = "hint") {
-                    EmptyNote(
-                        title = "Restore or delete forever",
-                        body = "Restored items go back to the folder they came from. Delete forever removes the file from the phone.",
-                        spec = spec,
-                        backdrop = backdrop,
-                        contentAverage = avg,
-                        modifier = Modifier.padding(top = 6.dp)
+                        selected = item.id in selected,
+                        onToggle = {
+                            selected = if (item.id in selected) selected - item.id else selected + item.id
+                        }
                     )
                 }
             }
         }
 
-        // Top bar: back circle + wide glass capsule "Trash · N items".
+        // Header: "Trash - N items" capsule on the left, round Esc button on the RIGHT.
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -176,14 +222,6 @@ fun TrashScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RoundGlyphButton(
-                spec = spec,
-                backdrop = backdrop,
-                contentAverage = avg,
-                size = 38.dp,
-                glyph = { tint, sw -> drawBackGlyph(tint, sw) },
-                onClick = onBack
-            )
             LiquidSurface(
                 modifier = Modifier
                     .weight(1f)
@@ -214,71 +252,185 @@ fun TrashScreen(
                     )
                 }
             }
+            EscButton(
+                spec = spec,
+                backdrop = backdrop,
+                contentAverage = avg,
+                onClick = onBack
+            )
         }
 
-        val pending = confirm
-        val pendingAll = pending == TrashConfirm.All
-        val pendingItem = (pending as? TrashConfirm.One)?.let { p -> items.firstOrNull { it.id == p.id } }
-        val count = items.size
+        val p = pending
+        val single = if (p != null && !p.all && p.ids.size == 1) items.firstOrNull { it.id == p.ids.first() } else null
+        val count = p?.let { if (it.all) items.size else it.ids.size } ?: 0
         TrashConfirmSheet(
-            visible = pending != null,
-            title = if (pendingAll) {
-                count.toString() + (if (count == 1) " item in Trash" else " items in Trash")
-            } else {
-                pendingItem?.name ?: ""
-            },
-            meta = if (pendingAll || pendingItem == null) "" else trashMeta(pendingItem),
-            heading = if (pendingAll) "Empty trash?" else "Delete forever?",
-            body = if (pendingAll) {
+            visible = p != null,
+            title = if (single != null) single.name else count.toString() + (if (count == 1) " item in Trash" else " items in Trash"),
+            meta = if (single != null) trashMeta(single) else "",
+            heading = if (p?.all == true) "Empty trash?" else "Delete forever?",
+            body = if (p?.all == true) {
                 "All " + count + (if (count == 1) " item" else " items") +
                     " will be permanently deleted from this device. This cannot be undone."
-            } else {
+            } else if (single != null) {
                 "It will be permanently deleted from this device. This cannot be undone."
+            } else {
+                "These " + count + " items will be permanently deleted from this device. This cannot be undone."
             },
-            confirmLabel = if (pendingAll) "Empty trash" else "Delete forever",
-            onCancel = { confirm = null },
+            confirmLabel = if (p?.all == true) "Empty trash" else "Delete forever",
+            onCancel = { pending = null },
             onConfirm = {
-                val all = pendingAll
-                val ids = (pending as? TrashConfirm.One)?.let { listOf(it.id) } ?: emptyList()
-                confirm = null
-                scope.launch {
-                    val done = if (all) TrashStore.empty(context) else TrashStore.deleteForever(context, ids)
-                    Toast.makeText(
-                        context,
-                        "Deleted " + done + (if (done == 1) " item" else " items"),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    refresh()
+                val target = pending
+                pending = null
+                if (target != null) {
+                    scope.launch {
+                        val done = if (target.all) TrashStore.empty(context) else TrashStore.deleteForever(context, target.ids)
+                        Toast.makeText(
+                            context,
+                            "Deleted " + done + (if (done == 1) " item" else " items"),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        selected = emptySet()
+                        refresh()
+                    }
                 }
             },
-            thumb = if (pendingItem != null) {
-                { m -> TrashThumb(pendingItem, m) }
+            thumb = if (single != null) {
+                { m -> TrashThumb(single, m) }
             } else null,
             modifier = Modifier.fillMaxSize()
         )
     }
 }
 
-/** Meta line for a trashed file: album · Photo/Video · how long ago it was trashed. */
+/** Toolbar: list / grid toggle on the left, then select all, restore and delete icon buttons. */
+@Composable
+private fun TrashToolbar(
+    gridMode: Boolean,
+    onList: () -> Unit,
+    onGrid: () -> Unit,
+    allSelected: Boolean,
+    onSelectAll: () -> Unit,
+    hasSelection: Boolean,
+    onRestore: () -> Unit,
+    onDelete: () -> Unit,
+    spec: GlassSpec,
+    backdrop: BackdropDraw?,
+    average: Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LiquidSurface(
+            modifier = Modifier.height(40.dp),
+            radius = 20.dp,
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = average,
+            castShadow = false,
+            contentPadding = PaddingValues(3.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                ViewToggleButton(active = !gridMode, glyph = { t, sw -> drawListGlyph(t, sw) }, onClick = onList)
+                ViewToggleButton(active = gridMode, glyph = { t, sw -> drawGridGlyph(t, sw) }, onClick = onGrid)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        RoundGlyphButton(
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = average,
+            glyph = { tint, sw -> drawSelectAllGlyph(tint, sw) },
+            onClick = onSelectAll,
+            active = allSelected
+        )
+        Spacer(Modifier.width(6.dp))
+        RoundGlyphButton(
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = average,
+            glyph = { tint, sw -> drawRestoreGlyph(tint, sw) },
+            onClick = onRestore,
+            modifier = Modifier.alpha(if (hasSelection) 1f else 0.38f)
+        )
+        Spacer(Modifier.width(6.dp))
+        RoundGlyphButton(
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = average,
+            glyph = { tint, sw -> drawTrashGlyph(tint, sw) },
+            onClick = onDelete,
+            active = hasSelection,
+            modifier = Modifier.alpha(if (hasSelection) 1f else 0.38f)
+        )
+    }
+}
+
+/** One half of the list / grid toggle: a drawn glyph on a small squircle that lights up when on. */
+@Composable
+private fun ViewToggleButton(
+    active: Boolean,
+    glyph: androidx.compose.ui.graphics.drawscope.DrawScope.(Color, Float) -> Unit,
+    onClick: () -> Unit
+) {
+    val colors = LocalFluidColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.9f else 1f,
+        animationSpec = FluidMotion.press(),
+        label = "viewToggleScale"
+    )
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .squircle(17.dp)
+            .background(if (active) Color(0xE6FFFFFF) else Color.Transparent)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.size(16.dp)) {
+            glyph(if (active) colors.ink else colors.ink.copy(alpha = 0.55f), 1.7.dp.toPx())
+        }
+    }
+}
+
+/** Meta line for a trashed file: album - Photo/Video - how long ago it was trashed. */
 private fun trashMeta(item: TrashItem): String {
     val album = item.album.ifBlank { "Gallery" }
     val kind = if (item.isVideo) "Video" else "Photo"
     return album + "  \u00B7  " + kind + "  \u00B7  Trashed " + trashAge(item.deletedAt).lowercase()
 }
 
-/** One row: thumb, name + meta, then Restore (soft) and Delete (ink) pills. */
+/** List row: thumb with a check bead when picked, name + meta. Tap toggles selection. */
 @Composable
 private fun TrashRow(
     item: TrashItem,
-    onRestore: () -> Unit,
-    onDelete: () -> Unit
+    selected: Boolean,
+    onToggle: () -> Unit
 ) {
     val colors = LocalFluidColors.current
+    val interaction = remember(item.id) { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .squircle(20.dp)
-            .background(colors.ink.copy(alpha = 0.05f))
+            .background(if (selected) colors.ink.copy(alpha = 0.12f) else colors.ink.copy(alpha = 0.05f))
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onToggle
+            )
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -288,6 +440,21 @@ private fun TrashRow(
                 .squircle(13.dp)
         ) {
             TrashThumb(item = item, modifier = Modifier.fillMaxSize())
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(19.dp)
+                        .squircle(10.dp)
+                        .background(Color(0xFFFFFFFF))
+                        .padding(4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawCheckGlyph(colors.ink, 2.dp.toPx())
+                    }
+                }
+            }
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -309,59 +476,51 @@ private fun TrashRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.width(8.dp))
-        MiniPill(label = "Restore", filled = false, onClick = onRestore)
-        Spacer(Modifier.width(6.dp))
-        MiniPill(label = "Delete", filled = true, onClick = onDelete)
     }
 }
 
-/**
- * Small labelled pill for the Trash page. Soft = ink at 8% with ink text; filled = solid ink with
- * light text. Springs on press, never a ripple.
- */
+/** Grid tile: square thumb with a check disc top-right when picked. Tap toggles selection. */
 @Composable
-private fun MiniPill(
-    label: String,
-    filled: Boolean,
-    modifier: Modifier = Modifier,
-    height: Dp = 34.dp,
-    fontSize: TextUnit = 11.sp,
-    onClick: () -> Unit
+private fun TrashTile(
+    item: TrashItem,
+    selected: Boolean,
+    onToggle: () -> Unit
 ) {
     val colors = LocalFluidColors.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.93f else 1f,
-        animationSpec = FluidMotion.press(),
-        label = "miniPillScale"
-    )
+    val interaction = remember(item.id) { MutableInteractionSource() }
     Box(
-        modifier = modifier
-            .height(height)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .squircle(height / 2)
-            .background(if (filled) colors.ink else colors.ink.copy(alpha = 0.08f))
+        modifier = Modifier
+            .aspectRatio(1f)
+            .squircle(19.dp)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick
+                onClick = onToggle
             )
-            .padding(horizontal = if (height > 36.dp) 14.dp else 12.dp),
-        contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            color = if (filled) Color(0xFFF8F6F2) else colors.ink,
-            fontSize = fontSize,
-            fontWeight = if (filled) FontWeight.Bold else FontWeight.SemiBold,
-            maxLines = 1,
-            softWrap = false
-        )
+        TrashThumb(item = item, modifier = Modifier.fillMaxSize())
+        if (selected) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(colors.ink.copy(alpha = 0.20f))
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .size(22.dp)
+                .squircle(11.dp)
+                .background(if (selected) colors.ink else Color(0x99FFFFFF)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Canvas(Modifier.size(11.dp)) {
+                    drawCheckGlyph(Color(0xFFF8F6F2), 2.2.dp.toPx())
+                }
+            }
+        }
     }
 }
 

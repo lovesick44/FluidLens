@@ -94,6 +94,7 @@ import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryVideo
 import com.lovesick44.fluidlens.data.MediaSort
+import com.lovesick44.fluidlens.data.Prefs
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.formatDuration
@@ -168,7 +169,7 @@ fun VideosScreen(
     // Sort / filter (by album) state for the grid, driven by the two top-bar icon buttons.
     var filterAlbum by remember { mutableStateOf<String?>(null) }
     var filterOpen by remember { mutableStateOf(false) }
-    var sortOrder by remember { mutableStateOf(MediaSort.NEWEST) }
+    var sortOrder by remember { mutableStateOf(Prefs.defaultMediaSort()) }
     var sortOpen by remember { mutableStateOf(false) }
     val albums = remember(videos) { videos.map { it.album }.distinct() }
     val shown = remember(videos, filterAlbum, sortOrder) {
@@ -470,7 +471,10 @@ fun VideoPlayerScreen(
     modifier: Modifier = Modifier,
     allFilesGranted: Boolean = false,
     onRequestAllFiles: () -> Unit = {},
-    onTrash: (List<GalleryFile>) -> Unit = {}
+    onTrash: (List<GalleryFile>) -> Unit = {},
+    initialLoop: Int = 0,
+    initialAutoNext: Boolean = true,
+    hideSec: Int = 5
 ) {
     val colors = LocalFluidColors.current
     val context = LocalContext.current
@@ -512,8 +516,10 @@ fun VideoPlayerScreen(
     var playing by remember(video.id) { mutableStateOf(true) }
     var positionMs by remember(video.id) { mutableLongStateOf(0L) }
     var durationMs by remember(video.id) { mutableLongStateOf(current.durationSec * 1000L) }
-    var loopMode by remember(video.id) { mutableStateOf(LoopMode.OFF) }
-    var autoNext by remember(video.id) { mutableStateOf(true) }
+    var loopMode by remember(video.id) {
+        mutableStateOf(LoopMode.entries.getOrElse(initialLoop) { LoopMode.OFF })
+    }
+    var autoNext by remember(video.id) { mutableStateOf(initialAutoNext) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var videoW by remember { mutableIntStateOf(0) }
     var videoH by remember { mutableIntStateOf(0) }
@@ -531,7 +537,7 @@ fun VideoPlayerScreen(
     }
     LaunchedEffect(chromeVisible, chromeTick, pinned) {
         if (chromeVisible && !pinned) {
-            delay(3000)
+            delay(hideSec * 1000L)
             chromeVisible = false
         }
     }

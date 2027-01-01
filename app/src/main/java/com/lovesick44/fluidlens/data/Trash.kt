@@ -170,6 +170,17 @@ object TrashStore {
         done
     }
 
+    /**
+     * Removes trashed items older than [days] days (0 = keep forever). Called once on app start
+     * so the Settings "Keep trashed items" option really expires old trash.
+     */
+    suspend fun purgeOlderThan(context: Context, days: Int): Int {
+        if (days <= 0) return 0
+        val cutoff = System.currentTimeMillis() - days * 86_400_000L
+        val old = list(context).filter { it.deletedAt < cutoff }.map { it.id }
+        return if (old.isEmpty()) 0 else deleteForever(context, old)
+    }
+
     suspend fun empty(context: Context): Int = withContext(Dispatchers.IO) {
         val all = list(context)
         var done = 0
