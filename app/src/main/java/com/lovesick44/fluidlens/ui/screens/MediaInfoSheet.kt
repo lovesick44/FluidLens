@@ -537,7 +537,7 @@ internal fun extensionOf(name: String): String =
     if (name.contains('.')) name.substringAfterLast('.') else ""
 
 /** Human readable byte size: "6.4 MB", "812 KB", "1.24 GB". Empty for an unknown size. */
-internal fun formatBytes(bytes: Long): String {
+internal fun formatSizeBytes(bytes: Long): String {
     if (bytes <= 0L) return ""
     val kb = 1024.0
     return when {
@@ -742,7 +742,7 @@ internal fun buildPhotoInfo(
         created = created,
         createdSub = createdSub,
         formatSub = "",
-        size = formatBytes(sizeBytes).ifEmpty { "-" },
+        size = formatSizeBytes(sizeBytes).ifEmpty { "-" },
         sizeSub = formatByteCount(sizeBytes),
         tiles = tiles,
         note = note,
@@ -839,7 +839,7 @@ internal fun buildVideoInfo(
         created = created,
         createdSub = createdSub,
         formatSub = codecShort(codec),
-        size = formatBytes(extras.sizeBytes).ifEmpty { "-" },
+        size = formatSizeBytes(extras.sizeBytes).ifEmpty { "-" },
         sizeSub = formatByteCount(extras.sizeBytes),
         tiles = tiles,
         details = details,
