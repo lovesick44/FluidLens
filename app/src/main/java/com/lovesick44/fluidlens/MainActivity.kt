@@ -552,6 +552,10 @@ private fun AppScaffold(
                 fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()) togetherWith
                     fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>())
             },
+            // Only opening (null -> clip) and closing (clip -> null) animate. Without this the
+            // target state itself was the key, so every clip change cross-faded the whole player
+            // and rebuilt its state (chrome shown again, auto-hide timer restarted).
+            contentKey = { it != null },
             label = "videoOverlay"
         ) { video ->
             if (video != null) {
@@ -579,6 +583,11 @@ private fun AppScaffold(
                 fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.pour<Float>()) togetherWith
                     fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>())
             },
+            // Only opening (null -> photo) and closing (photo -> null) animate. Keying on the
+            // photo itself made every swipe / prev / next / slideshow step cross-fade the whole
+            // viewer into a brand-new composition: the top bar popped back in (chromeVisible
+            // reset to true) and pin / slideshow state was lost on every photo change.
+            contentKey = { it != null },
             label = "detailOverlay"
         ) { current ->
             if (current != null) {
