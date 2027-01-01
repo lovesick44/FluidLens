@@ -166,6 +166,11 @@ shot detail
 timeout 30 adb shell input tap $((SW / 2)) $((SH * 55 / 100)) >/dev/null 2>&1
 sleep 1
 shot detail-chrome
+# Tap once more to let the chrome hide (it auto-hides on a real session), then pour the info
+# sheet up. Keeping the bottom slideshow controls off screen during the sheet's entrance keeps
+# the SwiftShader emulator's software GPU from stalling on six live glass layers at once.
+timeout 30 adb shell input tap $((SW / 2)) $((SH * 55 / 100)) >/dev/null 2>&1
+sleep 2
 timeout 30 adb shell input swipe $((SW / 2)) $((SH * 75 / 100)) $((SW / 2)) $((SH * 35 / 100)) 400 >/dev/null 2>&1
 sleep 3
 shot detail-sheet

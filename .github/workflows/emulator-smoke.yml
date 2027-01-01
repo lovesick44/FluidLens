@@ -34,7 +34,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run emulator smoke test
+      # The SwiftShader emulator process occasionally dies on its own (adb port refuses
+      # connections, guest logcat simply stops). When that happens the whole emulator is gone, so
+      # the only recovery is a fresh boot: run the smoke test a second time automatically.
+      - name: Run emulator smoke test (attempt 1)
+        id: smoke1
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -46,6 +51,32 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -memory 4096
           cores: 4
           script: bash scripts/emulator-smoke.sh
+
+      - name: Keep attempt 1 artifacts
+        if: steps.smoke1.outcome == 'failure'
+        run: |
+          if [ -d smoke-out ]; then rm -rf smoke-out-attempt1; mv smoke-out smoke-out-attempt1; fi
+
+      - name: Run emulator smoke test (attempt 2)
+        id: smoke2
+        if: steps.smoke1.outcome == 'failure'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 480
+          disable-animations: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -memory 4096
+          cores: 4
+          script: bash scripts/emulator-smoke.sh
+
+      - name: Fail when both attempts failed
+        if: always() && steps.smoke1.outcome == 'failure' && steps.smoke2.outcome != 'success'
+        run: |
+          echo "Both emulator attempts failed"
+          exit 1
 
       - name: Host diagnostics
         if: always()
@@ -62,5 +93,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: emulator-smoke
-          path: smoke-out/
+          path: |
+            smoke-out/
+            smoke-out-attempt1/
           if-no-files-found: warn
