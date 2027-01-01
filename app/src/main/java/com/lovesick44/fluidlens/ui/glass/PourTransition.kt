@@ -2,14 +2,10 @@ package com.lovesick44.fluidlens.ui.glass
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -22,8 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.lovesick44.fluidlens.theme.FluidMotion
 
@@ -94,15 +88,18 @@ fun PourTransition(
 }
 
 /**
- * AnimatedContent variant where screens pour in from below and drain upward, sizes crossfade with
- * the standard spring. Used for tab content and for the search capsule -> results sheet growth.
+ * AnimatedContent variant for full-screen tab content. The incoming screen "pours" in: it fades
+ * in and drifts up a small distance ([slideDistance], ~2% of the height) on the standard spring,
+ * while the outgoing screen fades and drifts the other way. Deliberately light — no scale, no
+ * full-height slide and no SizeTransform: scaling or sliding two glass-heavy full-screen tabs
+ * resamples the whole screen every frame, which is what made tab switching feel slow.
  */
 @Composable
 fun <S> PourAnimatedContent(
     targetState: S,
     modifier: Modifier = Modifier,
-    spring: SpringSpec<Float> = FluidMotion.pour(),
-    slideDistance: (Int) -> Int = { it },
+    spring: SpringSpec<Float> = FluidMotion.standard(),
+    slideDistance: (Int) -> Int = { it / 40 },
     content: @Composable (S) -> Unit
 ) {
     AnimatedContent(
@@ -110,20 +107,18 @@ fun <S> PourAnimatedContent(
         modifier = modifier,
         transitionSpec = {
             (
-                slideInVertically(
-                    animationSpec = FluidMotion.pour<IntOffset>(),
-                    initialOffsetY = { h -> slideDistance(h) }
-                ) +
-                    fadeIn(spring) +
-                    scaleIn(spring, initialScale = 0.94f)
+                fadeIn(spring) +
+                    slideInVertically(
+                        animationSpec = spring,
+                        initialOffsetY = { h -> slideDistance(h) }
+                    )
                 ) togetherWith (
-                slideOutVertically(
-                    animationSpec = FluidMotion.pour<IntOffset>(),
-                    targetOffsetY = { h -> -slideDistance(h) / 2 }
-                ) +
-                    fadeOut(spring) +
-                    scaleOut(spring, targetScale = 0.97f)
-                ) using SizeTransform(clip = false) { _, _ -> FluidMotion.pour<IntSize>() }
+                fadeOut(spring) +
+                    slideOutVertically(
+                        animationSpec = spring,
+                        targetOffsetY = { h -> -slideDistance(h) / 2 }
+                    )
+                )
         },
         label = "pourContent"
     ) { state ->

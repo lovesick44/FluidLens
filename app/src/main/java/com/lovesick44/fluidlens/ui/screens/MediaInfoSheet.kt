@@ -125,7 +125,8 @@ fun MediaInfoSheet(
     backdrop: BackdropDraw?,
     contentAverage: Color,
     modifier: Modifier = Modifier,
-    dragY: Float = 0f,
+    /** Current pull distance in px, read inside graphicsLayer: dragging never recomposes. */
+    dragY: () -> Float = { 0f },
     onDragY: ((Float) -> Unit)? = null,
     onDragEnd: ((Boolean) -> Unit)? = null,
     onClose: (() -> Unit)? = null,
@@ -147,7 +148,7 @@ fun MediaInfoSheet(
             .graphicsLayer {
                 val h = if (sheetH > 0) sheetH.toFloat() else with(density) { 520.dp.toPx() }
                 val gap = with(density) { 24.dp.toPx() }
-                translationY = (h + gap) * (1f - progress) + min(dragY * 0.7f, 0f)
+                translationY = (h + gap) * (1f - progress) + min(dragY() * 0.7f, 0f)
             }
             .pointerInput(interactive) {
                 if (!interactive) return@pointerInput

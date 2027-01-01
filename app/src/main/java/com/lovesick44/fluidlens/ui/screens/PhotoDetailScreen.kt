@@ -179,9 +179,8 @@ fun PhotoDetailScreen(
     LaunchedEffect(Unit) {
         pour.animateTo(1f, FluidMotion.pour())
     }
-    val p = pour.value
-    val imageScale = 0.74f + 0.26f * p
-    val imageOffsetY = 90.dp * (1f - p)
+    // pour.value is deliberately NOT read here: the open animation is read inside the photo's
+    // graphicsLayer only, so it runs in the draw phase with zero recomposition per frame.
 
     var chromeVisible by remember { mutableStateOf(true) }
     // Slideshow persists across photos (keyed to the overlay, not the photo id).
@@ -395,17 +394,19 @@ fun PhotoDetailScreen(
             }
         }
 
-        // Peeking neighbours: while the photo is dragged sideways at 1x the next and previous
-        // photos slide in from the edges under the same offset, so the pager reads as a strip.
-        val liveDrag = dragX
-        if (!transitioning && leaving == null && zoom <= 1f && abs(liveDrag) > 0.5f && boxW > 0) {
+        // Peeking neighbours: the next and previous photos sit exactly one screen to either side
+        // of the current one. They are composed whenever the pager could move (not mid page-turn,
+        // not zoomed in), not only once a drag has started: that lets Coil load them up front so
+        // the neighbour is already decoded when the finger moves, and dragX is read only inside
+        // each graphicsLayer, so dragging never recomposes the viewer.
+        if (!transitioning && leaving == null && zoom <= 1f && boxW > 0) {
             val w = boxW.toFloat()
             nextRef?.let { n ->
-                val x = w + liveDrag
                 Box(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
+                            val x = w + dragX
                             translationX = x
                             val s = 1f - 0.055f * (abs(x) / w).coerceIn(0f, 1f)
                             scaleX = s
@@ -422,11 +423,11 @@ fun PhotoDetailScreen(
                 }
             }
             prevRef?.let { pr ->
-                val x = -w + liveDrag
                 Box(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
+                            val x = -w + dragX
                             translationX = x
                             val s = 1f - 0.055f * (abs(x) / w).coerceIn(0f, 1f)
                             scaleX = s
@@ -594,10 +595,14 @@ fun PhotoDetailScreen(
                     val w = boxW.toFloat()
                     val baseX = if (transitioning) slideX.value else dragX
                     val swipeScale = if (zoom > 1f || w <= 0f) 1f else 1f - 0.055f * (abs(baseX) / w).coerceIn(0f, 1f)
+                    // Enter "pour" (0 = thumbnail-sized, 1 = full) is read here, in the layer
+                    // block, so the open animation stays in the draw phase.
+                    val pv = pour.value
+                    val imageScale = 0.74f + 0.26f * pv
                     scaleX = imageScale * zoom * swipeScale
                     scaleY = imageScale * zoom * swipeScale
                     translationX = if (zoom > 1f) panX else baseX
-                    translationY = with(density) { imageOffsetY.toPx() } +
+                    translationY = 90.dp.toPx() * (1f - pv) +
                         (if (zoom > 1f) panY else dragY * 0.25f)
                 }
         ) {
@@ -812,7 +817,7 @@ fun PhotoDetailScreen(
             spec = spec,
             backdrop = backdrop,
             contentAverage = tone.average,
-            dragY = dragY,
+            dragY = { dragY },
             onDragY = { dy -> dragY = (dragY + dy).coerceIn(0f, 260f) },
             onDragEnd = { dismiss ->
                 dragY = 0f

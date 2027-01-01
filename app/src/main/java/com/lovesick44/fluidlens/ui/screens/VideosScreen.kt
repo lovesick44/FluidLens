@@ -866,8 +866,10 @@ fun VideoPlayerScreen(
         // Neighbour posters peeking from the edges under a drag or an exit slide: the same glued
         // strip as the photo viewer (next at +width, previous at -width, both riding the live
         // offset and easing down slightly in scale), so swipes and transport presses read as one
-        // continuous carousel instead of a hard cut.
-        if (boxW > 0 && zoom <= 1f && queue.size > 1 && (transitioning || abs(dragX) > 0.5f)) {
+        // continuous carousel instead of a hard cut. Composed whenever the carousel could move
+        // (not while zoomed), not only once a drag has started: the posters are loaded up front
+        // and dragX is read inside graphicsLayer only, so a drag never recomposes the player.
+        if (boxW > 0 && zoom <= 1f && queue.size > 1) {
             val w = boxW.toFloat()
             val nextClip = queue[(safeIndex + 1) % queue.size]
             val prevClip = queue[(safeIndex - 1 + queue.size) % queue.size]
@@ -1334,7 +1336,7 @@ fun VideoPlayerScreen(
                 sheetDrag = 0f
                 sheetOpen = false
             },
-            dragY = sheetDrag,
+            dragY = { sheetDrag },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 
