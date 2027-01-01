@@ -89,11 +89,13 @@ import kotlinx.coroutines.launch
 enum class TransferMode { MOVE, COPY }
 
 /**
- * One floating round button in [SelectionTopBar]: a drawn glyph, its tap handler, and whether it
- * reads as "on" (full ink) instead of idle (softer ink).
+ * One action pill in [SelectionTopBar]: a short readable label ("All", "Merge", "Move", "Copy",
+ * "Trash" ...) and its tap handler. Labelled instead of glyph-only so the action is obvious
+ * before tapping; [active] marks a toggle that is currently on (e.g. All when everything is
+ * selected).
  */
 class SelectionAction(
-    val glyph: DrawScope.(Color, Float) -> Unit,
+    val label: String,
     val active: Boolean = false,
     val onClick: () -> Unit
 )
@@ -166,7 +168,9 @@ fun RoundGlyphButton(
 /**
  * Replaces [com.lovesick44.fluidlens.ui.glass.ScreenTopBar] while items are selected: a small
  * glass pill on the left with a cross glyph and the count (tap to clear the selection), then
- * floating round glyph-only buttons on the right. No text labels, so the gallery stays visible.
+ * labelled glass action pills on the right (All / Merge / Move / Copy / Trash ...), so it is
+ * clear which button does what. The action row scrolls horizontally if a narrow screen needs it,
+ * so it always stays a single line.
  */
 @Composable
 fun SelectionTopBar(
@@ -213,15 +217,33 @@ fun SelectionTopBar(
             }
         }
         Spacer(Modifier.weight(1f))
-        actions.forEach { action ->
-            RoundGlyphButton(
-                spec = spec,
-                backdrop = backdrop,
-                contentAverage = contentAverage,
-                glyph = action.glyph,
-                onClick = action.onClick,
-                active = action.active
-            )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            actions.forEach { action ->
+                LiquidSurface(
+                    modifier = Modifier.height(40.dp),
+                    radius = 20.dp,
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = contentAverage,
+                    castShadow = false,
+                    onClick = action.onClick,
+                    contentPadding = PaddingValues(horizontal = 13.dp)
+                ) {
+                    Text(
+                        text = if (action.active) "\u2713 " + action.label else action.label,
+                        color = if (action.active) colors.ink else colors.ink.copy(alpha = 0.84f),
+                        fontSize = 11.5.sp,
+                        fontWeight = if (action.active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+            }
         }
     }
 }
@@ -790,7 +812,10 @@ fun TrashConfirmSheet(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
-    thumb: (@Composable (Modifier) -> Unit)? = null
+    thumb: (@Composable (Modifier) -> Unit)? = null,
+    heading: String = "Move to trash?",
+    body: String = "It moves to FluidLens Trash. Nothing is erased from the phone, and you can restore it any time from the bin on Home.",
+    confirmLabel: String = "Move to trash"
 ) {
     val ink = Color(0xFF1D1B18)
     val inkSoft = ink.copy(alpha = 0.60f)
@@ -858,7 +883,7 @@ fun TrashConfirmSheet(
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "Move to trash?",
+                            text = heading,
                             color = ink,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
@@ -888,7 +913,7 @@ fun TrashConfirmSheet(
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "It moves to FluidLens Trash. Nothing is erased from the phone, and you can restore it any time from the bin on Home.",
+                    text = body,
                     color = inkSoft,
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp
@@ -929,7 +954,7 @@ fun TrashConfirmSheet(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Move to trash", color = Color(0xFFF8F6F2), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(confirmLabel, color = Color(0xFFF8F6F2), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }

@@ -394,7 +394,7 @@ fun AlbumsScreen(
             val ids = albums.map { it.name.hashCode() }
             val allSelected = ids.isNotEmpty() && ids.all { selected.contains(it) }
             val actions = ArrayList<SelectionAction>()
-            actions += SelectionAction({ tint, sw -> drawSelectAllGlyph(tint, sw) }, active = allSelected) {
+            actions += SelectionAction("All", active = allSelected) {
                 if (allSelected) {
                     selected.clear()
                 } else {
@@ -402,15 +402,15 @@ fun AlbumsScreen(
                 }
             }
             if (selected.size >= 2) {
-                actions += SelectionAction({ tint, sw -> drawMergeGlyph(tint, sw) }) { mergePrompt = true }
+                actions += SelectionAction("Merge") { mergePrompt = true }
             }
-            actions += SelectionAction({ tint, sw -> drawMoveGlyph(tint, sw) }) {
+            actions += SelectionAction("Move") {
                 if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE
             }
-            actions += SelectionAction({ tint, sw -> drawCopyGlyph(tint, sw) }) {
+            actions += SelectionAction("Copy") {
                 if (selected.isNotEmpty()) sheetMode = TransferMode.COPY
             }
-            actions += SelectionAction({ tint, sw -> drawTrashGlyph(tint, sw) }) {
+            actions += SelectionAction("Trash") {
                 val files = albums.filter { selected.contains(it.name.hashCode()) }
                     .flatMap { card -> card.photos.map { it.toFile() } + card.videos.map { it.toFile() } }
                 if (files.isNotEmpty()) {

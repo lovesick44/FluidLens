@@ -286,7 +286,7 @@ fun TimelineScreen(
             SelectionTopBar(
                 count = selected.size,
                 actions = listOf(
-                    SelectionAction({ tint, sw -> drawSelectAllGlyph(tint, sw) }, active = allSelected) {
+                    SelectionAction("All", active = allSelected) {
                         if (allSelected) {
                             val visibleIds = filtered.map { it.id }.toSet()
                             selected.removeAll { it in visibleIds }
@@ -294,13 +294,13 @@ fun TimelineScreen(
                             filtered.forEach { if (!selected.contains(it.id)) selected.add(it.id) }
                         }
                     },
-                    SelectionAction({ tint, sw -> drawMoveGlyph(tint, sw) }) {
+                    SelectionAction("Move") {
                         if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE
                     },
-                    SelectionAction({ tint, sw -> drawCopyGlyph(tint, sw) }) {
+                    SelectionAction("Copy") {
                         if (selected.isNotEmpty()) sheetMode = TransferMode.COPY
                     },
-                    SelectionAction({ tint, sw -> drawTrashGlyph(tint, sw) }) {
+                    SelectionAction("Trash") {
                         val files = selectedFiles
                         if (files.isNotEmpty()) {
                             selected.clear()
