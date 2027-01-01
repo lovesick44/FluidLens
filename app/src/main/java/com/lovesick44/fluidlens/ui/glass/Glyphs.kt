@@ -277,83 +277,94 @@ fun DrawScope.drawCheckGlyph(tint: Color, stroke: Float) {
     drawPath(path, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
-/** Select all: a bold check with a second lighter check peeking behind it. */
+/** Select all: rounded square outline with one bold check inside (same 24-grid art as the mock). */
 fun DrawScope.drawSelectAllGlyph(tint: Color, stroke: Float) {
-    val w = size.width
-    val h = size.height
-    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val back = Path().apply {
-        moveTo(w * 0.14f, h * 0.46f)
-        lineTo(w * 0.30f, h * 0.62f)
-        lineTo(w * 0.56f, h * 0.30f)
+    val u = size.width / 24f
+    val v = size.height / 24f
+    drawRoundRect(
+        color = tint,
+        topLeft = Offset(4f * u, 4f * v),
+        size = Size(16f * u, 16f * v),
+        cornerRadius = CornerRadius(4.6f * u, 4.6f * v),
+        style = Stroke(width = stroke * 0.88f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+    val check = Path().apply {
+        moveTo(8.2f * u, 12.4f * v)
+        lineTo(11.1f * u, 15.3f * v)
+        lineTo(16.1f * u, 9.9f * v)
     }
-    drawPath(back, tint.copy(alpha = 0.5f), style = sw)
-    val front = Path().apply {
-        moveTo(w * 0.32f, h * 0.62f)
-        lineTo(w * 0.52f, h * 0.80f)
-        lineTo(w * 0.90f, h * 0.30f)
-    }
-    drawPath(front, tint, style = sw)
+    drawPath(check, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
-/** Move: an arrow leaving a tray to the right. */
+/** Move: folder outline with a right-pointing arrow inside (same 24-grid art as the mock). */
 fun DrawScope.drawMoveGlyph(tint: Color, stroke: Float) {
-    val w = size.width
-    val h = size.height
+    val u = size.width / 24f
+    val v = size.height / 24f
     val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val tray = Path().apply {
-        moveTo(w * 0.34f, h * 0.14f)
-        lineTo(w * 0.12f, h * 0.14f)
-        lineTo(w * 0.12f, h * 0.86f)
-        lineTo(w * 0.34f, h * 0.86f)
+    val folder = Path().apply {
+        moveTo(3.5f * u, 7.5f * v)
+        arcTo(Rect(3.5f * u, 5.5f * v, 7.5f * u, 9.5f * v), 180f, 90f, false)
+        lineTo(9.5f * u, 5.5f * v)
+        lineTo(11.5f * u, 7.5f * v)
+        lineTo(18.5f * u, 7.5f * v)
+        arcTo(Rect(16.5f * u, 7.5f * v, 20.5f * u, 11.5f * v), 270f, 90f, false)
+        lineTo(20.5f * u, 18f * v)
+        arcTo(Rect(16.5f * u, 16f * v, 20.5f * u, 20f * v), 0f, 90f, false)
+        lineTo(5.5f * u, 20f * v)
+        arcTo(Rect(3.5f * u, 16f * v, 7.5f * u, 20f * v), 90f, 90f, false)
+        close()
     }
-    drawPath(tray, tint.copy(alpha = 0.6f), style = sw)
-    drawLine(tint, Offset(w * 0.30f, h * 0.50f), Offset(w * 0.86f, h * 0.50f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawPath(folder, tint, style = sw)
+    drawLine(tint, Offset(9f * u, 14f * v), Offset(15.5f * u, 14f * v), strokeWidth = stroke, cap = StrokeCap.Round)
     val head = Path().apply {
-        moveTo(w * 0.64f, h * 0.28f)
-        lineTo(w * 0.86f, h * 0.50f)
-        lineTo(w * 0.64f, h * 0.72f)
+        moveTo(13f * u, 11.2f * v)
+        lineTo(15.8f * u, 14f * v)
+        lineTo(13f * u, 16.8f * v)
     }
     drawPath(head, tint, style = sw)
 }
 
-/** Copy: two overlapping rounded sheets, the front one solid, the one behind lighter. */
+/** Copy: overlapping rounded sheets, front sheet bottom-right (same 24-grid art as the mock). */
 fun DrawScope.drawCopyGlyph(tint: Color, stroke: Float) {
-    val w = size.width
-    val h = size.height
+    val u = size.width / 24f
+    val v = size.height / 24f
     val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    drawRoundRect(
-        color = tint.copy(alpha = 0.5f),
-        topLeft = Offset(w * 0.32f, h * 0.08f),
-        size = Size(w * 0.58f, h * 0.58f),
-        cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
-        style = sw
-    )
+    val back = Path().apply {
+        moveTo(15.5f * u, 8.5f * v)
+        lineTo(15.5f * u, 7f * v)
+        arcTo(Rect(10.5f * u, 4.5f * v, 15.5f * u, 9.5f * v), 0f, -90f, false)
+        lineTo(7f * u, 4.5f * v)
+        arcTo(Rect(4.5f * u, 4.5f * v, 9.5f * u, 9.5f * v), 270f, -90f, false)
+        lineTo(4.5f * u, 13f * v)
+        arcTo(Rect(4.5f * u, 10.5f * v, 9.5f * u, 15.5f * v), 180f, -90f, false)
+        lineTo(8.5f * u, 15.5f * v)
+    }
+    drawPath(back, tint, style = sw)
     drawRoundRect(
         color = tint,
-        topLeft = Offset(w * 0.10f, h * 0.34f),
-        size = Size(w * 0.58f, h * 0.58f),
-        cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
+        topLeft = Offset(8.5f * u, 8.5f * v),
+        size = Size(11f * u, 11f * v),
+        cornerRadius = CornerRadius(3f * u, 3f * v),
         style = sw
     )
 }
 
-/** Merge: two streams join into one and flow down with an arrow head. */
+/** Merge: two streams join into one and flow down with an arrow head (same 24-grid art as the mock). */
 fun DrawScope.drawMergeGlyph(tint: Color, stroke: Float) {
-    val w = size.width
-    val h = size.height
+    val u = size.width / 24f
+    val v = size.height / 24f
     val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val join = Path().apply {
-        moveTo(w * 0.16f, h * 0.10f)
-        lineTo(w * 0.50f, h * 0.52f)
-        lineTo(w * 0.84f, h * 0.10f)
+        moveTo(5f * u, 3.8f * v)
+        lineTo(12f * u, 11f * v)
+        lineTo(19f * u, 3.8f * v)
     }
-    drawPath(join, tint.copy(alpha = 0.6f), style = sw)
-    drawLine(tint, Offset(w * 0.50f, h * 0.52f), Offset(w * 0.50f, h * 0.88f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawPath(join, tint.copy(alpha = 0.55f), style = sw)
+    drawLine(tint, Offset(12f * u, 11f * v), Offset(12f * u, 20.4f * v), strokeWidth = stroke, cap = StrokeCap.Round)
     val head = Path().apply {
-        moveTo(w * 0.34f, h * 0.72f)
-        lineTo(w * 0.50f, h * 0.88f)
-        lineTo(w * 0.66f, h * 0.72f)
+        moveTo(7.9f * u, 16.4f * v)
+        lineTo(12f * u, 20.6f * v)
+        lineTo(16.1f * u, 16.4f * v)
     }
     drawPath(head, tint, style = sw)
 }

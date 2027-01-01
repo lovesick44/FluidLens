@@ -302,8 +302,8 @@ fun SettingsScreen(
                     {
                         InfoSetting(
                             title = "Version",
-                            sub = "Fluid Lens 0.6.4 - reads your device gallery, debug build",
-                            value = "0.6.4"
+                            sub = "Fluid Lens 0.6.5 - reads your device gallery, debug build",
+                            value = "0.6.5"
                         )
                     }
                 ))
@@ -311,7 +311,7 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Fluid Lens 0.6.1 - reads your device gallery, debug build",
+                text = "Fluid Lens 0.6.5 - reads your device gallery, debug build",
                 color = colors.inkSoft,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
@@ -339,15 +339,17 @@ fun SettingsScreen(
                 contentAverage = avg,
                 contentPadding = PaddingValues(horizontal = 14.dp)
             ) {
-                Text(
-                    text = "Settings",
-                    color = colors.ink,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.align(Alignment.CenterStart)
-                )
+                // fillMaxSize so CenterStart actually centres the title vertically in the capsule.
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                    Text(
+                        text = "Settings",
+                        color = colors.ink,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
             EscButton(
                 spec = spec,

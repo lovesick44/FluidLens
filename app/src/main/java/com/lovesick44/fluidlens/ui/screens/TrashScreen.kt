@@ -168,8 +168,12 @@ fun TrashScreen(
                     contentAverage = avg,
                     castShadow = false
                 ) {
-                    Canvas(Modifier.align(Alignment.Center).size(26.dp)) {
-                        drawTrashGlyph(colors.ink.copy(alpha = 0.68f), 1.9.dp.toPx())
+                    // fillMaxSize + contentAlignment centres the glyph; align() on a wrap-content
+                    // surface does nothing and pushed the icon into the top-left corner.
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.size(26.dp)) {
+                            drawTrashGlyph(colors.ink.copy(alpha = 0.68f), 1.9.dp.toPx())
+                        }
                     }
                 }
                 Spacer(Modifier.height(14.dp))

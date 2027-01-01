@@ -202,16 +202,19 @@ fun HomeScreen(
                             castShadow = false,
                             contentPadding = PaddingValues(horizontal = 11.dp)
                         ) {
-                            Text(
-                                text = "THIS MONTH",
-                                color = colors.ink,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.8.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.align(Alignment.Center)
-                            )
+                            // Fill the pill height so the label centres inside it (a bare align() on a
+                            // wrap-content surface is ignored and leaves the text stuck at the top).
+                            Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "THIS MONTH",
+                                    color = colors.ink,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.8.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                         LiquidSurface(
                             modifier = Modifier
@@ -324,7 +327,7 @@ fun HomeScreen(
                                         castShadow = false,
                                         contentPadding = PaddingValues(start = 4.dp, end = 6.dp)
                                     ) {
-                                        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                                             Canvas(Modifier.size(9.dp)) {
                                                 drawPlayGlyph(colors.ink, 1.dp.toPx())
                                             }
@@ -453,24 +456,28 @@ private fun StatPill(
         contentAverage = average,
         castShadow = false
     ) {
-        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = count.toString(),
-                color = colors.ink,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = label,
-                color = colors.inkSoft,
-                fontSize = 8.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.sp,
-                maxLines = 1,
-                softWrap = false
-            )
+        // Center inside the fixed-size pill: the surface body wraps its content, so a bare
+        // align() would do nothing and the count/label would sit in the top-left corner.
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = count.toString(),
+                    color = colors.ink,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = label,
+                    color = colors.inkSoft,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }

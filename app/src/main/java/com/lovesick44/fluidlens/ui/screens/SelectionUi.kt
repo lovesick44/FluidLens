@@ -96,6 +96,7 @@ import com.lovesick44.fluidlens.ui.glass.drawSearchGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.squircle
+import com.lovesick44.fluidlens.ui.glass.squirclePath
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlinx.coroutines.launch
 
@@ -183,7 +184,8 @@ fun RoundGlyphButton(
     active: Boolean = false
 ) {
     val colors = LocalFluidColors.current
-    val tint = if (active) colors.ink else colors.ink.copy(alpha = 0.72f)
+    // Active = dark ink disc with a light glyph (matches the mock's "on" icon buttons).
+    val tint = if (active) Color(0xFFF8F6F2) else colors.ink.copy(alpha = 0.72f)
     // Feedback that works on every platform: the glyph springs on every press, and springs harder
     // with a smooth ink change whenever "active" flips (pin, loop, auto-next, slideshow).
     val pop = remember { Animatable(1f) }
@@ -202,6 +204,11 @@ fun RoundGlyphButton(
         animationSpec = FluidMotion.standard<Color>(),
         label = "glyphTint"
     )
+    val fillAnim by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = FluidMotion.standard<Float>(),
+        label = "glyphActiveFill"
+    )
     LiquidSurface(
         modifier = modifier.size(size),
         radius = size / 2,
@@ -218,6 +225,14 @@ fun RoundGlyphButton(
         }
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (fillAnim > 0.001f) {
+                Canvas(Modifier.matchParentSize()) {
+                    drawPath(
+                        squirclePath(this.size, this.size.width / 2f, 2f),
+                        colors.ink.copy(alpha = 0.90f * fillAnim)
+                    )
+                }
+            }
             Canvas(
                 Modifier
                     .size(size * 0.44f)
@@ -320,15 +335,16 @@ fun SelectionTopBar(
                         onClick = action.onClick,
                         contentPadding = PaddingValues(horizontal = 12.dp)
                     ) {
-                        Text(
-                            text = action.label,
-                            color = colors.ink,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.align(Alignment.Center)
-                        )
+                        Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = action.label,
+                                color = colors.ink,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
