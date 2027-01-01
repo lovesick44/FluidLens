@@ -54,6 +54,7 @@ import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.drawBackGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle

@@ -811,11 +811,11 @@ fun TrashConfirmSheet(
     meta: String,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
-    modifier: Modifier = Modifier,
-    thumb: (@Composable (Modifier) -> Unit)? = null,
     heading: String = "Move to trash?",
     body: String = "It moves to FluidLens Trash. Nothing is erased from the phone, and you can restore it any time from the bin on Home.",
-    confirmLabel: String = "Move to trash"
+    confirmLabel: String = "Move to trash",
+    modifier: Modifier = Modifier,
+    thumb: (@Composable (Modifier) -> Unit)? = null
 ) {
     val ink = Color(0xFF1D1B18)
     val inkSoft = ink.copy(alpha = 0.60f)
