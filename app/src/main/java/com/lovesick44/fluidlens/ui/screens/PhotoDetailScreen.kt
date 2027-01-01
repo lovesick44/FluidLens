@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -86,8 +85,8 @@ import com.lovesick44.fluidlens.ui.glass.drawRotateGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
-import com.lovesick44.fluidlens.ui.glass.viewerBottomChromePadding
-import com.lovesick44.fluidlens.ui.glass.viewerTopChromePadding
+import com.lovesick44.fluidlens.ui.glass.viewerBottomInset
+import com.lovesick44.fluidlens.ui.glass.viewerTopChrome
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -175,10 +174,9 @@ fun PhotoDetailScreen(
     // "Move to trash?" confirm a different photo than the one it was opened for.
     var confirmDelete by remember(photo.id) { mutableStateOf(false) }
 
-    // The top row's height below the phone's status bar comes from the chrome state itself
-    // (viewerTopChromePadding), not from the live insets: after an immersive hide some devices
-    // bring the bar back without re-dispatching its insets, and inset-derived padding collapses
-    // to zero and the row lands under the clock.
+    // Top chrome padding is one combined inset (viewerTopChrome in ui/glass/TopBar.kt):
+    // max(status bar ignoring visibility, display cutout). Never cutout padding plus bar padding
+    // - on punch-hole phones that added the same strip twice (see docs/ROADMAP.md section 1).
 
     // --- Pager state (shared across photo swaps within this viewer) -------------------------
     var boxW by remember { mutableIntStateOf(0) }
@@ -596,9 +594,9 @@ fun PhotoDetailScreen(
 
         // Top chrome, as in the approved player preview: pin on the left (holds the chrome open),
         // the title centred between pin and the round Esc button on the right (no back arrow);
-        // auto-hides. With the status bar hidden, cutout padding keeps it clear of the camera hole
-        // and the computed lift raises the row a few px - never into the cutout. When the status
-        // bar is revealed (tap) the row is padded below it and the lift is dropped.
+        // auto-hides. viewerTopChrome() is the row's ONE top inset: max(status bar, camera cutout),
+        // reported even while the bars are hidden - so the row sits below the status bar when it
+        // is shown and below the camera hole when it is not, never both added together.
         AnimatedVisibility(
             visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -607,8 +605,8 @@ fun PhotoDetailScreen(
         ) {
             Row(
                 modifier = Modifier
-                    .displayCutoutPadding()
-                    .padding(top = viewerTopChromePadding(chromeVisible) + 1.dp, start = 12.dp, end = 12.dp)
+                    .viewerTopChrome()
+                    .padding(top = 1.dp, start = 12.dp, end = 12.dp)
                     .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -674,8 +672,8 @@ fun PhotoDetailScreen(
             exit = fadeOut(FluidMotion.standard<Float>()),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .displayCutoutPadding()
-                .padding(top = viewerTopChromePadding(chromeVisible) + 52.dp)
+                .viewerTopChrome()
+                .padding(top = 52.dp)
         ) {
             LiquidSurface(
                 modifier = Modifier.height(30.dp),
@@ -712,7 +710,7 @@ fun PhotoDetailScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = viewerBottomChromePadding(chromeVisible) + 14.dp)
+                    .padding(bottom = viewerBottomInset() + 14.dp)
                     .padding(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically

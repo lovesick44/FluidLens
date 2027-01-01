@@ -2,8 +2,6 @@
 
 package com.lovesick44.fluidlens.ui.glass
 
-import android.content.res.Configuration
-import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -14,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,25 +20,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -60,7 +60,6 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.toGlassLight
 import com.lovesick44.fluidlens.ui.screens.findActivity
 import kotlin.math.max
-import kotlin.math.min
 
 /** A round glass icon button: circle pill, glyph drawn in code, press deformation, no ripple. */
 @Composable
@@ -298,72 +297,6 @@ fun bottomContentInset(): Dp =
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 90.dp
 
 /**
- * Dynamic upward lift for the full-screen viewer top bars (pin / name pill / Esc in the photo
- * viewer and the video player), computed from the device's own screen and camera-cutout geometry
- * so it adapts to every phone instead of a fixed dp value.
- *
- * The row is laid out below the display cutout safe inset (displayCutoutPadding) and is 43dp
- * tall, while the media title pill centred in it is only [titleHeight] tall. The camera hole is
- * centred horizontally too, but the pin and Esc buttons sit at the far left and right, away
- * from it: only the title pill can ever come near the hole. So the row can rise until the TOP
- * of the title pill reaches the hole bottom, which is half the difference between the row and
- * the pill plus any spare margin the OEM left between the physical hole and the safe inset.
- *
- * The maths, calibrated on the POCO X7 Pro (1220 x 2712 px, ~446 ppi -> 443 x 986 dp at
- * density 2.75, long edge 2712 px):
- *
- *   longEdge    = max(screen width, screen height) px        2712 px on the POCO
- *   safeTop     = display cutout safe inset top px           where the row sits today
- *   holeBottom  = lowest edge of the real cutout bounds px   physical camera hole bottom
- *   gap         = max(0, safeTop - holeBottom) px            spare OEM margin above the row
- *   titleSlack  = (43dp - titleHeight) / 2                   ~ 6.5dp for a 30dp pill
- *   clearance   = max(1dp, longEdge * 0.0014)                ~ 1.4dp kept free under the hole
- *   lift        = (gap + titleSlack - clearance) clamped 0 .. min(safeTop * 0.75, longEdge * 0.016)
- *
- * On the POCO that is ~4.5 to 11 dp of lift depending on how much OEM margin the hole reports
- * (the cap is ~15dp), always leaving the clearance under the hole, so the title pill rises a
- * few px while staying clear of the camera. Wide notches and devices without a cutout compute
- * 0, and every value scales with the long edge of the screen, so bigger panels lift
- * proportionally more and smaller ones barely move. When the platform reports no cutout bounds
- * the safe inset is treated as the hole bottom (the conservative case), which still lifts by
- * the title slack.
- */
-@Composable
-fun rememberViewerTopLift(titleHeight: Dp = 30.dp): Dp {
-    val view = LocalView.current
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    // Reading the cutout inset subscribes this composable to window inset changes, so the lift
-    // recomputes whenever the cutout moves (rotation, transient bars, foldables).
-    val safeTopPx = WindowInsets.displayCutout.getTop(density)
-    val longEdge = remember(context) {
-        runCatching {
-            val bounds = context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
-            max(bounds.width(), bounds.height())
-        }.getOrDefault(0)
-    }
-    return remember(safeTopPx, longEdge, view, density, titleHeight) {
-        if (longEdge <= 0 || safeTopPx <= 0) return@remember 0.dp
-        val rects = runCatching { ViewCompat.getRootWindowInsets(view)?.displayCutout?.boundingRects }
-            .getOrNull().orEmpty()
-        // Trust the reported hole bounds; with none reported, take the safe inset as the hole
-        // bottom so the lift never guesses past the camera.
-        val holeBottom = if (rects.isEmpty()) safeTopPx else rects.maxOf { it.bottom }
-        val gap = (safeTopPx - holeBottom).coerceAtLeast(0).toFloat()
-        // Row is 43dp tall, the centred title pill is [titleHeight] tall: this is how far the
-        // pill's top edge sits below the row's top edge on each side.
-        val rowHeightPx = with(density) { 43.dp.toPx() }
-        val titlePx = with(density) { titleHeight.toPx() }
-        val titleSlack = ((rowHeightPx - titlePx) / 2f).coerceAtLeast(0f)
-        val clearance = max(with(density) { 1.dp.toPx() }, longEdge * 0.0014f)
-        val allowed = gap + titleSlack - clearance
-        val cap = min(safeTopPx * 0.75f, longEdge * 0.016f)
-        val liftPx = allowed.coerceIn(0f, max(0f, cap))
-        with(density) { liftPx.toDp() }
-    }
-}
-
-/**
  * Keeps the phone's status and navigation bars in step with the viewer chrome, the way the
  * system gallery does: while [visible] is true they are shown and while false they are hidden.
  * A tap reveals the chrome and the phone bars together, tapping again (or the auto-hide timer)
@@ -391,18 +324,13 @@ fun SystemBarsWithChrome(visible: Boolean) {
     LaunchedEffect(controller, visible) {
         if (controller != null) {
             if (visible) {
-                // Reveal the bars as real bars that own their layout space. With the transient
-                // swipe behavior still set, show() only peeks them as an overlay that reports no
-                // insets - so statusBarsPadding() added nothing, the viewer kept its notch lift
-                // and its top row sat right on top of the status bar. BEHAVIOR_DEFAULT makes
-                // show() show them properly, and the insets then push the content clear.
+                // Reveal the bars as real bars. BEHAVIOR_DEFAULT makes show() show them
+                // properly (with the transient swipe behavior still set, show() only peeks them
+                // as an overlay). Ask for a fresh inset dispatch too, so everything that pads
+                // from WindowInsets (the viewer chrome uses viewerTopChrome / viewerBottomInset)
+                // gets the bar heights immediately.
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
                 controller.show(WindowInsetsCompat.Type.systemBars())
-                // Some devices (seen on the owner's phone) still never re-dispatch the shown
-                // insets after an immersive hide: the clock comes back on screen but the window
-                // keeps reporting a 0 status bar inset. Ask for a fresh dispatch so the live
-                // insets catch up; the viewers also pad by the last known bar height as a
-                // safety net (see viewerTopChromePadding below).
                 ViewCompat.requestApplyInsets(view)
             } else {
                 controller.hide(WindowInsetsCompat.Type.systemBars())
@@ -414,69 +342,41 @@ fun SystemBarsWithChrome(visible: Boolean) {
 }
 
 /**
- * True while the phone's status bar is actually on screen. Viewers use this to drop their
- * camera-notch lift while the status bar owns the top strip, so the top chrome sits below the
- * status bar instead of sliding up into its area.
+ * Top inset for the full-screen viewer chrome: the phone's status bar, merged with the display
+ * cutout, whichever is taller. ONE value, applied once.
+ *
+ * The bar height comes from the framework's "ignoring visibility" variant
+ * (`statusBarsIgnoringVisibility`): it keeps reporting the real height while the bar is hidden,
+ * so the chrome never jumps when the bars fade in and out. That is the same inset type the
+ * MIT-licensed gallery-android uses for its video-player controls, and it replaces the
+ * remembered-height fallback v0.8.3 tried.
+ *
+ * Do NOT pair this with displayCutoutPadding(): on punch-hole phones the cutout and the status
+ * bar are the same strip, and adding both (v0.8.3) pushed the pin / title / Esc row a whole bar
+ * height too low.
  */
 @Composable
-fun rememberStatusBarVisible(): Boolean {
+fun Modifier.viewerTopChrome(): Modifier {
     val density = LocalDensity.current
-    return WindowInsets.statusBars.getTop(density) > 0
+    val topPx = max(
+        WindowInsets.statusBarsIgnoringVisibility.getTop(density),
+        WindowInsets.displayCutout.getTop(density)
+    )
+    return this
+        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+        .padding(top = with(density) { topPx.toDp() })
 }
 
 /**
- * The last heights the window really reported for the phone's status and navigation bars. While
- * the bars are hidden (immersive viewers) both insets are 0 — that is expected — but on some
- * devices a later show() also brings the bar back WITHOUT ever re-dispatching its insets, so
- * for the rest of the viewer's life everything that pads from the live insets alone collapses
- * to zero and the chrome rows land under the clock. The viewers pad from these remembered
- * heights instead (see [viewerTopChromePadding] / [viewerBottomChromePadding]).
- */
-private var lastStatusBarTopPx by mutableIntStateOf(0)
-private var lastNavBarBottomPx by mutableIntStateOf(0)
-
-/**
- * Keeps [lastStatusBarTopPx] / [lastNavBarBottomPx] fresh whenever the system reports real
- * bars. Composed once at the app root; the values only ever change when the insets genuinely do
- * (bar heights are constant for a given device / orientation).
+ * Bottom inset for the viewer chrome: the navigation bar (also ignoring visibility, so it holds
+ * steady while the bar is hidden) merged with any cutout at the bottom edge.
  */
 @Composable
-fun TrackSystemBars() {
+fun viewerBottomInset(): Dp {
     val density = LocalDensity.current
-    val statusTop = WindowInsets.statusBars.getTop(density)
-    val navBottom = WindowInsets.navigationBars.getBottom(density)
-    SideEffect {
-        if (statusTop > 0) lastStatusBarTopPx = statusTop
-        if (navBottom > 0) lastNavBarBottomPx = navBottom
-    }
-}
-
-/**
- * Top padding for a viewer chrome row. [showing] is the viewer's own chrome state — the app
- * shows and hides the phone bars in step with it, so it is the one reliable source of truth.
- * While true the row pads below the greater of the live status bar inset and the last height
- * the bar really had, so it stays under the clock even when the shown-state insets never
- * arrive. While false the live insets are used as they are (a hidden bar insets 0 anyway).
- */
-@Composable
-fun viewerTopChromePadding(showing: Boolean): Dp {
-    val density = LocalDensity.current
-    val live = WindowInsets.statusBars.getTop(density)
-    val px = if (showing) max(live, lastStatusBarTopPx) else live
-    return with(density) { px.toDp() }
-}
-
-/**
- * Bottom padding for a viewer chrome row: the live navigation bar inset, with the same
- * last-known fallback while the chrome is shown. Portrait only — in landscape the navigation
- * bar sits at the side of the screen, where the remembered portrait height must not pad the
- * bottom row.
- */
-@Composable
-fun viewerBottomChromePadding(showing: Boolean): Dp {
-    val density = LocalDensity.current
-    val live = WindowInsets.navigationBars.getBottom(density)
-    val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
-    val px = if (showing && portrait) max(live, lastNavBarBottomPx) else live
-    return with(density) { px.toDp() }
+    val bottomPx = max(
+        WindowInsets.navigationBarsIgnoringVisibility.getBottom(density),
+        WindowInsets.displayCutout.getBottom(density)
+    )
+    return with(density) { bottomPx.toDp() }
 }

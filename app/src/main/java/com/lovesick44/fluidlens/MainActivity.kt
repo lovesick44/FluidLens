@@ -62,7 +62,6 @@ import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.DockTab
 import com.lovesick44.fluidlens.ui.glass.DropletDock
 import com.lovesick44.fluidlens.ui.glass.PourAnimatedContent
-import com.lovesick44.fluidlens.ui.glass.TrackSystemBars
 import com.lovesick44.fluidlens.ui.glass.dialed
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.screens.AlbumsScreen
@@ -150,11 +149,6 @@ private fun AppScaffold(
     val colors = LocalFluidColors.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    // Remember the phone's real status / navigation bar heights once, so the full-screen viewers
-    // can keep their chrome below the bars even when the system forgets to re-send the insets
-    // after an immersive hide (see viewerTopChromePadding in ui/glass/TopBar.kt).
-    TrackSystemBars()
-
     // ---- Real gallery access: MediaStore permissions + partial (user-selected) access ----
     var imagesAccess by remember { mutableStateOf(GalleryRepository.hasImagesAccess(context)) }
     var videosAccess by remember { mutableStateOf(GalleryRepository.hasVideosAccess(context)) }
@@ -530,7 +524,12 @@ private fun AppScaffold(
                 spec = spec,
                 onOpen = { photo, _ -> slideshowStart = false; opened = photo },
                 onBack = { searchOpen = false },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                videos = videos,
+                // A video hit opens the player over the search page, with the whole video list
+                // as its playlist (so swiping in the player continues through every clip); closing
+                // the player returns to the same search results.
+                onOpenVideo = { v -> videoPlaylist = videos; playingVideo = v }
             )
         }
 

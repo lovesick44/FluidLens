@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lovesick44.fluidlens.data.GalleryPhoto
+import com.lovesick44.fluidlens.data.GalleryVideo
+import com.lovesick44.fluidlens.data.SearchMatch
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.GlassSpec
@@ -49,6 +52,7 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.VideoPoster
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.drawCloseGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSearchGlyph
@@ -60,10 +64,28 @@ import com.lovesick44.fluidlens.ui.glass.topContentInset
 private const val SEARCH_MAX_RESULTS = 60
 
 /**
+ * One search hit: a photo (with its index in the photo list, so the viewer opens on the right
+ * photo) or a video. [key] is unique across both kinds so the lazy result list can key on it.
+ */
+private sealed interface SearchHit {
+    val key: String
+
+    data class Photo(val index: Int, val photo: GalleryPhoto) : SearchHit {
+        override val key: String get() = "p" + photo.id
+    }
+
+    data class Video(val video: GalleryVideo) : SearchHit {
+        override val key: String get() = "v" + video.id
+    }
+}
+
+/**
  * Search page (revamped): a glass capsule field with the lens glyph, a round clear button and a
  * true-circle Esc button on the right. With an empty field it shows a 4-column RECENT grid and
  * ALBUMS chips carrying their photo counts; typing switches to a lazy result list (thumb, name,
- * album - month, PHOTO tag) that only composes the rows on screen and caps broad matches.
+ * album - month, PHOTO / VIDEO tag) that only composes the rows on screen and caps broad matches.
+ * Matching is filename-first (SearchMatch): any piece of the real file name finds the item, and
+ * photos and videos are both searched.
  */
 @Composable
 fun SearchScreen(
@@ -72,22 +94,27 @@ fun SearchScreen(
     spec: GlassSpec,
     onOpen: (GalleryPhoto, Int) -> Unit,
     modifier: Modifier = Modifier,
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    videos: List<GalleryVideo> = emptyList(),
+    onOpenVideo: (GalleryVideo) -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
     var query by remember { mutableStateOf("") }
     val typed = query.isNotBlank()
-    // Only the matches that will be drawn are kept, as (index in photos, photo) pairs.
-    val matches = remember(query, photos) {
+    // Only the matches that will be drawn are kept: photos first, then videos. SearchMatch works
+    // on the RAW file name, so underscores, the extension and any middle fragment of a real file
+    // name match, as well as the old title / album / month / date matches.
+    val matches: List<SearchHit> = remember(query, photos, videos) {
         if (query.isBlank()) {
             emptyList()
         } else {
-            photos.withIndex().filter { (_, p) ->
-                p.title.contains(query, ignoreCase = true) ||
-                    p.album.contains(query, ignoreCase = true) ||
-                    p.monthLabel.contains(query, ignoreCase = true) ||
-                    p.date.toString().contains(query)
-            }
+            val photoHits = photos.withIndex().filter { (_, p) ->
+                SearchMatch.matches(query, p.fileName, p.title, p.album, p.monthLabel, p.date.toString())
+            }.map { SearchHit.Photo(it.index, it.value) }
+            val videoHits = videos.filter { v ->
+                SearchMatch.matches(query, v.fileName, v.title, v.album, v.monthLabel, v.date.toString())
+            }.map { SearchHit.Video(it) }
+            photoHits + videoHits
         }
     }
     val shown = remember(matches) { matches.take(SEARCH_MAX_RESULTS) }
@@ -323,74 +350,23 @@ fun SearchScreen(
                         item(key = "no-results") {
                             EmptyNote(
                                 title = "No matches",
-                                body = "Nothing matches \"" + query + "\". Try a photo name, an album, or a date like 2027 or Jan.",
+                                body = "Nothing matches \"" + query + "\". Try a piece of the file name like IMG_ or .jpg, an album, or a date like 2027.",
                                 spec = spec,
                                 backdrop = backdrop,
                                 contentAverage = libraryAvg
                             )
                         }
                     } else {
-                        items(shown, key = { it.value.id }) { entry ->
-                            val photo = entry.value
-                            val index = entry.index
-                            val tone = tones[photo.key]
-                            val interaction = remember(photo.id) { MutableInteractionSource() }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .squircle(30.dp, 2f)
-                                    .background(ink.copy(alpha = 0.05f))
-                                    .combinedClickable(
-                                        interactionSource = interaction,
-                                        indication = null,
-                                        onClick = { onOpen(photo, index) }
-                                    )
-                                    .padding(start = 7.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(46.dp)
-                                        .squircle(13.dp)
-                                ) {
-                                    GalleryImage(
-                                        model = photo.uri,
-                                        contentDescription = photo.title,
-                                        modifier = Modifier.fillMaxSize(),
-                                        placeholder = tone.average
-                                    )
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = photo.title,
-                                        color = ink,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = photo.album + "  \u00B7  " + photo.monthLabel,
-                                        color = inkSoft,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "PHOTO",
-                                    color = inkSoft,
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.8.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                        items(shown, key = { it.key }) { hit ->
+                            SearchResultRow(
+                                hit = hit,
+                                tones = tones,
+                                ink = ink,
+                                inkSoft = inkSoft,
+                                placeholder = libraryAvg,
+                                onOpen = onOpen,
+                                onOpenVideo = onOpenVideo
+                            )
                         }
                         if (matches.size > shown.size) {
                             item(key = "more") {
@@ -408,6 +384,107 @@ fun SearchScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * One result row: thumb (photo, or the clip's poster frame), name, album - month, and a small
+ * PHOTO / VIDEO tag. Photos open in the photo viewer on their index; videos open the player.
+ */
+@Composable
+private fun SearchResultRow(
+    hit: SearchHit,
+    tones: ToneStore,
+    ink: Color,
+    inkSoft: Color,
+    placeholder: Color,
+    onOpen: (GalleryPhoto, Int) -> Unit,
+    onOpenVideo: (GalleryVideo) -> Unit
+) {
+    val title = when (hit) {
+        is SearchHit.Photo -> hit.photo.title
+        is SearchHit.Video -> hit.video.title
+    }
+    val meta = when (hit) {
+        is SearchHit.Photo -> hit.photo.album + "  \u00B7  " + hit.photo.monthLabel
+        is SearchHit.Video -> hit.video.album + "  \u00B7  " + hit.video.monthLabel
+    }
+    val tag = if (hit is SearchHit.Video) "VIDEO" else "PHOTO"
+    val click: () -> Unit = when (hit) {
+        is SearchHit.Photo -> {
+            val photo = hit.photo
+            val index = hit.index
+            { onOpen(photo, index) }
+        }
+        is SearchHit.Video -> {
+            val video = hit.video
+            { onOpenVideo(video) }
+        }
+    }
+    val interaction = remember(hit.key) { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .squircle(30.dp, 2f)
+            .background(ink.copy(alpha = 0.05f))
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = click
+            )
+            .padding(start = 7.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(46.dp)
+                .squircle(13.dp)
+        ) {
+            when (hit) {
+                is SearchHit.Photo -> GalleryImage(
+                    model = hit.photo.uri,
+                    contentDescription = hit.photo.title,
+                    modifier = Modifier.fillMaxSize(),
+                    placeholder = tones[hit.photo.key].average
+                )
+                is SearchHit.Video -> VideoPoster(
+                    video = hit.video,
+                    contentDescription = hit.video.title,
+                    modifier = Modifier.fillMaxSize(),
+                    placeholder = placeholder
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = ink,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = meta,
+                color = inkSoft,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = tag,
+            color = inkSoft,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.8.sp,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 

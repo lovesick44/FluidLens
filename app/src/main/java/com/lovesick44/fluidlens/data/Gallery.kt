@@ -63,6 +63,7 @@ data class GalleryVideo(
     val fileName: String = ""
 ) {
     val durationLabel: String get() = formatDuration(durationSec)
+    val monthLabel: String get() = date.month.name.lowercase().replaceFirstChar { it.uppercase() } + " " + date.year
     val key: String get() = uri.toString()
 }
 

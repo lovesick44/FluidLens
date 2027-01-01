@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -137,8 +136,8 @@ import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
-import com.lovesick44.fluidlens.ui.glass.viewerBottomChromePadding
-import com.lovesick44.fluidlens.ui.glass.viewerTopChromePadding
+import com.lovesick44.fluidlens.ui.glass.viewerBottomInset
+import com.lovesick44.fluidlens.ui.glass.viewerTopChrome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -499,10 +498,8 @@ fun VideoPlayerScreen(
     val colors = LocalFluidColors.current
     val context = LocalContext.current
     val density = LocalDensity.current
-    // The top chrome's height below the phone's status bar comes from the chrome state itself
-    // (viewerTopChromePadding), like the photo viewer: after an immersive hide some devices
-    // bring the bar back without re-dispatching its insets, and inset-derived padding collapses
-    // to zero and the row lands under the clock.
+    // Top chrome padding is one combined inset (viewerTopChrome in ui/glass/TopBar.kt):
+    // max(status bar ignoring visibility, display cutout), like the photo viewer.
     val chromeBrush = remember { sceneBrush(listOf(Color(0xFF3B332B), Color(0xFF1E1A16), Color(0xFF0E0C0A))) }
     val backdrop = remember(chromeBrush) { sceneBackdrop(chromeBrush) }
     val avg = remember { Color(0xFF6A5E52) }
@@ -611,8 +608,12 @@ fun VideoPlayerScreen(
     var transitioning by remember { mutableStateOf(false) }
     var inPlaceSwap by remember { mutableStateOf(false) }
     var handover by remember { mutableStateOf<GalleryVideo?>(null) }
-    val slideX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    // One offset (dragX) drives the whole carousel: the finger writes it while dragging, the
+    // spring-back and every committed slide animate it by writing each frame (the same pattern
+    // as dragSpring), and the layers simply read it. A finger that lands mid-slide takes the
+    // carousel over from wherever the clip is on screen (see the gesture handler) instead of
+    // the swipe being dropped while the slide runs.
     LaunchedEffect(current.id) {
         zoom = 1f
         panX = 0f
@@ -627,17 +628,22 @@ fun VideoPlayerScreen(
             // the live clip takes its place at the centre and the poster lingers for a beat so
             // the TextureView hand-over never shows a blank frame.
             inPlaceSwap = false
-            slideX.snapTo(0f)
             transitioning = false
             delay(240)
             handover = null
         } else if (dir != 0 && boxW > 0) {
-            slideX.snapTo(dir * boxW.toFloat())
-            slideX.animateTo(0f, FluidMotion.pour())
-            transitioning = false
+            // Auto-next / loop advance: the incoming clip slides in from the side on the pour
+            // spring. It runs as transitionJob so a swipe during it can take the carousel over.
             handover = null
+            transitioning = true
+            val start = dir * boxW.toFloat()
+            transitionJob?.cancel()
+            transitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                dragX = start
+                Animatable(start).animateTo(0f, FluidMotion.pour()) { dragX = value }
+                transitioning = false
+            }
         } else {
-            slideX.snapTo(0f)
             transitioning = false
             handover = null
         }
@@ -670,13 +676,23 @@ fun VideoPlayerScreen(
         }
     }
 
-    // One MediaPlayer per clip (and per surface): the data source is opened on an IO thread and
-    // prepared asynchronously, so the main thread never waits on storage or the decoder.
-    LaunchedEffect(current.id, surfaceTick) {
-        val st = surfaceTexture ?: return@LaunchedEffect
+    // One Surface per SurfaceTexture, shared by every clip's MediaPlayer and released only when
+    // the texture itself changes or the player closes. v0.8.3 built a fresh Surface wrapper per
+    // clip and released it in the previous clip's cleanup at the same moment the next player
+    // called setSurface / prepareAsync on the same texture - a released producer underneath the
+    // new player surfaced as "Can't play this clip" on almost every swipe.
+    val playerSurface = remember(surfaceTexture) { surfaceTexture?.let { Surface(it) } }
+    DisposableEffect(playerSurface) {
+        onDispose { runCatching { playerSurface?.release() } }
+    }
+
+    // One MediaPlayer per clip: the data source is opened on an IO thread and prepared
+    // asynchronously, so the main thread never waits on storage or the decoder. The shared
+    // Surface is attached and detached (setSurface(null)) per player but never released here.
+    LaunchedEffect(current.id, surfaceTick, playerSurface) {
+        val surface = playerSurface ?: return@LaunchedEffect
         val mp = MediaPlayer()
         player = mp
-        val surface = Surface(st)
         mp.setOnVideoSizeChangedListener { _, w, h ->
             if (w > 0 && h > 0) {
                 videoW = w
@@ -696,15 +712,18 @@ fun VideoPlayerScreen(
         }
         playError = false
         mp.setOnCompletionListener { completionTick++ }
-        mp.setOnErrorListener { _, _, _ ->
-            // Unreadable or undecodable clip: remember it so the player can show a note.
-            playError = true
+        mp.setOnErrorListener { p, _, _ ->
+            // Only the player that is still the current one may flag the note: a late error
+            // from a previous clip's player while it is torn down must not mark the new clip.
+            if (p === player) playError = true
             true
         }
         try {
             withContext(Dispatchers.IO) {
                 mp.setDataSource(context, current.uri)
             }
+            // Superseded while the file was being opened: the finally below releases this one.
+            if (mp !== player) return@LaunchedEffect
             mp.setSurface(surface)
             mp.prepareAsync()
             awaitCancellation()
@@ -712,11 +731,10 @@ fun VideoPlayerScreen(
             // Expected when the clip changes or the player closes; finally cleans up.
         } catch (_: Exception) {
             // Unreadable clip: keep the dark surface and the chrome usable, and say why it is blank.
-            playError = true
+            if (mp === player) playError = true
         } finally {
             runCatching { mp.setSurface(null) }
             runCatching { mp.release() }
-            runCatching { surface.release() }
             if (player === mp) player = null
         }
     }
@@ -842,16 +860,16 @@ fun VideoPlayerScreen(
                     val targetClip = queue[next]
                     transitionJob?.cancel()
                     transitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                        slideX.snapTo(from)
-                        slideX.animateTo(
+                        dragX = from
+                        Animatable(from).animateTo(
                             targetValue = -dir * w,
                             animationSpec = FluidMotion.standard(),
                             initialVelocity = speed
-                        )
+                        ) { dragX = value }
                         // The target poster is centred now: cover with it, swap the clip underneath,
                         // and keep the offset at zero so the live clip comes in exactly in place.
                         handover = targetClip
-                        slideX.snapTo(0f)
+                        dragX = 0f
                         inPlaceSwap = true
                         index = next
                     }
@@ -879,7 +897,7 @@ fun VideoPlayerScreen(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val x = w + slideX.value + dragX
+                        val x = w + dragX
                         translationX = x
                         val s = 1f - 0.055f * (abs(x) / w).coerceIn(0f, 1f)
                         scaleX = s
@@ -897,7 +915,7 @@ fun VideoPlayerScreen(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val x = -w + slideX.value + dragX
+                        val x = -w + dragX
                         translationX = x
                         val s = 1f - 0.055f * (abs(x) / w).coerceIn(0f, 1f)
                         scaleX = s
@@ -924,7 +942,7 @@ fun VideoPlayerScreen(
                     scaleX = zoom
                     scaleY = zoom
                     // Zoomed in: pan. At 1x: follow the swipe plus the slide-in of a new clip.
-                    translationX = if (zoom > 1f) panX else slideX.value + dragX
+                    translationX = if (zoom > 1f) panX else dragX
                     translationY = panY
                 },
             contentAlignment = Alignment.Center
@@ -1030,11 +1048,24 @@ fun VideoPlayerScreen(
                                     panX = (panX + delta.x).coerceIn(-maxX, maxX)
                                     panY = (panY + delta.y).coerceIn(-maxY, maxY)
                                     change.consume()
-                                } else if (moved && !transitioning) {
+                                } else if (moved) {
                                     // Axis lock on the first clear movement, so a diagonal pull
                                     // commits to either the carousel or the info sheet, never both.
                                     if (axis == 0) axis = if (abs(dx) > abs(dy)) 1 else 2
                                     if (axis == 1) {
+                                        if (transitioning) {
+                                            // Finger lands mid-slide: cancel the committed slide
+                                            // and take the carousel over from wherever the clip is
+                                            // on screen right now. v0.8.3 ignored the swipe here
+                                            // until the slide finished, which made rapid swipes
+                                            // feel stuck.
+                                            transitionJob?.cancel()
+                                            transitionJob = null
+                                            transitioning = false
+                                            handover = null
+                                            inPlaceSwap = false
+                                            enterDir = 0
+                                        }
                                         // At 1x a horizontal drag pulls the clip 1:1 with the finger.
                                         dragSpring?.cancel()
                                         dragSpring = null
@@ -1104,7 +1135,9 @@ fun VideoPlayerScreen(
                                     }
                                 }
                             }
-                        } else {
+                        } else if (!transitioning) {
+                            // A pinch or a pan while zoomed: drop any drag offset - but never
+                            // while a slide is animating dragX, or the clip would flash to centre.
                             dragX = 0f
                         }
                     }
@@ -1122,8 +1155,8 @@ fun VideoPlayerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .displayCutoutPadding()
-                    .padding(start = 12.dp, end = 12.dp, top = viewerTopChromePadding(chromeVisible) + 1.dp),
+                    .viewerTopChrome()
+                    .padding(start = 12.dp, end = 12.dp, top = 1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RoundGlyphButton(
@@ -1200,8 +1233,8 @@ fun VideoPlayerScreen(
             exit = fadeOut(FluidMotion.standard<Float>()),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .displayCutoutPadding()
-                .padding(top = viewerTopChromePadding(chromeVisible) + 52.dp)
+                .viewerTopChrome()
+                .padding(top = 52.dp)
         ) {
             LiquidSurface(
                 modifier = Modifier.height(30.dp),
@@ -1248,8 +1281,8 @@ fun VideoPlayerScreen(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
-                        .displayCutoutPadding()
-                        .padding(top = viewerTopChromePadding(chromeVisible) + 64.dp, bottom = 74.dp, end = 12.dp),
+                        .viewerTopChrome()
+                        .padding(top = 64.dp, bottom = 74.dp, end = 12.dp),
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -1320,7 +1353,7 @@ fun VideoPlayerScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(bottom = viewerBottomChromePadding(chromeVisible) + 18.dp, start = 16.dp, end = 16.dp)
+                        .padding(bottom = viewerBottomInset() + 18.dp, start = 16.dp, end = 16.dp)
                 )
             }
         }
