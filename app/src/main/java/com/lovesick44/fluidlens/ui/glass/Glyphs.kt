@@ -665,3 +665,26 @@ fun DrawScope.drawLayoutGlyph(tint: Color, stroke: Float) {
     }
 }
 
+/**
+ * Erase metadata (EXIF) glyph: a small data card with two rows, crossed out by a diagonal
+ * slash from the bottom-left corner to the top-right, so "strip the tags" reads at a glance.
+ */
+fun DrawScope.drawEraseExifGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val body = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val left = w * 0.14f
+    val top = h * 0.22f
+    val right = w * 0.86f
+    val bottom = h * 0.78f
+    drawRoundRect(
+        color = tint,
+        topLeft = Offset(left, top),
+        size = Size(right - left, bottom - top),
+        cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+        style = body
+    )
+    drawLine(tint, Offset(w * 0.30f, h * 0.43f), Offset(w * 0.70f, h * 0.43f), strokeWidth = stroke * 0.85f, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.30f, h * 0.59f), Offset(w * 0.52f, h * 0.59f), strokeWidth = stroke * 0.85f, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.16f, h * 0.88f), Offset(w * 0.84f, h * 0.12f), strokeWidth = stroke * 1.1f, cap = StrokeCap.Round)
+}

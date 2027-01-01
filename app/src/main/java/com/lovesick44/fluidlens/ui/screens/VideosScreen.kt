@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
@@ -87,13 +88,16 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -133,10 +137,12 @@ import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipNextGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipPrevGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
+import com.lovesick44.fluidlens.ui.glass.rememberViewerTopLift
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -495,6 +501,11 @@ fun VideoPlayerScreen(
     val colors = LocalFluidColors.current
     val context = LocalContext.current
     val view = LocalView.current
+    val density = LocalDensity.current
+    // Dynamic top-bar lift from this device's screen + camera-cutout geometry, like the photo
+    // viewer, so the pin / name / Esc row never touches the notch.
+    val topLift = rememberViewerTopLift()
+    val topLiftPx = with(density) { topLift.roundToPx() }
     val chromeBrush = remember { sceneBrush(listOf(Color(0xFF3B332B), Color(0xFF1E1A16), Color(0xFF0E0C0A))) }
     val backdrop = remember(chromeBrush) { sceneBackdrop(chromeBrush) }
     val avg = remember { Color(0xFF6A5E52) }
@@ -593,13 +604,24 @@ fun VideoPlayerScreen(
     var boxW by remember { mutableIntStateOf(0) }
     var boxH by remember { mutableIntStateOf(0) }
     var lastTapMs by remember(video.id) { mutableLongStateOf(0L) }
-    // Swipe navigation: the clip follows the finger (dragX), springs back when the swipe was too
-    // short, and the incoming clip slides in from the side it was pulled from (slideX + enterDir),
-    // mirroring the photo viewer's swipe.
+    // Swipe / transport navigation uses the same pager idea as the photo viewer, but the player
+    // owns a single TextureView so the two layers are one live clip plus a poster peek:
+    //  - while dragging at 1x the clip follows the finger (dragX) 1:1 and the neighbouring
+    //    clips' posters peek in from both screen edges;
+    //  - a commit animates the live clip out to the edge (-dir * width) on the standard spring,
+    //    carrying the flick velocity, while the target poster is glued one screen ahead and
+    //    arrives at the centre with it;
+    //  - the swap happens once that poster is centred: a cover poster holds the frame while the
+    //    live clip takes over in place (inPlaceSwap), so the hand-over never flashes;
+    //  - auto-advance / loop still uses the incoming slide (enterDir: the new clip slides in
+    //    from dir * width on the pour spring).
     var dragX by remember(video.id) { mutableFloatStateOf(0f) }
     var dragSpring by remember(video.id) { mutableStateOf<Job?>(null) }
     var enterDir by remember { mutableIntStateOf(0) }
-    val slideX = remember(video.id) { Animatable(0f) }
+    var transitioning by remember { mutableStateOf(false) }
+    var inPlaceSwap by remember { mutableStateOf(false) }
+    var handover by remember { mutableStateOf<GalleryVideo?>(null) }
+    val slideX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(current.id) {
         zoom = 1f
@@ -610,9 +632,24 @@ fun VideoPlayerScreen(
         dragX = 0f
         val dir = enterDir
         enterDir = 0
-        if (dir != 0 && boxW > 0) {
+        if (inPlaceSwap) {
+            // The carousel slide already played with the target poster glued ahead of the clip:
+            // the live clip takes its place at the centre and the poster lingers for a beat so
+            // the TextureView hand-over never shows a blank frame.
+            inPlaceSwap = false
+            slideX.snapTo(0f)
+            transitioning = false
+            delay(240)
+            handover = null
+        } else if (dir != 0 && boxW > 0) {
             slideX.snapTo(dir * boxW.toFloat())
             slideX.animateTo(0f, FluidMotion.pour())
+            transitioning = false
+            handover = null
+        } else {
+            slideX.snapTo(0f)
+            transitioning = false
+            handover = null
         }
     }
 
@@ -771,16 +808,48 @@ fun VideoPlayerScreen(
             }
         }
     }
-    // Move to a playlist position; dir is +1 when moving forward (new clip slides in from the
-    // right) and -1 when moving back. Wrapping past either end keeps the slide continuous.
-    val goTo: (Int, Int) -> Unit = { target, dir ->
+    // Move to a playlist position; dir is +1 when moving forward (next clip enters from the
+    // right) and -1 when moving back. Wrapping past either end keeps the turn continuous.
+    // With a measured screen the live clip slides out to the edge (-dir * width) on the standard
+    // spring while the target poster rides in glued one screen ahead, then the live clip swaps in
+    // place at the centre. flingVx is the flick velocity of a swipe commit (0 for buttons).
+    val goTo: (Int, Int, Float) -> Unit = { target, dir, flingVx ->
         if (queue.isNotEmpty()) {
             poke()
             playing = true
             val next = ((target % queue.size) + queue.size) % queue.size
-            if (next != safeIndex) {
-                enterDir = dir
-                index = next
+            if (next != safeIndex && !transitioning) {
+                val w = boxW.toFloat()
+                if (w <= 0f) {
+                    enterDir = dir
+                    index = next
+                } else {
+                    enterDir = dir
+                    transitioning = true
+                    sheetOpen = false
+                    dragSpring?.cancel()
+                    dragSpring = null
+                    val from = dragX
+                    dragX = 0f
+                    val maxSpeed = with(density) { 9000.dp.toPx() }
+                    // Only carry a flick that points the way the clip is leaving.
+                    val speed = if (flingVx * dir < 0f) flingVx.coerceIn(-maxSpeed, maxSpeed) else 0f
+                    val targetClip = queue[next]
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        slideX.snapTo(from)
+                        slideX.animateTo(
+                            targetValue = -dir * w,
+                            animationSpec = FluidMotion.standard(),
+                            initialVelocity = speed
+                        )
+                        // The target poster is centred now: cover with it, swap the clip underneath,
+                        // and keep the offset at zero so the live clip comes in exactly in place.
+                        handover = targetClip
+                        slideX.snapTo(0f)
+                        inPlaceSwap = true
+                        index = next
+                    }
+                }
             }
         }
     }
@@ -790,6 +859,52 @@ fun VideoPlayerScreen(
             .fillMaxSize()
             .background(Color(0xFF0B0A09))
     ) {
+        // Neighbour posters peeking from the edges under a drag or an exit slide: the same glued
+        // strip as the photo viewer (next at +width, previous at -width, both riding the live
+        // offset and easing down slightly in scale), so swipes and transport presses read as one
+        // continuous carousel instead of a hard cut.
+        if (boxW > 0 && zoom <= 1f && queue.size > 1 && (transitioning || abs(dragX) > 0.5f)) {
+            val w = boxW.toFloat()
+            val nextClip = queue[(safeIndex + 1) % queue.size]
+            val prevClip = queue[(safeIndex - 1 + queue.size) % queue.size]
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val x = w + slideX.value + dragX
+                        translationX = x
+                        val s = 1f - 0.055f * (abs(x) / w).coerceIn(0f, 1f)
+                        scaleX = s
+                        scaleY = s
+                    }
+            ) {
+                VideoPoster(
+                    video = nextClip,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    placeholder = avg
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val x = -w + slideX.value + dragX
+                        translationX = x
+                        val s = 1f - 0.055f * (abs(x) / w).coerceIn(0f, 1f)
+                        scaleX = s
+                        scaleY = s
+                    }
+            ) {
+                VideoPoster(
+                    video = prevClip,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    placeholder = avg
+                )
+            }
+        }
+
         // Edge-to-edge video: fills the whole screen, centre-cropped by the cover matrix and
         // zoomed with the same pinch / double-tap / pan transform as the photo viewer. When the
         // clip is turned a quarter turn the view swaps its width and height and is rotated 90
@@ -816,6 +931,18 @@ fun VideoPlayerScreen(
             )
         }
 
+        // Hand-over cover: the target poster sits over the TextureView for a beat after the
+        // carousel swap so the live clip takes over without a blank frame.
+        val cover = handover
+        if (cover != null) {
+            VideoPoster(
+                video = cover,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                placeholder = avg
+            )
+        }
+
         // Full-screen gesture layer: pinch to zoom, double-tap to toggle zoom, drag to pan while
         // zoomed, swipe left / right for the next / previous clip at 1x, tap to toggle the chrome.
         Box(
@@ -832,8 +959,11 @@ fun VideoPlayerScreen(
                         var dy = 0f
                         var moved = false
                         var multi = false
+                        var axis = 0
                         var pinchStartZoom = zoom
                         var zoomAcc = 1f
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, down.position)
                         var event: PointerEvent
                         do {
                             event = awaitPointerEvent()
@@ -869,6 +999,7 @@ fun VideoPlayerScreen(
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             } else if (pressed == 1 && !multi) {
                                 val change = pressedChanges.first()
+                                tracker.addPosition(change.uptimeMillis, change.position)
                                 val delta = change.positionChange()
                                 dx += delta.x
                                 dy += delta.y
@@ -880,11 +1011,16 @@ fun VideoPlayerScreen(
                                     panX = (panX + delta.x).coerceIn(-maxX, maxX)
                                     panY = (panY + delta.y).coerceIn(-maxY, maxY)
                                     change.consume()
-                                } else if (moved) {
-                                    // At 1x a horizontal drag pulls the clip along with the finger.
-                                    dragSpring?.cancel()
-                                    dragSpring = null
-                                    dragX = (dragX + delta.x).coerceIn(-boxW.toFloat(), boxW.toFloat())
+                                } else if (moved && !transitioning) {
+                                    // Axis lock on the first clear movement, so a diagonal pull
+                                    // commits to either the carousel or the info sheet, never both.
+                                    if (axis == 0) axis = if (abs(dx) > abs(dy)) 1 else 2
+                                    if (axis == 1) {
+                                        // At 1x a horizontal drag pulls the clip 1:1 with the finger.
+                                        dragSpring?.cancel()
+                                        dragSpring = null
+                                        dragX = (dragX + delta.x).coerceIn(-boxW.toFloat(), boxW.toFloat())
+                                    }
                                     change.consume()
                                 }
                             }
@@ -912,33 +1048,45 @@ fun VideoPlayerScreen(
                                     if (chromeVisible) chromeTick++
                                 }
                             }
-                        } else if (!multi && zoom <= 1f && abs(dy) > abs(dx) && abs(dy) > 110f) {
-                            // Vertical swipe at 1x: up opens the floating info sheet, down closes
-                            // it. Horizontal drag jitter is discarded so the clip stays put.
-                            dragSpring?.cancel()
-                            dragSpring = null
-                            dragX = 0f
-                            if (dy < 0f) sheetOpen = true else if (sheetOpen) sheetOpen = false
-                        } else if (!multi && zoom <= 1f && dragX != 0f) {
-                            // Swipe: past a quarter of the screen width the next / previous clip
-                            // slides in from the side it was pulled towards; a shorter pull
-                            // springs the clip back under the finger.
-                            if (abs(dragX) > boxW * 0.22f && abs(dragX) > abs(dy)) {
-                                val dir = if (dragX < 0f) 1 else -1
-                                val target = if (dir > 0) safeIndex + 1 else safeIndex - 1
+                        } else if (!multi && zoom <= 1f && !transitioning) {
+                            val vx = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
+                            if (axis == 2) {
+                                // Vertical swipe at 1x: up opens the floating info sheet, down
+                                // closes it. Any horizontal offset springs back to centre.
                                 dragSpring?.cancel()
                                 dragSpring = null
-                                dragX = 0f
-                                goTo(target, dir)
-                            } else {
-                                val start = dragX
-                                dragSpring?.cancel()
-                                dragSpring = scope.launch {
-                                    Animatable(start).animateTo(0f, FluidMotion.standard()) {
-                                        dragX = value
+                                if (dragX != 0f) {
+                                    val start = dragX
+                                    dragSpring = scope.launch {
+                                        Animatable(start).animateTo(0f, FluidMotion.standard()) { dragX = value }
+                                    }
+                                }
+                                if (dy < -110f) sheetOpen = true else if (dy > 110f && sheetOpen) sheetOpen = false
+                            } else if (axis == 1) {
+                                // Horizontal swipe: commit when the clip travelled a fifth of the
+                                // screen (at least 64 dp) or was flicked faster than 600 dp/s; the
+                                // flick velocity is carried into the exit slide so short, fast
+                                // flicks still turn the page crisply. Otherwise spring back.
+                                val commitDist = max(boxW * 0.20f, with(density) { 64.dp.toPx() })
+                                val commitFling = with(density) { 600.dp.toPx() }
+                                if (abs(dragX) > commitDist || abs(vx) > commitFling) {
+                                    val dir = if (dragX < 0f || (dragX == 0f && vx < 0f)) 1 else -1
+                                    val target = if (dir > 0) safeIndex + 1 else safeIndex - 1
+                                    dragSpring?.cancel()
+                                    dragSpring = null
+                                    goTo(target, dir, vx)
+                                } else {
+                                    val start = dragX
+                                    dragSpring?.cancel()
+                                    dragSpring = scope.launch {
+                                        Animatable(start).animateTo(0f, FluidMotion.standard()) {
+                                            dragX = value
+                                        }
                                     }
                                 }
                             }
+                        } else {
+                            dragX = 0f
                         }
                     }
                 }
@@ -957,7 +1105,8 @@ fun VideoPlayerScreen(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .displayCutoutPadding()
-                    .padding(start = 12.dp, end = 12.dp, top = 2.dp),
+                    .padding(start = 12.dp, end = 12.dp, top = 1.dp)
+                    .offset { IntOffset(0, -topLiftPx) },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RoundGlyphButton(
@@ -1094,9 +1243,9 @@ fun VideoPlayerScreen(
                             backdrop = backdrop,
                             contentAverage = avg,
                             playing = playing,
-                            onPrev = { goTo(safeIndex - 1, -1) },
+                            onPrev = { goTo(safeIndex - 1, -1, 0f) },
                             onPlay = togglePlay,
-                            onNext = { goTo(safeIndex + 1, 1) }
+                            onNext = { goTo(safeIndex + 1, 1, 0f) }
                         )
                         // Loop: off -> all -> one.
                         RoundGlyphButton(
@@ -1154,6 +1303,10 @@ fun VideoPlayerScreen(
             onDragEnd = { dismiss ->
                 sheetDrag = 0f
                 if (dismiss) sheetOpen = false
+            },
+            onClose = {
+                sheetDrag = 0f
+                sheetOpen = false
             },
             dragY = sheetDrag,
             modifier = Modifier.align(Alignment.BottomCenter)

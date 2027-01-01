@@ -57,6 +57,7 @@ import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.drawEraseExifGlyph
 import com.lovesick44.fluidlens.ui.glass.squircle
 import java.io.File
 import java.time.Instant
@@ -111,6 +112,10 @@ data class MediaInfo(
  * area, so taps and drags never leak through to the chrome underneath: a downward drag calls
  * [onDragY] with each increment so the caller can let the card follow the finger, and releasing
  * calls [onDragEnd] (true when the pull passed the close threshold).
+ *
+ * The header row mirrors the viewer top bars: an erase-EXIF button on the left (shown only when
+ * [onEraseExif] is set and kept dark once [exifErased] is true), the file name centred between
+ * the two buttons and the round Esc button on the right (when [onClose] is set).
  */
 @Composable
 fun MediaInfoSheet(
@@ -122,7 +127,10 @@ fun MediaInfoSheet(
     modifier: Modifier = Modifier,
     dragY: Float = 0f,
     onDragY: ((Float) -> Unit)? = null,
-    onDragEnd: ((Boolean) -> Unit)? = null
+    onDragEnd: ((Boolean) -> Unit)? = null,
+    onClose: (() -> Unit)? = null,
+    onEraseExif: (() -> Unit)? = null,
+    exifErased: Boolean = false
 ) {
     val colors = LocalFluidColors.current
     val density = LocalDensity.current
@@ -174,29 +182,58 @@ fun MediaInfoSheet(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Column(Modifier.fillMaxSize()) {
-                // Grabber
-                Box(
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .width(38.dp)
-                        .height(4.dp)
-                        .squircle(2.dp)
-                        .background(colors.ink.copy(alpha = 0.22f))
-                )
-                Spacer(Modifier.height(11.dp))
-                // Title with the file format pill beside it.
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                // Header row: erase-EXIF on the left, the file name centred between the two
+                // round buttons, Esc on the right (same layout as the viewer top bars).
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (onEraseExif != null) {
+                        RoundGlyphButton(
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = contentAverage,
+                            size = 36.dp,
+                            active = exifErased,
+                            glyph = { tint, sw -> drawEraseExifGlyph(tint, sw) },
+                            onClick = onEraseExif
+                        )
+                    } else {
+                        // Keeps the file name dead centre when there is nothing to erase (video).
+                        Spacer(Modifier.size(36.dp))
+                    }
                     Text(
                         text = info.title,
                         color = colors.ink,
-                        fontSize = 18.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp)
                     )
+                    if (onClose != null) {
+                        EscButton(
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = contentAverage,
+                            size = 36.dp,
+                            onClick = onClose
+                        )
+                    } else {
+                        Spacer(Modifier.size(36.dp))
+                    }
+                }
+                Spacer(Modifier.height(9.dp))
+                // Album, date and the format pill in one centred quiet line under the name.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (info.format.isNotEmpty()) {
-                        Spacer(Modifier.width(8.dp))
                         Box(
                             Modifier
                                 .squircle(12.dp, 2f)
@@ -213,17 +250,19 @@ fun MediaInfoSheet(
                                 softWrap = false
                             )
                         }
+                        Spacer(Modifier.width(7.dp))
                     }
+                    Text(
+                        text = info.subtitle,
+                        color = colors.inkSoft,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                 }
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = info.subtitle,
-                    color = colors.inkSoft,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
                 Spacer(Modifier.height(12.dp))
                 // Big resolution tile: width x height, megapixels and aspect underneath.
                 Column(

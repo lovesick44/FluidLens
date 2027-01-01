@@ -560,6 +560,12 @@ private fun AppScaffold(
 
         // Detail overlay (topmost): pours in over everything; reverse on dismiss.
         val current = opened
+        // Wrapping neighbours for the carousel peek and the page-turn animation in the viewer.
+        val currentIndex = if (current != null) photos.indexOfFirst { it.id == current.id } else -1
+        val detailNext = if (current == null || currentIndex < 0 || photos.size < 2) null
+            else photos[(currentIndex + 1) % photos.size]
+        val detailPrev = if (current == null || currentIndex < 0 || photos.size < 2) null
+            else photos[(currentIndex - 1 + photos.size) % photos.size]
         // Fade only: the viewer starts full-frame at the top, never sliding up from below.
         AnimatedVisibility(
             visible = current != null,
@@ -574,6 +580,8 @@ private fun AppScaffold(
                     onDismiss = { opened = null; slideshowStart = false },
                     onNext = onDetailNext,
                     onPrev = onDetailPrev,
+                    nextPhoto = detailNext,
+                    prevPhoto = detailPrev,
                     modifier = Modifier.fillMaxSize(),
                     allFilesGranted = allFilesGranted,
                     onRequestAllFiles = requestAllFiles,

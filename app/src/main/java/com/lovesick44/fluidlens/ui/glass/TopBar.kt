@@ -2,6 +2,7 @@
 
 package com.lovesick44.fluidlens.ui.glass
 
+import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,13 +32,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.ViewCompat
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.toGlassLight
+import kotlin.math.max
+import kotlin.math.min
 
 /** A round glass icon button: circle pill, glyph drawn in code, press deformation, no ripple. */
 @Composable
@@ -252,3 +260,57 @@ fun topContentInset(): Dp =
 @Composable
 fun bottomContentInset(): Dp =
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 90.dp
+
+/**
+ * Dynamic upward lift for the full-screen viewer top bars (pin / name / Esc in the photo viewer
+ * and the video player), computed from the device's own screen and camera-cutout geometry so it
+ * adapts to every phone instead of a fixed dp value.
+ *
+ * The row already sits below the camera cutout safe inset (displayCutoutPadding), so the only
+ * room to rise without touching the camera is the dead margin some punch-hole phones reserve
+ * between the physical hole and the safe inset. The maths, calibrated on the POCO X7 Pro
+ * (1220 x 2712 px, ~446 ppi -> 407 x 904 dp at density 3.0):
+ *
+ *   longEdge   = max(screen width, screen height) px        2712 px on the POCO
+ *   safeTop    = display cutout safe inset top (px)         hole bottom + OEM margin
+ *   holeBottom = lowest edge of the real cutout bounds (px) physical camera hole bottom
+ *   clearance  = max(1 dp, longEdge * 0.0022)               ~ 2 dp kept free under the hole
+ *   allowed    = baseGap + safeTop - holeBottom - clearance margin that can be reclaimed
+ *   lift       = allowed clamped to 0 .. min(safeTop * 0.5, longEdge * 0.010)
+ *
+ * On the POCO X7 Pro the cap is ~27 px (~9 dp): the bar rises by that margin - always keeping
+ * the clearance under the hole - and never more. Wide notches (holeBottom == safeTop), devices
+ * without a cutout and landscape with side cutouts compute 0, so nothing moves there. The
+ * values scale with the long edge of the screen, so bigger panels lift proportionally more and
+ * small ones barely move.
+ */
+@Composable
+fun rememberViewerTopLift(baseGap: Dp = 1.dp): Dp {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    // Reading the cutout inset subscribes this composable to window inset changes, so the lift
+    // recomputes whenever the cutout moves (rotation, transient bars, foldables).
+    val safeTopPx = WindowInsets.displayCutout.getTop(density)
+    val longEdge = remember(context) {
+        runCatching {
+            val bounds = context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+            max(bounds.width(), bounds.height())
+        }.getOrDefault(0)
+    }
+    return remember(safeTopPx, longEdge, view, density, baseGap) {
+        if (longEdge <= 0 || safeTopPx <= 0) return@remember 0.dp
+        val rects = runCatching { ViewCompat.getRootWindowInsets(view)?.displayCutout?.boundingRects }
+            .getOrNull().orEmpty()
+        // No real cutout bounds to measure against (not attached yet, or a device that reports
+        // none): keep the plain safe inset, never guess into the camera area.
+        if (rects.isEmpty()) return@remember 0.dp
+        val holeBottom = rects.maxOf { it.bottom }
+        val baseGapPx = with(density) { baseGap.toPx() }
+        val clearance = max(with(density) { 1.dp.toPx() }, longEdge * 0.0022f)
+        val allowed = baseGapPx + safeTopPx - holeBottom - clearance
+        val cap = min(safeTopPx * 0.5f, longEdge * 0.010f)
+        val liftPx = allowed.coerceIn(0f, max(0f, cap))
+        with(density) { liftPx.toDp() }
+    }
+}
