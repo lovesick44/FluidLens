@@ -127,7 +127,8 @@ fun <S> PourAnimatedContent(
         },
         label = "pourContent"
     ) { state ->
-        stateHolder.SaveableStateProvider(state) {
+        // SaveableStateProvider needs a non-null key; the states poured here are never null.
+        stateHolder.SaveableStateProvider(state as Any) {
             content(state)
         }
     }
