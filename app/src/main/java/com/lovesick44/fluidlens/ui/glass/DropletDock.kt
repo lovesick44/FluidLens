@@ -193,7 +193,9 @@ fun DropletDock(
                         .semantics {
                             contentDescription = tab.label
                             role = Role.Tab
-                            selected = isSel
+                            // Explicit receiver: a bare "selected" here would resolve to the
+                            // selected: DockTab parameter of DropletDock instead of the state.
+                            this.selected = isSel
                         }
                         .combinedClickable(
                             interactionSource = interactions.getValue(tab),
