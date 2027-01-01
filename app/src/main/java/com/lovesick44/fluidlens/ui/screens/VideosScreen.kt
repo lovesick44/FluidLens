@@ -118,6 +118,7 @@ import com.lovesick44.fluidlens.ui.glass.drawPinGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipNextGlyph
+import com.lovesick44.fluidlens.ui.glass.drawSkipPrevGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
@@ -145,8 +146,7 @@ fun VideosScreen(
     onPlay: (GalleryVideo) -> Unit,
     onAllowVideos: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    onSearch: () -> Unit = {},
-    onSettings: () -> Unit = {},
+    onOpenTrash: () -> Unit = {},
     folders: List<FolderOption> = emptyList(),
     allFilesGranted: Boolean = false,
     onRequestAllFiles: () -> Unit = {},
@@ -325,14 +325,15 @@ fun VideosScreen(
             )
         } else if (!filterOpen && !sortOpen && !layoutOpen) {
             // The top bar steps aside while a picker is open: the picker takes over its slot.
+            // Top bar: title + clip count, then only sort / filter / layout / trash buttons.
+            // Search and the gear live on Home alone.
             ScreenTopBar(
-                title = "Videos",
+                title = filterAlbum ?: "Videos",
                 subtitle = shown.size.toString() + " clips",
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = barAvg,
                 modifier = Modifier.align(Alignment.TopCenter),
-                onSearch = onSearch,
                 sortActive = sortOrder != MediaSort.NEWEST,
                 onSort = {
                     sortOpen = !sortOpen
@@ -350,7 +351,8 @@ fun VideosScreen(
                     layoutOpen = !layoutOpen
                     sortOpen = false
                     filterOpen = false
-                }
+                },
+                onTrash = onOpenTrash
             )
         }
 
@@ -899,13 +901,13 @@ fun VideoPlayerScreen(
                     contentAverage = avg,
                     glyph = { tint, sw -> drawBackGlyph(tint, sw) },
                     onClick = onDismiss,
-                    size = 40.dp
+                    size = 34.dp
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = (safeIndex + 1).toString() + " / " + queue.size + "  \u00B7  " + current.title,
                     color = Color.White,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -948,10 +950,10 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Bottom chrome: one row of floating glass circles - prev, play/pause (inside a thin
-        // circular progress ring; tap the ring to seek), next, loop, auto-next and trash. The
-        // ring reads the derived progress in its draw phase only, so polling never recomposes
-        // the row. Fades with the rest of the chrome.
+        // Bottom chrome, in the order of the approved preview: pin on the left, the transport
+        // controls centred (prev, loop, play/pause inside the seek ring, auto-next, next), trash
+        // on the right. The ring reads the derived progress in its draw phase only, so polling
+        // never recomposes the row. Fades with the rest of the chrome.
         AnimatedVisibility(
             visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -960,21 +962,53 @@ fun VideoPlayerScreen(
         ) {
             Row(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(start = 8.dp, end = 8.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Pin: holds the chrome open (no auto-hide) while working through clips to trash.
                 RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = avg,
-                    size = 38.dp,
-                    glyph = { tint, sw -> drawBackGlyph(tint, sw) },
+                    size = 34.dp,
+                    active = pinned,
+                    glyph = { tint, sw -> drawPinGlyph(tint, sw) },
+                    onClick = {
+                        pinned = !pinned
+                        chromeVisible = true
+                        chromeTick++
+                    }
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                // Previous clip: a proper skip-back glyph (bar + left triangle), not the chevron.
+                RoundGlyphButton(
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    size = 30.dp,
+                    glyph = { tint, sw -> drawSkipPrevGlyph(tint, sw) },
                     onClick = { goTo(safeIndex - 1, -1) }
                 )
+                RoundGlyphButton(
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    size = 30.dp,
+                    active = loopMode != LoopMode.OFF,
+                    glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
+                    onClick = {
+                        poke()
+                        loopMode = loopMode.next()
+                    }
+                )
                 // Play / pause circle with a thin progress ring around it; tap the ring to seek.
-                Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(50.dp), contentAlignment = Alignment.Center) {
                     Canvas(
                         Modifier
                             .fillMaxSize()
@@ -1003,7 +1037,7 @@ fun VideoPlayerScreen(
                                 }
                             }
                     ) {
-                        val sw = 3.dp.toPx()
+                        val sw = 2.5.dp.toPx()
                         val inset = sw / 2f + 1.dp.toPx()
                         val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                         val topLeft = Offset(inset, inset)
@@ -1030,7 +1064,7 @@ fun VideoPlayerScreen(
                         spec = spec,
                         backdrop = backdrop,
                         contentAverage = avg,
-                        size = 42.dp,
+                        size = 38.dp,
                         glyph = { tint, sw -> if (playing) drawPauseGlyph(tint, sw) else drawPlayGlyph(tint, sw) },
                         onClick = togglePlay
                     )
@@ -1039,27 +1073,7 @@ fun VideoPlayerScreen(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = avg,
-                    size = 38.dp,
-                    glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
-                    onClick = { goTo(safeIndex + 1, 1) }
-                )
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    size = 38.dp,
-                    active = loopMode != LoopMode.OFF,
-                    glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
-                    onClick = {
-                        poke()
-                        loopMode = loopMode.next()
-                    }
-                )
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = avg,
-                    size = 38.dp,
+                    size = 30.dp,
                     active = autoNext,
                     glyph = { tint, sw -> drawSkipNextGlyph(tint, sw) },
                     onClick = {
@@ -1067,26 +1081,21 @@ fun VideoPlayerScreen(
                         autoNext = !autoNext
                     }
                 )
-                // Pin: holds the chrome open (no auto-hide) while working through clips to trash.
                 RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = avg,
-                    size = 38.dp,
-                    active = pinned,
-                    glyph = { tint, sw -> drawPinGlyph(tint, sw) },
-                    onClick = {
-                        pinned = !pinned
-                        chromeVisible = true
-                        chromeTick++
-                    }
+                    size = 30.dp,
+                    glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
+                    onClick = { goTo(safeIndex + 1, 1) }
                 )
+                }
                 // Trash: moves the current clip into FluidLens Trash (needs All files access).
                 RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = avg,
-                    size = 38.dp,
+                    size = 34.dp,
                     glyph = { tint, sw -> drawTrashGlyph(tint, sw) },
                     onClick = {
                         poke()

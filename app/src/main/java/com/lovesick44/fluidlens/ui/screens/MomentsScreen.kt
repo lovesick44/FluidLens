@@ -279,8 +279,7 @@ fun MomentsScreen(
             spec = spec,
             backdrop = backdrop,
             contentAverage = monthAvg,
-            modifier = Modifier.align(Alignment.TopCenter),
-            onSearch = onSearch
+            modifier = Modifier.align(Alignment.TopCenter)
         )
     }
 }

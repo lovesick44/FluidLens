@@ -341,8 +341,7 @@ private fun AppScaffold(
                     tones = tones,
                     spec = spec,
                     onOpen = { photo, _ -> opened = photo },
-                    onSearch = { searchOpen = true },
-                    onSettings = { settingsOpen = true },
+                    onOpenTrash = { trashOpen = true },
                     folders = folders,
                     allFilesGranted = allFilesGranted,
                     onRequestAllFiles = requestAllFiles,
@@ -360,8 +359,7 @@ private fun AppScaffold(
                         playingVideo = video
                     },
                     onAllowVideos = if (!videosAccess) requestAccess else null,
-                    onSearch = { searchOpen = true },
-                    onSettings = { settingsOpen = true },
+                    onOpenTrash = { trashOpen = true },
                     folders = folders,
                     allFilesGranted = allFilesGranted,
                     onRequestAllFiles = requestAllFiles,
@@ -387,8 +385,7 @@ private fun AppScaffold(
                             }
                         }
                     },
-                    onSearch = { searchOpen = true },
-                    onSettings = { settingsOpen = true },
+                    onOpenTrash = { trashOpen = true },
                     folders = folders,
                     allFilesGranted = allFilesGranted,
                     onRequestAllFiles = requestAllFiles,
@@ -402,8 +399,6 @@ private fun AppScaffold(
                     tones = tones,
                     spec = spec,
                     onOpen = { photo: GalleryPhoto, _: Int -> opened = photo },
-                    onSearch = { searchOpen = true },
-                    onSettings = { settingsOpen = true },
                     modifier = Modifier.fillMaxSize()
                 )
             }

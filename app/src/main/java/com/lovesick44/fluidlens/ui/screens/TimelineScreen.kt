@@ -87,8 +87,6 @@ import com.lovesick44.fluidlens.ui.glass.topContentInset
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private data class TimelineRow(val month: String? = null, val photo: GalleryPhoto? = null, val photoIndex: Int = -1)
-
 /**
  * Pics (the timeline): 3-column pill-tile grid of real gallery photos with 6dp gutters, a top bar
  * whose title pill follows the visible month and carries filter / search / gear icon pills, a
@@ -102,8 +100,7 @@ fun TimelineScreen(
     spec: GlassSpec,
     onOpen: (GalleryPhoto, Int) -> Unit,
     modifier: Modifier = Modifier,
-    onSearch: () -> Unit = {},
-    onSettings: () -> Unit = {},
+    onOpenTrash: () -> Unit = {},
     folders: List<FolderOption> = emptyList(),
     allFilesGranted: Boolean = false,
     onRequestAllFiles: () -> Unit = {},
@@ -142,18 +139,6 @@ fun TimelineScreen(
             MediaSort.NAME -> base.sortedBy { it.title.lowercase() }
         }
     }
-    val rows = remember(filtered) {
-        val out = mutableListOf<TimelineRow>()
-        var lastMonth = ""
-        filtered.forEachIndexed { index, p ->
-            if (p.monthKey != lastMonth) {
-                out += TimelineRow(month = p.monthLabel)
-                lastMonth = p.monthKey
-            }
-            out += TimelineRow(photo = p, photoIndex = index)
-        }
-        out
-    }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val backdropColors = photos.take(9).map { tones[it.key].average }
@@ -161,13 +146,11 @@ fun TimelineScreen(
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
 
-    // Current month label = the month header most recently passed.
+    // Current month label = the month of the first photo on screen (only tints the bar).
     val visibleMonth: String = remember(gridState.firstVisibleItemIndex, filtered) {
-        var label = filtered.firstOrNull()?.monthLabel ?: ""
-        for (i in 0..gridState.firstVisibleItemIndex.coerceAtMost(rows.lastIndex)) {
-            if (i >= 0) rows[i].month?.let { label = it }
-        }
-        label
+        filtered.getOrNull(gridState.firstVisibleItemIndex)?.monthLabel
+            ?: filtered.firstOrNull()?.monthLabel
+            ?: ""
     }
     // Refraction strength grows with scroll (both index and inner offset contribute).
     val scrollAmount = gridState.firstVisibleItemIndex * 40f + gridState.firstVisibleItemScrollOffset
@@ -202,7 +185,7 @@ fun TimelineScreen(
                 .fillMaxSize()
                 .pinchColumns(current = { gridCols }, onChange = { gridCols = it })
         ) {
-            if (rows.isEmpty()) {
+            if (filtered.isEmpty()) {
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                     EmptyNote(
                         title = if (photos.isEmpty()) "No photos yet" else "Nothing in this album",
@@ -218,13 +201,11 @@ fun TimelineScreen(
                     )
                 }
             }
-            itemsIndexed(rows, span = { _, row -> if (row.month != null) GridItemSpan(maxLineSpan) else GridItemSpan(1) }) { _, row ->
-                if (row.month != null) {
-                    // Month band: the floating glass title pill above names the month.
-                    Box(Modifier.fillMaxWidth().height(26.dp))
-                } else if (listMode) {
+            // No month bands here: month text lives on Home only, so the Pics grid starts right
+            // under the top bar as one continuous sheet of photos.
+            itemsIndexed(filtered) { photoIndex, photo ->
+                if (listMode) {
                     // List mode: real rows, laid out in gridCols columns (1 = classic single column).
-                    val photo = row.photo ?: return@itemsIndexed
                     val tone = tones[photo.key]
                     val isSelected = selected.contains(photo.id)
                     val toggle = {
@@ -241,11 +222,10 @@ fun TimelineScreen(
                         contentAverage = tone.average,
                         spec = spec,
                         backdrop = backdrop,
-                        onClick = { if (selecting) toggle() else onOpen(photo, row.photoIndex) },
+                        onClick = { if (selecting) toggle() else onOpen(photo, photoIndex) },
                         onLongClick = { toggle() }
                     )
                 } else {
-                    val photo = row.photo ?: return@itemsIndexed
                     val interaction = remember(photo.id) { MutableInteractionSource() }
                     val tone = tones[photo.key]
                     val isSelected = selected.contains(photo.id)
@@ -262,12 +242,12 @@ fun TimelineScreen(
                                 scaleX = s
                                 scaleY = s
                             }
-                            .squircle(22.dp)
+                            .squircle(19.dp)
                             .combinedClickable(
                                 interactionSource = interaction,
                                 indication = null,
                                 onClick = {
-                                    if (selecting) toggle() else onOpen(photo, row.photoIndex)
+                                    if (selecting) toggle() else onOpen(photo, photoIndex)
                                 },
                                 onLongClick = {
                                     filterOpen = false
@@ -336,14 +316,15 @@ fun TimelineScreen(
             )
         } else if (!filterOpen && !sortOpen && !layoutOpen) {
             // The top bar steps aside while a picker is open: the picker takes over its slot.
+            // Top bar: title + photo count, then only sort / filter / layout / trash buttons.
+            // Search and the gear live on Home alone.
             ScreenTopBar(
-                title = "Pics",
-                subtitle = filtered.size.toString(),
+                title = filterAlbum ?: "Pics",
+                subtitle = filtered.size.toString() + " photos",
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = barAvg,
                 modifier = Modifier.align(Alignment.TopCenter),
-                onSearch = onSearch,
                 sortActive = sortOrder != MediaSort.NEWEST,
                 onSort = {
                     sortOpen = !sortOpen
@@ -361,7 +342,8 @@ fun TimelineScreen(
                     layoutOpen = !layoutOpen
                     sortOpen = false
                     filterOpen = false
-                }
+                },
+                onTrash = onOpenTrash
             )
         }
 
@@ -459,7 +441,7 @@ fun TimelineScreen(
                         onDragEnd = {
                             // Commit: jump the grid to the scrubbed photo's month header.
                             if (scrubIndex in filtered.indices) {
-                                val headerRow = rows.indexOfFirst { it.month == filtered[scrubIndex].monthLabel }
+                                val headerRow = filtered.indexOfFirst { it.monthLabel == filtered[scrubIndex].monthLabel }
                                 if (headerRow >= 0) {
                                     scope.launch { gridState.scrollToItem(headerRow) }
                                 }

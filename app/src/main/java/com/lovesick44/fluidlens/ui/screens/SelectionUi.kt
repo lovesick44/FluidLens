@@ -104,7 +104,7 @@ fun RoundGlyphButton(
     glyph: DrawScope.(Color, Float) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 46.dp,
+    size: Dp = 40.dp,
     active: Boolean = false
 ) {
     val colors = LocalFluidColors.current
@@ -146,29 +146,29 @@ fun SelectionTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, top = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(start = 10.dp, end = 10.dp, top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         LiquidSurface(
-            modifier = Modifier.height(46.dp),
-            radius = 23.dp,
+            modifier = Modifier.height(40.dp),
+            radius = 20.dp,
             spec = spec,
             backdrop = backdrop,
             contentAverage = contentAverage,
             castShadow = false,
             onClick = onCancel,
-            contentPadding = PaddingValues(horizontal = 15.dp)
+            contentPadding = PaddingValues(horizontal = 12.dp)
         ) {
             Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                Canvas(Modifier.size(13.dp)) {
+                Canvas(Modifier.size(12.dp)) {
                     drawCloseGlyph(colors.ink, 2.dp.toPx())
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = count.toString(),
                     color = colors.ink,
-                    fontSize = 15.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false
@@ -199,15 +199,15 @@ fun GlassCheckBead(
 ) {
     val colors = LocalFluidColors.current
     LiquidSurface(
-        modifier = modifier.size(30.dp),
-        radius = 15.dp,
+        modifier = modifier.size(26.dp),
+        radius = 13.dp,
         spec = spec,
         backdrop = backdrop,
         contentAverage = contentAverage,
         castShadow = false
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(15.dp)) {
+            Canvas(Modifier.size(13.dp)) {
                 drawCheckGlyph(colors.ink, 2.2.dp.toPx())
             }
         }
@@ -691,32 +691,32 @@ fun TopChipSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                .padding(start = 10.dp, end = 10.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 chips.forEach { chip ->
                     LiquidSurface(
-                        modifier = Modifier.height(46.dp),
-                        radius = 23.dp,
+                        modifier = Modifier.height(40.dp),
+                        radius = 20.dp,
                         spec = spec,
                         backdrop = backdrop,
                         contentAverage = chip.average,
                         castShadow = false,
                         onClick = chip.onClick,
-                        contentPadding = PaddingValues(horizontal = 16.dp)
+                        contentPadding = PaddingValues(horizontal = 13.dp)
                     ) {
                         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = (if (chip.selected) "\u2713 " else "") + chip.label,
                                 color = colors.ink,
-                                fontSize = 13.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = if (chip.selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
                                 softWrap = false
@@ -725,7 +725,7 @@ fun TopChipSheet(
                     }
                 }
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             GlassIconButton(
                 onClick = onClose,
                 spec = spec,
@@ -823,7 +823,7 @@ fun TrashConfirmSheet(
                         Text(
                             text = "Move to trash?",
                             color = ink,
-                            fontSize = 18.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
@@ -831,7 +831,7 @@ fun TrashConfirmSheet(
                         Text(
                             text = title,
                             color = ink,
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -841,7 +841,7 @@ fun TrashConfirmSheet(
                             Text(
                                 text = meta,
                                 color = inkSoft,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -853,21 +853,21 @@ fun TrashConfirmSheet(
                 Text(
                     text = "It moves to FluidLens Trash. Nothing is erased from the phone, and you can restore it any time from the bin on Home.",
                     color = inkSoft,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Cancel: soft neutral pill that keeps the item where it is.
                     Box(
                         Modifier
                             .weight(1f)
-                            .height(48.dp)
-                            .squircle(24.dp)
+                            .height(44.dp)
+                            .squircle(22.dp)
                             .background(ink.copy(alpha = 0.08f))
                             .combinedClickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -876,14 +876,14 @@ fun TrashConfirmSheet(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Cancel", color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text("Cancel", color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                     // Move to trash: filled ink pill, the one unmistakable primary action.
                     Box(
                         Modifier
                             .weight(1f)
-                            .height(48.dp)
-                            .squircle(24.dp)
+                            .height(44.dp)
+                            .squircle(22.dp)
                             .background(ink)
                             .combinedClickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -892,7 +892,7 @@ fun TrashConfirmSheet(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Move to trash", color = Color(0xFFF8F6F2), fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("Move to trash", color = Color(0xFFF8F6F2), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }

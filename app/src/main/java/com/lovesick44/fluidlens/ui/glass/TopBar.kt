@@ -43,7 +43,7 @@ import com.lovesick44.fluidlens.theme.toGlassLight
 fun GlassIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 44.dp,
+    size: Dp = 38.dp,
     active: Boolean = false,
     spec: GlassSpec,
     backdrop: BackdropDraw?,
@@ -120,18 +120,18 @@ fun ScreenTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, top = 8.dp),
+            .padding(start = 10.dp, end = 10.dp, top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start
     ) {
         // Title pill (wrap-content width)
         LiquidSurface(
-            modifier = Modifier.height(46.dp),
-            radius = 23.dp,
+            modifier = Modifier.height(40.dp),
+            radius = 20.dp,
             spec = spec,
             backdrop = backdrop,
             contentAverage = contentAverage,
-            contentPadding = PaddingValues(horizontal = 18.dp)
+            contentPadding = PaddingValues(horizontal = 14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxHeight(),
@@ -149,22 +149,22 @@ fun ScreenTopBar(
                     ) {
                         drawBackGlyph(colors.ink, 2.dp.toPx())
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                 }
                 Text(
                     text = title,
                     color = colors.ink,
-                    fontSize = 15.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false
                 )
                 if (subtitle != null) {
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = subtitle,
                         color = colors.inkSoft,
-                        fontSize = 12.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         softWrap = false
@@ -182,7 +182,7 @@ fun ScreenTopBar(
                 contentAverage = contentAverage,
                 glyph = { tint, sw -> drawSearchGlyph(tint, sw) }
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
         }
         if (onSort != null) {
             GlassIconButton(
@@ -193,7 +193,7 @@ fun ScreenTopBar(
                 contentAverage = contentAverage,
                 glyph = { tint, sw -> drawSortGlyph(tint, sw) }
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
         }
         if (onFilter != null) {
             GlassIconButton(
@@ -204,7 +204,7 @@ fun ScreenTopBar(
                 contentAverage = contentAverage,
                 glyph = { tint, sw -> drawFilterGlyph(tint, sw) }
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
         }
         if (onLayout != null) {
             GlassIconButton(
@@ -215,7 +215,7 @@ fun ScreenTopBar(
                 contentAverage = contentAverage,
                 glyph = { tint, sw -> drawLayoutGlyph(tint, sw) }
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
         }
         if (onTrash != null) {
             GlassIconButton(
@@ -225,7 +225,7 @@ fun ScreenTopBar(
                 contentAverage = contentAverage,
                 glyph = { tint, sw -> drawTrashGlyph(tint, sw) }
             )
-            Spacer(Modifier.width(8.dp))
+            if (onSettings != null) Spacer(Modifier.width(6.dp))
         }
         if (onSettings != null) {
             GlassIconButton(
@@ -241,7 +241,7 @@ fun ScreenTopBar(
 }
 
 /** Vertical space screens reserve at the top so content starts below the top bar pills. */
-val TopBarAllowance: Dp = 84.dp
+val TopBarAllowance: Dp = 60.dp
 
 /** Top content padding: status bar + top bar pills, so nothing ever slides under the bar. */
 @Composable
@@ -251,4 +251,4 @@ fun topContentInset(): Dp =
 /** Bottom content padding: navigation bar + the floating dock + a breathing gap. */
 @Composable
 fun bottomContentInset(): Dp =
-    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
+    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 90.dp

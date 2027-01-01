@@ -117,28 +117,28 @@ fun DropletDock(
     // ---- animated tab widths (the active tab swells into a pill) ----
     val widths: List<Dp> = DockTab.entries.map { tab ->
         val w by animateDpAsState(
-            targetValue = if (tab == selected) 112.dp else 52.dp,
+            targetValue = if (tab == selected) 98.dp else 44.dp,
             animationSpec = FluidMotion.standard(),
             label = "dockW_" + tab.name
         )
         w
     }
-    val totalW = widths.fold(0.dp) { acc, w -> acc + w } + 14.dp
+    val totalW = widths.fold(0.dp) { acc, w -> acc + w } + 12.dp
     val pillW = widths[selected.ordinal]
     val pillX = widths.take(selected.ordinal).fold(0.dp) { acc, w -> acc + w }
     val interactions = DockTab.entries.associateWith { remember { MutableInteractionSource() } }
-    val pillPathRadius = with(density) { 29.dp.toPx() }
+    val pillPathRadius = with(density) { 25.dp.toPx() }
 
     LiquidSurface(
-        modifier = modifier.width(totalW).height(72.dp),
-        radius = 36.dp,
+        modifier = modifier.width(totalW).height(62.dp),
+        radius = 31.dp,
         spec = spec,
         backdrop = backdrop,
         contentAverage = contentAverage,
         highlightTilt = highlightTilt
     ) {
         // Weight: gravity gradient pooling at the bottom of the drop.
-        Canvas(Modifier.matchParentSize().squircle(31.dp, spec.exponent)) {
+        Canvas(Modifier.matchParentSize().squircle(27.dp, spec.exponent)) {
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.13f)),
@@ -152,9 +152,9 @@ fun DropletDock(
         // fluid lens under the active tab
         Canvas(
             Modifier
-                .offset(x = pillX + 7.dp, y = 7.dp)
+                .offset(x = pillX + 6.dp, y = 6.dp)
                 .width(pillW)
-                .height(58.dp)
+                .height(50.dp)
         ) {
             val path = squirclePath(size, pillPathRadius, spec.exponent)
             val light = contentAverage.toGlassLight()
@@ -165,7 +165,7 @@ fun DropletDock(
         }
 
         // icons for every tab (selected tab is redrawn in ink inside the pill)
-        Row(Modifier.fillMaxSize().padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             DockTab.entries.forEach { tab ->
                 val isSel = tab == selected
                 Box(
@@ -180,7 +180,7 @@ fun DropletDock(
                     contentAlignment = Alignment.Center
                 ) {
                     if (!isSel) {
-                        Canvas(Modifier.size(21.dp)) {
+                        Canvas(Modifier.size(18.dp)) {
                             drawDockGlyph(tab, colors.inkSoft, 1.8.dp.toPx())
                         }
                     }
@@ -191,16 +191,16 @@ fun DropletDock(
         // selected tab: icon + label pouring through the fluid
         Row(
             modifier = Modifier
-                .offset(x = pillX + 7.dp, y = 7.dp)
+                .offset(x = pillX + 6.dp, y = 6.dp)
                 .width(pillW)
-                .height(58.dp),
+                .height(50.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Canvas(Modifier.size(19.dp)) {
+            Canvas(Modifier.size(17.dp)) {
                 drawDockGlyph(selected, colors.ink, 1.9.dp.toPx())
             }
-            Spacer(Modifier.width(7.dp))
+            Spacer(Modifier.width(6.dp))
             AnimatedContent(
                 targetState = selected,
                 transitionSpec = {
@@ -212,7 +212,7 @@ fun DropletDock(
                 Text(
                     text = tab.label,
                     color = colors.ink,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false

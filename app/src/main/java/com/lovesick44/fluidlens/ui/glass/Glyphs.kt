@@ -134,25 +134,27 @@ fun DrawScope.drawSparkleGlyph(tint: Color, stroke: Float) {
 }
 
 fun DrawScope.drawGearGlyph(tint: Color, stroke: Float) {
+    // A proper cog: thick outer ring with eight rounded teeth touching the ring and a hole in
+    // the middle - the old thin tick marks read as a sun / brightness icon.
     val w = size.width
     val h = size.height
     val c = Offset(w / 2f, h / 2f)
-    val rInner = w * 0.27f
-    val rOuter = w * 0.44f
-    drawCircle(tint, radius = rInner, center = c, style = Stroke(width = stroke))
-    drawCircle(tint, radius = w * 0.09f, center = c)
+    val rRing = w * 0.29f
+    val rTooth = w * 0.43f
+    drawCircle(tint.copy(alpha = 0.92f), radius = rRing, center = c, style = Stroke(width = stroke * 1.5f))
     for (i in 0 until 8) {
         val a = i * 45.0 * PI / 180.0
         val dx = cos(a).toFloat()
         val dy = sin(a).toFloat()
         drawLine(
             tint,
-            Offset(c.x + dx * rInner, c.y + dy * rInner),
-            Offset(c.x + dx * rOuter, c.y + dy * rOuter),
-            strokeWidth = stroke * 1.25f,
+            Offset(c.x + dx * (rRing + stroke * 0.3f), c.y + dy * (rRing + stroke * 0.3f)),
+            Offset(c.x + dx * rTooth, c.y + dy * rTooth),
+            strokeWidth = stroke * 2.4f,
             cap = StrokeCap.Round
         )
     }
+    drawCircle(tint.copy(alpha = 0.8f), radius = w * 0.10f, center = c, style = Stroke(width = stroke))
 }
 
 fun DrawScope.drawFilterGlyph(tint: Color, stroke: Float) {
@@ -362,6 +364,20 @@ fun DrawScope.drawSkipNextGlyph(tint: Color, stroke: Float) {
     }
     drawPath(tri, tint)
     drawLine(tint, Offset(w * 0.80f, h * 0.20f), Offset(w * 0.80f, h * 0.80f), strokeWidth = stroke * 2f, cap = StrokeCap.Round)
+}
+
+/** Skip previous: a filled triangle pointing back at a bar on the left (previous clip). */
+fun DrawScope.drawSkipPrevGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val tri = Path().apply {
+        moveTo(w * 0.84f, h * 0.18f)
+        lineTo(w * 0.38f, h * 0.50f)
+        lineTo(w * 0.84f, h * 0.82f)
+        close()
+    }
+    drawPath(tri, tint)
+    drawLine(tint, Offset(w * 0.20f, h * 0.20f), Offset(w * 0.20f, h * 0.80f), strokeWidth = stroke * 2f, cap = StrokeCap.Round)
 }
 
 /** Loop: two circular arrows; [one] adds a centre dot so "loop one" reads differently. */

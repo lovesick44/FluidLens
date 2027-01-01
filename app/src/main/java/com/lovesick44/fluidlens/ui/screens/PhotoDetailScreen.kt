@@ -381,13 +381,13 @@ fun PhotoDetailScreen(
                     contentAverage = tone.average,
                     glyph = { tint, sw -> drawBackGlyph(tint, sw) },
                     onClick = onDismiss,
-                    size = 40.dp
+                    size = 34.dp
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = photo.title,
                     color = colors.ink,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -430,7 +430,8 @@ fun PhotoDetailScreen(
             }
         }
 
-        // Bottom glass chrome: previous / slideshow play-pause / next / pin / trash; single row.
+        // Bottom glass chrome, in the order of the approved preview: pin on the left, the
+        // transport controls centred (previous / slideshow play-pause / next), trash on the right.
         AnimatedVisibility(
             visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -439,38 +440,13 @@ fun PhotoDetailScreen(
         ) {
             Row(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = 12.dp)
-                    .padding(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(bottom = 14.dp)
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = tone.average,
-                    glyph = { tint, sw -> drawBackGlyph(tint, sw) },
-                    onClick = goPrev,
-                    size = 40.dp
-                )
-                // Slideshow toggle: play glyph when off, pause glyph when running (full ink while on).
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = tone.average,
-                    glyph = { tint, sw -> if (slideshow) drawPauseGlyph(tint, sw) else drawPlayGlyph(tint, sw) },
-                    onClick = { slideshow = !slideshow },
-                    size = 42.dp,
-                    active = slideshow
-                )
-                RoundGlyphButton(
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = tone.average,
-                    glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
-                    onClick = goNext,
-                    size = 40.dp
-                )
                 // Pin: holds the chrome open (no auto-hide) while trashing a run of photos.
                 RoundGlyphButton(
                     spec = spec,
@@ -482,9 +458,40 @@ fun PhotoDetailScreen(
                         chromeVisible = true
                         chromeTick++
                     },
-                    size = 40.dp,
+                    size = 34.dp,
                     active = pinned
                 )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RoundGlyphButton(
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = tone.average,
+                        glyph = { tint, sw -> drawBackGlyph(tint, sw) },
+                        onClick = goPrev,
+                        size = 34.dp
+                    )
+                    // Slideshow toggle: play glyph when off, pause glyph when running (full ink while on).
+                    RoundGlyphButton(
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = tone.average,
+                        glyph = { tint, sw -> if (slideshow) drawPauseGlyph(tint, sw) else drawPlayGlyph(tint, sw) },
+                        onClick = { slideshow = !slideshow },
+                        size = 46.dp,
+                        active = slideshow
+                    )
+                    RoundGlyphButton(
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = tone.average,
+                        glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
+                        onClick = goNext,
+                        size = 34.dp
+                    )
+                }
                 // Trash: moves this photo into FluidLens Trash (needs All files access).
                 RoundGlyphButton(
                     spec = spec,
@@ -496,7 +503,7 @@ fun PhotoDetailScreen(
                         chromeTick++
                         if (allFilesGranted) confirmDelete = true else onRequestAllFiles()
                     },
-                    size = 40.dp
+                    size = 34.dp
                 )
             }
         }

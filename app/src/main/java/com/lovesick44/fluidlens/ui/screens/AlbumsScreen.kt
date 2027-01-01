@@ -121,8 +121,7 @@ fun AlbumsScreen(
     spec: GlassSpec,
     modifier: Modifier = Modifier,
     onOpenAlbum: (String) -> Unit = {},
-    onSearch: () -> Unit = {},
-    onSettings: () -> Unit = {},
+    onOpenTrash: () -> Unit = {},
     folders: List<FolderOption> = emptyList(),
     allFilesGranted: Boolean = false,
     onRequestAllFiles: () -> Unit = {},
@@ -433,6 +432,7 @@ fun AlbumsScreen(
             )
         } else if (!layoutOpen) {
             // The top bar steps aside while the layout strip is open: the strip takes its slot.
+            // Top bar: title + album count, then only the layout picker and the trash bin.
             ScreenTopBar(
                 title = "Albums",
                 subtitle = albums.size.toString() + " albums",
@@ -440,9 +440,9 @@ fun AlbumsScreen(
                 backdrop = backdrop,
                 contentAverage = libraryAvg,
                 modifier = Modifier.align(Alignment.TopCenter),
-                onSearch = onSearch,
                 layoutActive = listMode || gridCols != 2,
-                onLayout = { layoutOpen = !layoutOpen }
+                onLayout = { layoutOpen = !layoutOpen },
+                onTrash = onOpenTrash
             )
         }
 

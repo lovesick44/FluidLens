@@ -145,14 +145,14 @@ fun TopLayoutSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                .padding(start = 10.dp, end = 10.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LayoutChip("Grid", !listMode, spec, backdrop, contentAverage) { onMode(false) }
@@ -161,7 +161,7 @@ fun TopLayoutSheet(
                     LayoutChip(if (n == 1) "1 col" else n.toString() + " cols", columns == n, spec, backdrop, contentAverage) { onColumns(n) }
                 }
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             GlassIconButton(
                 onClick = onClose,
                 spec = spec,
@@ -184,20 +184,20 @@ private fun LayoutChip(
 ) {
     val colors = LocalFluidColors.current
     LiquidSurface(
-        modifier = Modifier.height(46.dp),
-        radius = 23.dp,
+        modifier = Modifier.height(40.dp),
+        radius = 20.dp,
         spec = spec,
         backdrop = backdrop,
         contentAverage = contentAverage,
         castShadow = false,
         onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 15.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp)
     ) {
         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = (if (selected) "\u2713 " else "") + label,
                 color = colors.ink,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
                 softWrap = false
