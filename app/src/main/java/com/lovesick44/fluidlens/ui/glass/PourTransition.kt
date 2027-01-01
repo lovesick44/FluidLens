@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.lovesick44.fluidlens.theme.FluidMotion
 
@@ -109,13 +110,13 @@ fun <S> PourAnimatedContent(
             (
                 fadeIn(spring) +
                     slideInVertically(
-                        animationSpec = spring,
+                        animationSpec = FluidMotion.standard<IntOffset>(),
                         initialOffsetY = { h -> slideDistance(h) }
                     )
                 ) togetherWith (
                 fadeOut(spring) +
                     slideOutVertically(
-                        animationSpec = spring,
+                        animationSpec = FluidMotion.standard<IntOffset>(),
                         targetOffsetY = { h -> -slideDistance(h) / 2 }
                     )
                 )
