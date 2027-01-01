@@ -298,7 +298,8 @@ fun VideosScreen(
             SelectionTopBar(
                 count = selected.size,
                 actions = listOf(
-                    SelectionAction("All", active = allSelected, icon = SelectionIcon.SELECT_ALL) {                        if (allSelected) {
+                    SelectionAction("All", active = allSelected, icon = SelectionIcon.SELECT_ALL) {
+                        if (allSelected) {
                             selected.clear()
                         } else {
                             shown.forEach { if (!selected.contains(it.id)) selected.add(it.id) }
@@ -601,7 +602,8 @@ fun VideoPlayerScreen(
             }
             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
         }
-    }    val textureView = remember(context) { TextureView(context) }
+    }
+    val textureView = remember(context) { TextureView(context) }
     DisposableEffect(textureView) {
         textureView.surfaceTextureListener = surfaceListener
         onDispose {
@@ -900,7 +902,8 @@ fun VideoPlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .displayCutoutPadding()                    .padding(start = 10.dp, end = 14.dp, top = 6.dp),
+                    .displayCutoutPadding()
+                    .padding(start = 10.dp, end = 14.dp, top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RoundGlyphButton(
