@@ -52,6 +52,10 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
+import com.lovesick44.fluidlens.ui.glass.drawMergeGlyph
+import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
+import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
@@ -112,7 +116,7 @@ fun AlbumsScreen(
             contentPadding = PaddingValues(
                 start = 14.dp,
                 end = 14.dp,
-                top = if (selecting) topInset + 44.dp else topInset,
+                top = topInset,
                 bottom = bottomInset
             ),
             modifier = Modifier.fillMaxSize()
@@ -267,10 +271,30 @@ fun AlbumsScreen(
         }
 
         // Top bar: title pill + search / gear icon pills. While selecting, swaps to the
-        // "N selected" pill and the action strip (Select all / Merge / Move / Copy).
+        // cancel-count pill plus floating round glyph buttons (all / merge / move / copy).
         if (selecting) {
+            val ids = albums.map { it.name.hashCode() }
+            val allSelected = ids.isNotEmpty() && ids.all { selected.contains(it) }
+            val actions = ArrayList<SelectionAction>()
+            actions += SelectionAction({ tint, sw -> drawSelectAllGlyph(tint, sw) }, active = allSelected) {
+                if (allSelected) {
+                    selected.clear()
+                } else {
+                    ids.forEach { if (!selected.contains(it)) selected.add(it) }
+                }
+            }
+            if (selected.size >= 2) {
+                actions += SelectionAction({ tint, sw -> drawMergeGlyph(tint, sw) }) { mergePrompt = true }
+            }
+            actions += SelectionAction({ tint, sw -> drawMoveGlyph(tint, sw) }) {
+                if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE
+            }
+            actions += SelectionAction({ tint, sw -> drawCopyGlyph(tint, sw) }) {
+                if (selected.isNotEmpty()) sheetMode = TransferMode.COPY
+            }
             SelectionTopBar(
                 count = selected.size,
+                actions = actions,
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = libraryAvg,
@@ -279,30 +303,6 @@ fun AlbumsScreen(
                     selected.clear()
                     dragId = null
                 }
-            )
-            val ids = albums.map { it.name.hashCode() }
-            val allSelected = ids.isNotEmpty() && ids.all { selected.contains(it) }
-            val actions = ArrayList<Pair<String, () -> Unit>>()
-            actions += (if (allSelected) "Clear all" else "Select all") to {
-                if (allSelected) {
-                    selected.clear()
-                } else {
-                    ids.forEach { if (!selected.contains(it)) selected.add(it) }
-                }
-            }
-            if (selected.size >= 2) {
-                actions += "Merge" to { mergePrompt = true }
-            }
-            actions += "Move" to { if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE }
-            actions += "Copy" to { if (selected.isNotEmpty()) sheetMode = TransferMode.COPY }
-            SelectionActionStrip(
-                actions = actions,
-                spec = spec,
-                backdrop = backdrop,
-                contentAverage = libraryAvg,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = topInset - 6.dp)
             )
         } else {
             ScreenTopBar(
@@ -406,10 +406,9 @@ fun AlbumsScreen(
             val chosen = albums.filter { selected.contains(it.name.hashCode()) }
             val defaultName = if (chosen.size >= 2) chosen.take(2).joinToString(" + ") { it.name } else "Merged"
             TextPromptSheet(
-                title = "Merge " + chosen.size + " folders",
-                body = "Every file in the selected folders moves into one folder on disk and the emptied folders are removed. Give the merged folder a name.",
+                glyph = { tint, sw -> drawMergeGlyph(tint, sw) },
+                title = "Merge " + chosen.size,
                 initial = defaultName,
-                confirmLabel = "Merge",
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = libraryAvg,

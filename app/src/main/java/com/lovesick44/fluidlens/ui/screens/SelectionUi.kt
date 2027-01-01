@@ -42,9 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lovesick44.fluidlens.data.FolderOption
@@ -56,6 +58,10 @@ import com.lovesick44.fluidlens.ui.glass.GlassIconButton
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.drawCheckGlyph
 import com.lovesick44.fluidlens.ui.glass.drawCloseGlyph
+import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
+import com.lovesick44.fluidlens.ui.glass.drawLockGlyph
+import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
+import com.lovesick44.fluidlens.ui.glass.drawPlusGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSearchGlyph
 import kotlinx.coroutines.launch
 
@@ -63,12 +69,58 @@ import kotlinx.coroutines.launch
 enum class TransferMode { MOVE, COPY }
 
 /**
- * Replaces [com.lovesick44.fluidlens.ui.glass.ScreenTopBar] while items are selected: one glass
- * pill with a cross glyph and the selection count; tapping it clears the selection.
+ * One floating round button in [SelectionTopBar]: a drawn glyph, its tap handler, and whether it
+ * reads as "on" (full ink) instead of idle (softer ink).
+ */
+class SelectionAction(
+    val glyph: DrawScope.(Color, Float) -> Unit,
+    val active: Boolean = false,
+    val onClick: () -> Unit
+)
+
+/**
+ * Round floating glass button with a single drawn glyph and no text label. Used for selection
+ * actions, sheet controls, the slideshow toggle and the player's playlist buttons.
+ */
+@Composable
+fun RoundGlyphButton(
+    spec: GlassSpec,
+    backdrop: BackdropDraw?,
+    contentAverage: Color,
+    glyph: DrawScope.(Color, Float) -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 46.dp,
+    active: Boolean = false
+) {
+    val colors = LocalFluidColors.current
+    val tint = if (active) colors.ink else colors.ink.copy(alpha = 0.72f)
+    LiquidSurface(
+        modifier = modifier.size(size),
+        radius = size / 2,
+        spec = spec,
+        backdrop = backdrop,
+        contentAverage = contentAverage,
+        castShadow = false,
+        onClick = onClick
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(size * 0.44f)) {
+                glyph(tint, this.size.width * 0.095f)
+            }
+        }
+    }
+}
+
+/**
+ * Replaces [com.lovesick44.fluidlens.ui.glass.ScreenTopBar] while items are selected: a small
+ * glass pill on the left with a cross glyph and the count (tap to clear the selection), then
+ * floating round glyph-only buttons on the right. No text labels, so the gallery stays visible.
  */
 @Composable
 fun SelectionTopBar(
     count: Int,
+    actions: List<SelectionAction>,
     spec: GlassSpec,
     backdrop: BackdropDraw?,
     contentAverage: Color,
@@ -81,6 +133,7 @@ fun SelectionTopBar(
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(start = 14.dp, end = 14.dp, top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         LiquidSurface(
@@ -89,69 +142,35 @@ fun SelectionTopBar(
             spec = spec,
             backdrop = backdrop,
             contentAverage = contentAverage,
+            castShadow = false,
             onClick = onCancel,
-            contentPadding = PaddingValues(horizontal = 16.dp)
+            contentPadding = PaddingValues(horizontal = 15.dp)
         ) {
             Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                Canvas(Modifier.size(15.dp)) {
+                Canvas(Modifier.size(13.dp)) {
                     drawCloseGlyph(colors.ink, 2.dp.toPx())
                 }
-                Spacer(Modifier.width(9.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = count.toString() + " selected",
+                    text = count.toString(),
                     color = colors.ink,
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false
                 )
             }
         }
-    }
-}
-
-/** A horizontally scrolling strip of glass action pills (All, Move, Copy, Merge...) under the top bar. */
-@Composable
-fun SelectionActionStrip(
-    actions: List<Pair<String, () -> Unit>>,
-    spec: GlassSpec,
-    backdrop: BackdropDraw?,
-    contentAverage: Color,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalFluidColors.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+        Spacer(Modifier.weight(1f))
         actions.forEach { action ->
-            val label = action.first
-            val run = action.second
-            LiquidSurface(
-                modifier = Modifier.height(42.dp),
-                radius = 21.dp,
+            RoundGlyphButton(
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = contentAverage,
-                castShadow = false,
-                onClick = run,
-                contentPadding = PaddingValues(horizontal = 16.dp)
-            ) {
-                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = label,
-                        color = colors.ink,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
+                glyph = action.glyph,
+                onClick = action.onClick,
+                active = action.active
+            )
         }
     }
 }
@@ -233,9 +252,6 @@ fun DestinationSheet(
             it.name.lowercase().contains(t) || it.path.lowercase().contains(t)
         }
     }
-    val verb = if (mode == TransferMode.MOVE) "Move" else "Copy"
-    val itemWord = if (count == 1) "item" else "items"
-
     Box(Modifier.fillMaxSize()) {
         SheetScrim(onDismiss)
         Column(
@@ -262,8 +278,13 @@ fun DestinationSheet(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Canvas(Modifier.size(20.dp)) {
+                            val sw = this.size.width * 0.095f
+                            if (mode == TransferMode.MOVE) drawMoveGlyph(colors.ink, sw) else drawCopyGlyph(colors.ink, sw)
+                        }
+                        Spacer(Modifier.width(10.dp))
                         Text(
-                            text = verb + " " + count + " " + itemWord + " to...",
+                            text = count.toString(),
                             color = colors.ink,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
@@ -282,104 +303,93 @@ fun DestinationSheet(
 
                     if (!allFilesGranted) {
                         Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "Copy, move and merge write real files on disk. Turn on All files access so FluidLens can write into your folders.",
-                            color = colors.inkSoft,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        LiquidSurface(
-                            modifier = Modifier.height(40.dp),
-                            radius = 20.dp,
-                            spec = spec,
-                            backdrop = backdrop,
-                            contentAverage = contentAverage,
-                            castShadow = false,
-                            onClick = onRequestAllFiles,
-                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Allow all files access",
-                                    color = colors.ink,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            Text(
+                                text = "Turn on All files access so FluidLens can write into your folders.",
+                                color = colors.inkSoft,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            RoundGlyphButton(
+                                spec = spec,
+                                backdrop = backdrop,
+                                contentAverage = contentAverage,
+                                size = 44.dp,
+                                glyph = { tint, sw -> drawLockGlyph(tint, sw) },
+                                onClick = onRequestAllFiles
+                            )
                         }
                     }
 
                     Spacer(Modifier.height(12.dp))
-                    // Search capsule over the folder list.
-                    LiquidSurface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp),
-                        radius = 23.dp,
-                        spec = spec,
-                        backdrop = backdrop,
-                        contentAverage = contentAverage,
-                        castShadow = false,
-                        contentPadding = PaddingValues(horizontal = 16.dp)
-                    ) {
-                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                            Canvas(Modifier.size(16.dp)) {
-                                drawSearchGlyph(colors.ink.copy(alpha = 0.65f), 1.8.dp.toPx())
-                            }
-                            Spacer(Modifier.width(9.dp))
-                            Box(Modifier.weight(1f)) {
-                                if (query.isEmpty()) {
-                                    Text(
-                                        text = "Search folders",
-                                        color = colors.inkSoft,
-                                        fontSize = 14.sp,
-                                        maxLines = 1
-                                    )
-                                }
-                                BasicTextField(
-                                    value = query,
-                                    onValueChange = { query = it },
-                                    singleLine = true,
-                                    textStyle = TextStyle(
-                                        color = colors.ink,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium
-                                    ),
-                                    cursorBrush = SolidColor(colors.ink),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-                    // New folder under Pictures, inline.
-                    if (!creating) {
+                    // Search capsule over the folder list, with a round "+" button for a new folder.
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         LiquidSurface(
-                            modifier = Modifier.height(42.dp),
-                            radius = 21.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                            radius = 23.dp,
                             spec = spec,
                             backdrop = backdrop,
                             contentAverage = contentAverage,
                             castShadow = false,
-                            onClick = { creating = true },
                             contentPadding = PaddingValues(horizontal = 16.dp)
                         ) {
-                            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "+ New folder under Pictures",
-                                    color = colors.ink,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                                Canvas(Modifier.size(16.dp)) {
+                                    drawSearchGlyph(colors.ink.copy(alpha = 0.65f), 1.8.dp.toPx())
+                                }
+                                Spacer(Modifier.width(9.dp))
+                                Box(Modifier.weight(1f)) {
+                                    if (query.isEmpty()) {
+                                        Text(
+                                            text = "Search folders",
+                                            color = colors.inkSoft,
+                                            fontSize = 14.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = query,
+                                        onValueChange = { query = it },
+                                        singleLine = true,
+                                        textStyle = TextStyle(
+                                            color = colors.ink,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        cursorBrush = SolidColor(colors.ink),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             }
                         }
-                    } else {
+                        Spacer(Modifier.width(8.dp))
+                        RoundGlyphButton(
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = contentAverage,
+                            active = creating,
+                            glyph = { tint, sw -> drawPlusGlyph(tint, sw) },
+                            onClick = {
+                                if (creating) {
+                                    creating = false
+                                    newName = ""
+                                } else {
+                                    creating = true
+                                }
+                            }
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    // New folder under Pictures, inline: name field with round tick / cross buttons.
+                    if (creating) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             LiquidSurface(
                                 modifier = Modifier.weight(1f).height(46.dp),
@@ -414,13 +424,12 @@ fun DestinationSheet(
                                 }
                             }
                             Spacer(Modifier.width(8.dp))
-                            LiquidSurface(
-                                modifier = Modifier.height(46.dp),
-                                radius = 23.dp,
+                            RoundGlyphButton(
                                 spec = spec,
                                 backdrop = backdrop,
                                 contentAverage = contentAverage,
-                                castShadow = false,
+                                active = newName.isNotBlank() && !busy,
+                                glyph = { tint, sw -> drawCheckGlyph(tint, sw) },
                                 onClick = {
                                     if (newName.isNotBlank() && !busy) {
                                         busy = true
@@ -437,28 +446,15 @@ fun DestinationSheet(
                                             }
                                         }
                                     }
-                                },
-                                contentPadding = PaddingValues(horizontal = 16.dp)
-                            ) {
-                                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "Create",
-                                        color = colors.ink,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
                                 }
-                            }
+                            )
                             Spacer(Modifier.width(8.dp))
-                            GlassIconButton(
-                                onClick = { creating = false; newName = "" },
-                                size = 38.dp,
+                            RoundGlyphButton(
                                 spec = spec,
                                 backdrop = backdrop,
                                 contentAverage = contentAverage,
-                                glyph = { tint, sw -> drawCloseGlyph(tint, sw) }
+                                glyph = { tint, sw -> drawCloseGlyph(tint, sw) },
+                                onClick = { creating = false; newName = "" }
                             )
                         }
                     }
@@ -525,13 +521,15 @@ fun DestinationSheet(
     }
 }
 
-/** Small glass prompt sheet with one text field (used for the merge folder name). */
+/**
+ * Small glass prompt sheet with one text field (used for the merge folder name): a glyph and a
+ * short title, the name capsule, then two floating round buttons (cross = cancel, tick = go).
+ */
 @Composable
 fun TextPromptSheet(
+    glyph: DrawScope.(Color, Float) -> Unit,
     title: String,
-    body: String,
     initial: String,
-    confirmLabel: String,
     spec: GlassSpec,
     backdrop: BackdropDraw?,
     contentAverage: Color,
@@ -566,6 +564,10 @@ fun TextPromptSheet(
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Canvas(Modifier.size(20.dp)) {
+                            glyph(colors.ink, this.size.width * 0.095f)
+                        }
+                        Spacer(Modifier.width(10.dp))
                         Text(
                             text = title,
                             color = colors.ink,
@@ -583,8 +585,6 @@ fun TextPromptSheet(
                             glyph = { tint, sw -> drawCloseGlyph(tint, sw) }
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(text = body, color = colors.inkSoft, fontSize = 12.sp, lineHeight = 17.sp)
                     Spacer(Modifier.height(14.dp))
                     LiquidSurface(
                         modifier = Modifier.fillMaxWidth().height(50.dp),
@@ -611,47 +611,27 @@ fun TextPromptSheet(
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LiquidSurface(
-                            modifier = Modifier.weight(1f).height(48.dp),
-                            radius = 24.dp,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RoundGlyphButton(
                             spec = spec,
                             backdrop = backdrop,
                             contentAverage = contentAverage,
-                            castShadow = false,
-                            onClick = onDismiss,
-                            contentPadding = PaddingValues(horizontal = 18.dp)
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "Cancel",
-                                    color = colors.ink,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        LiquidSurface(
-                            modifier = Modifier.weight(1f).height(48.dp),
-                            radius = 24.dp,
+                            size = 48.dp,
+                            glyph = { tint, sw -> drawCloseGlyph(tint, sw) },
+                            onClick = onDismiss
+                        )
+                        RoundGlyphButton(
                             spec = spec,
                             backdrop = backdrop,
                             contentAverage = contentAverage,
-                            castShadow = false,
-                            onClick = { onConfirm(text) },
-                            contentPadding = PaddingValues(horizontal = 18.dp)
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = confirmLabel,
-                                    color = colors.ink,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
+                            size = 48.dp,
+                            glyph = { tint, sw -> drawCheckGlyph(tint, sw) },
+                            onClick = { onConfirm(text) }
+                        )
                     }
                 }
             }

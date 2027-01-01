@@ -66,8 +66,15 @@ import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.VideoPoster
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
+import com.lovesick44.fluidlens.ui.glass.drawBackGlyph
+import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
+import com.lovesick44.fluidlens.ui.glass.drawForwardGlyph
+import com.lovesick44.fluidlens.ui.glass.drawLoopGlyph
+import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
+import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
+import com.lovesick44.fluidlens.ui.glass.drawSkipNextGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
@@ -113,7 +120,7 @@ fun VideosScreen(
             contentPadding = PaddingValues(
                 start = 14.dp,
                 end = 14.dp,
-                top = if (selecting) topInset + 44.dp else topInset,
+                top = topInset,
                 bottom = bottomInset
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -259,33 +266,29 @@ fun VideosScreen(
         }
 
         if (selecting) {
+            val allSelected = videos.isNotEmpty() && videos.all { selected.contains(it.id) }
             SelectionTopBar(
                 count = selected.size,
-                spec = spec,
-                backdrop = backdrop,
-                contentAverage = barAvg,
-                modifier = Modifier.align(Alignment.TopCenter),
-                onCancel = { selected.clear() }
-            )
-            val allSelected = videos.isNotEmpty() && videos.all { selected.contains(it.id) }
-            SelectionActionStrip(
                 actions = listOf(
-                    (if (allSelected) "Clear all" else "Select all") to {
+                    SelectionAction({ tint, sw -> drawSelectAllGlyph(tint, sw) }, active = allSelected) {
                         if (allSelected) {
                             selected.clear()
                         } else {
                             videos.forEach { if (!selected.contains(it.id)) selected.add(it.id) }
                         }
                     },
-                    "Move" to { if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE },
-                    "Copy" to { if (selected.isNotEmpty()) sheetMode = TransferMode.COPY }
+                    SelectionAction({ tint, sw -> drawMoveGlyph(tint, sw) }) {
+                        if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE
+                    },
+                    SelectionAction({ tint, sw -> drawCopyGlyph(tint, sw) }) {
+                        if (selected.isNotEmpty()) sheetMode = TransferMode.COPY
+                    }
                 ),
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = barAvg,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = topInset - 6.dp)
+                modifier = Modifier.align(Alignment.TopCenter),
+                onCancel = { selected.clear() }
             )
         } else {
             ScreenTopBar(
@@ -326,10 +329,10 @@ fun VideosScreen(
 }
 
 /** Loop behaviour of the video playlist: play once, loop the whole playlist, or loop one clip. */
-private enum class LoopMode(val label: String) {
-    OFF("Off"),
-    ALL("All"),
-    ONE("One");
+private enum class LoopMode {
+    OFF,
+    ALL,
+    ONE;
 
     fun next(): LoopMode = when (this) {
         OFF -> ALL
@@ -555,18 +558,17 @@ fun VideoPlayerScreen(
                 .padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Floating round glyph buttons: previous / next / loop / auto-next (no text labels).
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PlayerPill(
-                    label = "‹ Prev",
+                RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = avg,
+                    glyph = { tint, sw -> drawBackGlyph(tint, sw) },
                     onClick = {
                         if (items.isNotEmpty()) {
                             playing = true
@@ -574,11 +576,11 @@ fun VideoPlayerScreen(
                         }
                     }
                 )
-                PlayerPill(
-                    label = "Next ›",
+                RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = avg,
+                    glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
                     onClick = {
                         if (items.isNotEmpty()) {
                             playing = true
@@ -586,18 +588,20 @@ fun VideoPlayerScreen(
                         }
                     }
                 )
-                PlayerPill(
-                    label = "Loop: " + loopMode.label,
+                RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = avg,
+                    active = loopMode != LoopMode.OFF,
+                    glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
                     onClick = { loopMode = loopMode.next() }
                 )
-                PlayerPill(
-                    label = "Next: " + if (autoNext) "On" else "Off",
+                RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = avg,
+                    active = autoNext,
+                    glyph = { tint, sw -> drawSkipNextGlyph(tint, sw) },
                     onClick = { autoNext = !autoNext }
                 )
             }
@@ -668,35 +672,3 @@ fun VideoPlayerScreen(
     }
 }
 
-/** Small glass pill used for the player's Prev / Next / Loop / Auto-next controls. */
-@Composable
-private fun PlayerPill(
-    label: String,
-    spec: GlassSpec,
-    backdrop: BackdropDraw?,
-    contentAverage: Color,
-    onClick: () -> Unit
-) {
-    val colors = LocalFluidColors.current
-    LiquidSurface(
-        modifier = Modifier.height(40.dp),
-        radius = 20.dp,
-        spec = spec,
-        backdrop = backdrop,
-        contentAverage = contentAverage,
-        castShadow = false,
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 14.dp)
-    ) {
-        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = label,
-                color = colors.ink,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-    }
-}

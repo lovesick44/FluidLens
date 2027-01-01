@@ -102,14 +102,15 @@ step "media videos indexed: ${vindexed:-0}"
 
 crash=0
 
-# ---- Real file operations: copy, move, merge (selection bar -> action strip -> sheets) ----
-# Long-press the first Pics tile to select it, then Copy (action strip is the second pill row).
+# ---- Real file operations: copy, move, merge (selection bar -> round glyph buttons -> sheets) ----
+# Long-press the first Pics tile to select it, then Copy (right-most round button in the top bar).
 launch pics
 timeout 30 adb shell input swipe $((SW * 16 / 100)) $((SH * 22 / 100)) $((SW * 16 / 100)) $((SH * 22 / 100)) 1200 >/dev/null 2>&1
 sleep 2
 shot pics-select
-# Action strip: Select all | Move | Copy  (Copy pill centre ~54% across, ~17% down).
-timeout 30 adb shell input tap $((SW * 54 / 100)) $((SH * 17 / 100)) >/dev/null 2>&1
+# Selection top bar, right to left: Copy (~91% across), Move (~78%), Select all (~65%); all on the
+# same row as the cancel-count pill, ~8% down.
+timeout 30 adb shell input tap $((SW * 91 / 100)) $((SH * 8 / 100)) >/dev/null 2>&1
 sleep 2
 shot pics-dest
 # First destination folder row ("Movies", sorted first) sits ~42% down the screen (the sheet
@@ -121,11 +122,11 @@ sleep 3
 step "images after copy: $(timeout 20 adb shell content query --uri content://media/external/images/media --projection _data 2>/dev/null | grep -c 'Row:')"
 alive pics
 
-# Move: select the first tile again, Move pill (~37% across), same first destination row.
+# Move: select the first tile again, Move button (~78% across, ~8% down), same first destination row.
 launch pics
 timeout 30 adb shell input swipe $((SW * 16 / 100)) $((SH * 22 / 100)) $((SW * 16 / 100)) $((SH * 22 / 100)) 1200 >/dev/null 2>&1
 sleep 2
-timeout 30 adb shell input tap $((SW * 37 / 100)) $((SH * 17 / 100)) >/dev/null 2>&1
+timeout 30 adb shell input tap $((SW * 78 / 100)) $((SH * 8 / 100)) >/dev/null 2>&1
 sleep 2
 shot pics-move-dest
 timeout 30 adb shell input tap $((SW * 50 / 100)) $((SH * 42 / 100)) >/dev/null 2>&1
@@ -135,18 +136,19 @@ step "images after move: $(timeout 20 adb shell content query --uri content://me
 logs pics-ops
 alive pics
 
-# Merge: two albums selected (long-press first card 1 of 4, tap the second card), Merge pill (~38%),
-# confirm the prompt with the default name (right-hand Merge pill, ~72% across, ~74% down).
+# Merge: two albums selected (long-press first card 1 of 4, tap the second card); with 4 actions the
+# buttons right to left are Copy (~91%), Move (~78%), Merge (~65%), Select all (~52%), all ~8% down.
+# Confirm the prompt with the default name (round tick button, ~87% across, ~74% down).
 launch albums
 timeout 30 adb shell input swipe $((SW * 26 / 100)) $((SH * 30 / 100)) $((SW * 26 / 100)) $((SH * 30 / 100)) 1200 >/dev/null 2>&1
 sleep 2
 timeout 30 adb shell input tap $((SW * 74 / 100)) $((SH * 30 / 100)) >/dev/null 2>&1
 sleep 2
 shot albums-select
-timeout 30 adb shell input tap $((SW * 38 / 100)) $((SH * 17 / 100)) >/dev/null 2>&1
+timeout 30 adb shell input tap $((SW * 65 / 100)) $((SH * 8 / 100)) >/dev/null 2>&1
 sleep 2
 shot albums-merge-prompt
-timeout 30 adb shell input tap $((SW * 72 / 100)) $((SH * 74 / 100)) >/dev/null 2>&1
+timeout 30 adb shell input tap $((SW * 87 / 100)) $((SH * 74 / 100)) >/dev/null 2>&1
 sleep 3
 shot albums-merged
 sleep 2

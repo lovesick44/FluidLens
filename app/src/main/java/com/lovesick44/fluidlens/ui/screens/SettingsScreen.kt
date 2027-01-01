@@ -33,6 +33,7 @@ import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
+import com.lovesick44.fluidlens.ui.glass.drawLockGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 
@@ -191,25 +192,20 @@ fun SettingsScreen(
                     )
                     if (!allFilesGranted) {
                         Spacer(Modifier.height(14.dp))
-                        LiquidSurface(
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            radius = 24.dp,
-                            spec = spec,
-                            backdrop = backdrop,
-                            contentAverage = colors.rimBase,
-                            castShadow = false,
-                            onClick = onRequestAllFiles,
-                            contentPadding = PaddingValues(horizontal = 18.dp)
+                        // Round floating lock button: opens the All files access system screen.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(Modifier.fillMaxSize()) {
-                                Text(
-                                    text = "Allow all files access",
-                                    color = colors.ink,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.align(Alignment.CenterStart)
-                                )
-                            }
+                            Spacer(Modifier.weight(1f))
+                            RoundGlyphButton(
+                                spec = spec,
+                                backdrop = backdrop,
+                                contentAverage = colors.rimBase,
+                                glyph = { tint, sw -> drawLockGlyph(tint, sw) },
+                                onClick = onRequestAllFiles,
+                                size = 48.dp
+                            )
                         }
                     }
                 }

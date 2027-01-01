@@ -68,6 +68,9 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
+import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
+import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
@@ -159,7 +162,7 @@ fun TimelineScreen(
             contentPadding = PaddingValues(
                 start = 12.dp,
                 end = 42.dp,
-                top = if (selecting) topInset + 44.dp else topInset,
+                top = topInset,
                 bottom = bottomInset
             ),
             modifier = Modifier.fillMaxSize()
@@ -240,20 +243,13 @@ fun TimelineScreen(
         }
 
         // Top bar: month title pill + filter / search / gear icon pills. While selecting, the
-        // bar swaps to a "N selected" pill and an action strip (Select all / Move / Copy).
+        // bar swaps to the cancel-count pill plus floating round glyph buttons (all / move / copy).
         if (selecting) {
+            val allSelected = filtered.isNotEmpty() && filtered.all { selected.contains(it.id) }
             SelectionTopBar(
                 count = selected.size,
-                spec = spec,
-                backdrop = backdrop,
-                contentAverage = barAvg,
-                modifier = Modifier.align(Alignment.TopCenter),
-                onCancel = { selected.clear() }
-            )
-            val allSelected = filtered.isNotEmpty() && filtered.all { selected.contains(it.id) }
-            SelectionActionStrip(
                 actions = listOf(
-                    (if (allSelected) "Clear all" else "Select all") to {
+                    SelectionAction({ tint, sw -> drawSelectAllGlyph(tint, sw) }, active = allSelected) {
                         if (allSelected) {
                             val visibleIds = filtered.map { it.id }.toSet()
                             selected.removeAll { it in visibleIds }
@@ -261,15 +257,18 @@ fun TimelineScreen(
                             filtered.forEach { if (!selected.contains(it.id)) selected.add(it.id) }
                         }
                     },
-                    "Move" to { if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE },
-                    "Copy" to { if (selected.isNotEmpty()) sheetMode = TransferMode.COPY }
+                    SelectionAction({ tint, sw -> drawMoveGlyph(tint, sw) }) {
+                        if (selected.isNotEmpty()) sheetMode = TransferMode.MOVE
+                    },
+                    SelectionAction({ tint, sw -> drawCopyGlyph(tint, sw) }) {
+                        if (selected.isNotEmpty()) sheetMode = TransferMode.COPY
+                    }
                 ),
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = barAvg,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = topInset - 6.dp)
+                modifier = Modifier.align(Alignment.TopCenter),
+                onCancel = { selected.clear() }
             )
         } else {
             ScreenTopBar(

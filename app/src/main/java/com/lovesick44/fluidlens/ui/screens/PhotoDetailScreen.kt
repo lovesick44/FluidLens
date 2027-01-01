@@ -56,6 +56,8 @@ import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.drawBackGlyph
+import com.lovesick44.fluidlens.ui.glass.drawForwardGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
@@ -241,57 +243,32 @@ fun PhotoDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LiquidSurface(
-                    modifier = Modifier.size(52.dp),
-                    radius = 26.dp,
+                RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = tone.average,
-                    castShadow = false,
-                    onClick = onPrev
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("‹", color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-                LiquidSurface(
-                    modifier = Modifier.height(56.dp),
-                    radius = 28.dp,
+                    glyph = { tint, sw -> drawBackGlyph(tint, sw) },
+                    onClick = onPrev,
+                    size = 52.dp
+                )
+                // Slideshow toggle: play glyph when off, pause glyph when running (full ink while on).
+                RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = tone.average,
-                    castShadow = false,
+                    glyph = { tint, sw -> if (slideshow) drawPauseGlyph(tint, sw) else drawPlayGlyph(tint, sw) },
                     onClick = { slideshow = !slideshow },
-                    contentPadding = PaddingValues(horizontal = 18.dp)
-                ) {
-                    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                        Canvas(Modifier.size(16.dp)) {
-                            if (slideshow) drawPauseGlyph(colors.ink, 1.8.dp.toPx()) else drawPlayGlyph(colors.ink, 1.8.dp.toPx())
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (slideshow) "Slideshow on" else "Slideshow",
-                            color = colors.ink,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-                LiquidSurface(
-                    modifier = Modifier.size(52.dp),
-                    radius = 26.dp,
+                    size = 56.dp,
+                    active = slideshow
+                )
+                RoundGlyphButton(
                     spec = spec,
                     backdrop = backdrop,
                     contentAverage = tone.average,
-                    castShadow = false,
-                    onClick = onNext
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("›", color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
+                    glyph = { tint, sw -> drawForwardGlyph(tint, sw) },
+                    onClick = onNext,
+                    size = 52.dp
+                )
             }
         }
 

@@ -207,6 +207,19 @@ fun DrawScope.drawBackGlyph(tint: Color, stroke: Float) {
     drawPath(path, tint, style = sw)
 }
 
+/** Forward chevron, mirror of [drawBackGlyph], used for the player's next and detail's next. */
+fun DrawScope.drawForwardGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val path = Path().apply {
+        moveTo(w * 0.40f, h * 0.18f)
+        lineTo(w * 0.70f, h * 0.50f)
+        lineTo(w * 0.40f, h * 0.82f)
+    }
+    drawPath(path, tint, style = sw)
+}
+
 fun DrawScope.drawCloseGlyph(tint: Color, stroke: Float) {
     val w = size.width
     val h = size.height
@@ -225,3 +238,171 @@ fun DrawScope.drawCheckGlyph(tint: Color, stroke: Float) {
     }
     drawPath(path, tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
+
+/** Select all: a bold check with a second lighter check peeking behind it. */
+fun DrawScope.drawSelectAllGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val back = Path().apply {
+        moveTo(w * 0.14f, h * 0.46f)
+        lineTo(w * 0.30f, h * 0.62f)
+        lineTo(w * 0.56f, h * 0.30f)
+    }
+    drawPath(back, tint.copy(alpha = 0.5f), style = sw)
+    val front = Path().apply {
+        moveTo(w * 0.32f, h * 0.62f)
+        lineTo(w * 0.52f, h * 0.80f)
+        lineTo(w * 0.90f, h * 0.30f)
+    }
+    drawPath(front, tint, style = sw)
+}
+
+/** Move: an arrow leaving a tray to the right. */
+fun DrawScope.drawMoveGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val tray = Path().apply {
+        moveTo(w * 0.34f, h * 0.14f)
+        lineTo(w * 0.12f, h * 0.14f)
+        lineTo(w * 0.12f, h * 0.86f)
+        lineTo(w * 0.34f, h * 0.86f)
+    }
+    drawPath(tray, tint.copy(alpha = 0.6f), style = sw)
+    drawLine(tint, Offset(w * 0.30f, h * 0.50f), Offset(w * 0.86f, h * 0.50f), strokeWidth = stroke, cap = StrokeCap.Round)
+    val head = Path().apply {
+        moveTo(w * 0.64f, h * 0.28f)
+        lineTo(w * 0.86f, h * 0.50f)
+        lineTo(w * 0.64f, h * 0.72f)
+    }
+    drawPath(head, tint, style = sw)
+}
+
+/** Copy: two overlapping rounded sheets, the front one solid, the one behind lighter. */
+fun DrawScope.drawCopyGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawRoundRect(
+        color = tint.copy(alpha = 0.5f),
+        topLeft = Offset(w * 0.32f, h * 0.08f),
+        size = Size(w * 0.58f, h * 0.58f),
+        cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
+        style = sw
+    )
+    drawRoundRect(
+        color = tint,
+        topLeft = Offset(w * 0.10f, h * 0.34f),
+        size = Size(w * 0.58f, h * 0.58f),
+        cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
+        style = sw
+    )
+}
+
+/** Merge: two streams join into one and flow down with an arrow head. */
+fun DrawScope.drawMergeGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val join = Path().apply {
+        moveTo(w * 0.16f, h * 0.10f)
+        lineTo(w * 0.50f, h * 0.52f)
+        lineTo(w * 0.84f, h * 0.10f)
+    }
+    drawPath(join, tint.copy(alpha = 0.6f), style = sw)
+    drawLine(tint, Offset(w * 0.50f, h * 0.52f), Offset(w * 0.50f, h * 0.88f), strokeWidth = stroke, cap = StrokeCap.Round)
+    val head = Path().apply {
+        moveTo(w * 0.34f, h * 0.72f)
+        lineTo(w * 0.50f, h * 0.88f)
+        lineTo(w * 0.66f, h * 0.72f)
+    }
+    drawPath(head, tint, style = sw)
+}
+
+/** Plus: used for "new folder". */
+fun DrawScope.drawPlusGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    drawLine(tint, Offset(w * 0.50f, h * 0.16f), Offset(w * 0.50f, h * 0.84f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.16f, h * 0.50f), Offset(w * 0.84f, h * 0.50f), strokeWidth = stroke, cap = StrokeCap.Round)
+}
+
+/** Lock: used for the all-files-access button. */
+fun DrawScope.drawLockGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val shackle = Path().apply {
+        moveTo(w * 0.30f, h * 0.44f)
+        lineTo(w * 0.30f, h * 0.30f)
+        cubicTo(w * 0.30f, h * 0.06f, w * 0.70f, h * 0.06f, w * 0.70f, h * 0.30f)
+        lineTo(w * 0.70f, h * 0.44f)
+    }
+    drawPath(shackle, tint, style = sw)
+    drawRoundRect(
+        color = tint,
+        topLeft = Offset(w * 0.16f, h * 0.44f),
+        size = Size(w * 0.68f, h * 0.46f),
+        cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+        style = sw
+    )
+    drawCircle(tint, radius = w * 0.07f, center = Offset(w * 0.50f, h * 0.67f))
+}
+
+/** Skip next: a filled triangle pointing at a bar (auto-next). */
+fun DrawScope.drawSkipNextGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val tri = Path().apply {
+        moveTo(w * 0.16f, h * 0.18f)
+        lineTo(w * 0.62f, h * 0.50f)
+        lineTo(w * 0.16f, h * 0.82f)
+        close()
+    }
+    drawPath(tri, tint)
+    drawLine(tint, Offset(w * 0.80f, h * 0.20f), Offset(w * 0.80f, h * 0.80f), strokeWidth = stroke * 2f, cap = StrokeCap.Round)
+}
+
+/** Loop: two circular arrows; [one] adds a centre dot so "loop one" reads differently. */
+fun DrawScope.drawLoopGlyph(tint: Color, stroke: Float, one: Boolean = false) {
+    val w = size.width
+    val h = size.height
+    val c = Offset(w * 0.50f, h * 0.52f)
+    val r = w * 0.34f
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    // top arc sweeping right, with arrow head at the right end
+    drawArc(
+        color = tint,
+        startAngle = 200f,
+        sweepAngle = 130f,
+        useCenter = false,
+        topLeft = Offset(c.x - r, c.y - r),
+        size = Size(r * 2f, r * 2f),
+        style = sw
+    )
+    val topHead = Path().apply {
+        moveTo(w * 0.90f, h * 0.34f)
+        lineTo(w * 0.88f, h * 0.62f)
+        lineTo(w * 0.64f, h * 0.48f)
+    }
+    drawPath(topHead, tint, style = sw)
+    // bottom arc sweeping back left, with arrow head at the left end
+    drawArc(
+        color = tint,
+        startAngle = 20f,
+        sweepAngle = 130f,
+        useCenter = false,
+        topLeft = Offset(c.x - r, c.y - r),
+        size = Size(r * 2f, r * 2f),
+        style = sw
+    )
+    val bottomHead = Path().apply {
+        moveTo(w * 0.10f, h * 0.70f)
+        lineTo(w * 0.12f, h * 0.42f)
+        lineTo(w * 0.36f, h * 0.56f)
+    }
+    drawPath(bottomHead, tint, style = sw)
+    if (one) drawCircle(tint, radius = w * 0.075f, center = Offset(w * 0.50f, h * 0.52f))
+}
+
