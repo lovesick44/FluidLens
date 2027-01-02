@@ -2,6 +2,7 @@ package com.lovesick44.fluidlens.ui.glass
 
 import android.net.Uri
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -13,10 +14,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.memory.MemoryCache
 import coil.request.ImageRequest
 import com.lovesick44.fluidlens.data.GalleryVideo
 import com.lovesick44.fluidlens.data.MediaThumb
@@ -89,28 +93,54 @@ fun GalleryImage(
  * Fast poster frame for a real device video: the same system thumbnail service as photo tiles
  * (no per-tile MediaMetadataRetriever decode), falling back to a video frame only when the
  * thumbnail service has nothing. [thumbPx] lets the full-screen player ask for a larger poster.
+ *
+ * [placeholder] paints a flat colour behind the poster while no bitmap is available; pass null
+ * to leave the area to whatever is behind it. [contentScale] lets the caller show the whole
+ * poster (Fit) or crop it to the box (Crop), so a poster has the same shape as the picture that
+ * replaces it.
+ *
+ * The thumbnail is drawn straight from Coil's memory cache when it is already there - the
+ * neighbouring page's poster when a page turns live, or the live page's shutter when it turns
+ * back into a neighbour - and the request also names that cache entry as its placeholder cache
+ * key. A page switch therefore shows the poster in its very first frame instead of an empty
+ * frame or a placeholder colour flash (the pattern Echoes Gallery uses; see
+ * THIRD_PARTY_NOTICES.md).
  */
 @Composable
 fun VideoPoster(
     video: GalleryVideo,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    placeholder: Color = Color(0xFFDCD4C8),
-    thumbPx: Int = TILE_THUMB_PX
+    placeholder: Color? = Color(0xFFDCD4C8),
+    thumbPx: Int = TILE_THUMB_PX,
+    contentScale: ContentScale = ContentScale.Crop
 ) {
     val context = LocalContext.current
     var failed by remember(video.id, thumbPx) { mutableStateOf(false) }
-    val request = remember(video.id, video.uri, context, thumbPx) {
+    val thumb = remember(video.uri, thumbPx) { MediaThumb(video.uri, thumbPx, video = true) }
+    val request = remember(thumb, context) {
         ImageRequest.Builder(context)
-            .data(MediaThumb(video.uri, thumbPx, video = true))
+            .data(thumb)
+            .placeholderMemoryCacheKey(MemoryCache.Key(thumb.cacheKey))
             .crossfade(false)
             .build()
     }
-    Box(modifier.background(placeholder)) {
+    // The bitmap if it is in memory right now: a poster that was on screen a moment ago is
+    // drawn in the same frame as the page switch, before AsyncImage has even started loading.
+    val cached = remember(thumb) { context.imageLoader.memoryCache?.get(MemoryCache.Key(thumb.cacheKey))?.bitmap }
+    Box(modifier.then(if (placeholder != null) Modifier.background(placeholder) else Modifier)) {
+        if (cached != null) {
+            Image(
+                bitmap = cached.asImageBitmap(),
+                contentDescription = null,
+                contentScale = contentScale,
+                modifier = Modifier.matchParentSize()
+            )
+        }
         AsyncImage(
             model = request,
             contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
+            contentScale = contentScale,
             onError = { failed = true },
             modifier = Modifier.matchParentSize()
         )

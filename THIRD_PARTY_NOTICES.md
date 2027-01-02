@@ -1,21 +1,36 @@
 # Third-party notices
 
-FluidLens includes code adapted from the MIT-licensed open-source project below.
+## AndroidX Media3 (ExoPlayer and media3-ui-compose)
 
-## gapless
+The video player runs on Google's Media3 ExoPlayer (`androidx.media3:media3-exoplayer`) and
+draws the picture with Media3's own Compose player view (`androidx.media3:media3-ui-compose`,
+`ContentFrame`). Both are Apache License 2.0 libraries used as ordinary Gradle dependencies;
+their source is not copied into this repository.
 
-Parts of the video player page (app/src/main/java/com/lovesick44/fluidlens/feature/videos/VideoPlayerScreen.kt,
-the fittedIn / fittedSize helpers and the way the player page composes and orders its TextureView
-with the ExoPlayer session) are adapted from the gapless library by 514sid:
+- Project: https://github.com/androidx/media
+- License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
 
-- Project: https://github.com/514sid/gapless
-- Files referenced: library/src/main/kotlin/io/screenly/labs/gapless/internal/Framing.kt
-  (fitted, fittedSize, contentBox) and internal/video/DualVideoPlayer.kt (VideoView: AndroidView
-  wrapper with MATCH_PARENT layout parameters, and the ordering of view creation before playback)
+## Echoes Gallery (eikon-gallery)
+
+The way the player page is put together in
+app/src/main/java/com/lovesick44/fluidlens/feature/videos/VideoPlayerScreen.kt follows the
+MIT-licensed Echoes Gallery by Lwb89dev:
+
+- one ExoPlayer session owned by the page on screen and released with it;
+- Media3's `ContentFrame` with a texture surface, the clip's `ContentScale` and a thumbnail
+  as its shutter;
+- neighbouring pages showing only their thumbnail;
+- asking Coil for the already-cached thumbnail as the placeholder so a page switch draws the
+  poster in its very first frame (VideoPoster in
+  app/src/main/java/com/lovesick44/fluidlens/ui/glass/GalleryImage.kt).
+
+- Project: https://github.com/Lwb89dev/eikon-gallery
+- Files referenced: app/src/main/java/app/eikon/gallery/feature/viewer/VideoPage.kt and
+  app/src/main/java/app/eikon/gallery/core/image/MediaThumbnail.kt
 
 MIT License
 
-Copyright (c) 2026 514sid
+Copyright (c) 2026 eikon contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -34,3 +49,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Also studied (no code included)
+
+Two more MIT-licensed gallery apps were read as references for how their video viewers work;
+no code from them is included in FluidLens:
+
+- Hashiry Gallery, https://github.com/hashierholmes/Hashiry-Gallery - MIT, Copyright (c) 2026
+  Hashier Holmes
+- Literal Gallery, https://github.com/256x/gallery - MIT, Copyright (c) 2026 256x

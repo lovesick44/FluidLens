@@ -105,10 +105,13 @@ dependencies {
     implementation("com.caverock:androidsvg-aar:1.4")
     // ExoPlayer (AndroidX Media3): the video player engine. Google's player, using the phone's
     // own hardware decoders for the usual gallery formats (MP4, MKV, WebM ...) and reading
-    // embedded subtitles plus sidecar .srt / .vtt / .ass / .ssa files. No media3-ui: the player
-    // screen draws its controls and subtitles in Compose. 1.5.1 supports compileSdk 35 and
-    // minSdk 21+, so it fits this project as-is.
-    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    // embedded subtitles plus sidecar .srt / .vtt / .ass / .ssa files. media3-ui-compose is
+    // Media3's own Compose player view (ContentFrame): it attaches the player surface and
+    // scales the picture with ContentScale. The player screen still draws its controls and
+    // subtitles in Compose itself. 1.9.0 supports compileSdk 35, minSdk 21+ and the Compose
+    // BOM 2024.12.01 used here, so it fits this project as-is (1.10.x needs compileSdk 36).
+    implementation("androidx.media3:media3-exoplayer:1.9.0")
+    implementation("androidx.media3:media3-ui-compose:1.9.0")
     implementation("androidx.palette:palette:1.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")

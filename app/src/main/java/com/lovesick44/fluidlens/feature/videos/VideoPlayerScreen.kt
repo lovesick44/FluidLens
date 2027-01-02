@@ -3,15 +3,13 @@
 package com.lovesick44.fluidlens.feature.videos
 
 import android.content.Context
-import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.provider.Settings
-import android.view.TextureView
-import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -35,11 +33,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
@@ -74,9 +75,10 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -85,11 +87,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes as Media3AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -100,7 +100,10 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.compose.ContentFrame
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryVideo
 import com.lovesick44.fluidlens.data.Prefs
@@ -234,9 +237,11 @@ private fun applyWindowBrightness(context: Context, value: Float) {
  * hardware decoders and handles embedded subtitles plus same-name sidecar files. Every call is
  * wrapped: a player that has already gone away never crashes the screen.
  *
- * ExoPlayer stretches each decoded frame over whatever bounds its TextureView has, so this class
- * never deals in aspect ratios: the page shapes the TextureView like the picture and ExoPlayer
- * simply fills it, which keeps the picture undistorted in every aspect mode and in PiP.
+ * The picture is drawn by Media3's own Compose player view (ContentFrame), which sizes the
+ * player surface to the clip's real shape inside whatever frame the page gives it and keeps a
+ * poster shutter over it until the first frame arrives. This class never deals in aspect
+ * ratios: the page shapes the frame and the player view fills it without stretching, in every
+ * aspect mode and in PiP.
  */
 private class VideoSession(context: Context, private val clip: GalleryVideo) {
     /**
@@ -461,10 +466,10 @@ private class VideoSession(context: Context, private val clip: GalleryVideo) {
  * moving page mid-slide and rapid swipes always land) and the clip on screen plays through
  * ExoPlayer, which uses the phone's own hardware decoders for the common gallery formats (MP4,
  * MKV, WebM and the rest of what the phone can play), reads embedded subtitles and same-name
- * sidecar files (.srt / .vtt / .ass / .ssa), and keeps the picture unstretched: each active page
- * draws its clip into one plain TextureView that it sizes to the picture's own shape in every
- * aspect mode and in the floating PiP window, while subtitles are drawn over it in Compose; the
- * neighbouring pages show their poster frame.
+ * sidecar files (.srt / .vtt / .ass / .ssa), and keeps the picture unstretched: the active page
+ * draws its clip through Media3's own Compose player view (ContentFrame), sized to the picture's
+ * own shape in every aspect mode and in the floating PiP window, while subtitles are drawn over
+ * it in Compose; the neighbouring pages show their poster frame.
  *
  * Layout is the same as before: pin / title / Esc on top, the right rail with rotate, tune,
  * prev / -10s / play-pause / +10s / next, loop and lock, trash at the bottom and the full-width
@@ -584,7 +589,10 @@ private fun VideoPlayerContent(
     var locked by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(1f) }
     var holding2x by remember { mutableStateOf(false) }
-    var aspect by remember { mutableStateOf(VideoAspect.FILL) }
+    // Like the rest of the gallery, a clip opens with the whole picture visible (Fit), centred
+    // with the dark backdrop around it; Fill and the other shapes are one tap away in the tune
+    // sheet.
+    var aspect by remember { mutableStateOf(VideoAspect.FIT) }
     var spuChoices by remember { mutableStateOf<List<SubtitleChoice>>(emptyList()) }
     var spuTrackId by remember { mutableIntStateOf(-1) }
     // Small glass pill for the momentary readouts (2x speed, brightness, volume).
@@ -702,7 +710,7 @@ private fun VideoPlayerContent(
         tuneOpen = false
         holding2x = false
         speed = 1f
-        aspect = VideoAspect.FILL
+        aspect = VideoAspect.FIT
         spuChoices = emptyList()
         spuTrackId = -1
     }
@@ -1192,7 +1200,6 @@ private fun VideoPlayerContent(
                     panX = panX,
                     panY = panY,
                     quarterTurns = quarterTurns,
-                    placeholder = avg,
                     gestureModifier = pageGestures,
                     onPlayerReady = { s -> player = s },
                     onPlayerRelease = { s -> if (player === s) player = null },
@@ -1577,117 +1584,58 @@ private fun VideoPlayerContent(
     }
 }
 
-/** Width and height in pixels of a rectangle laid out inside the player page. */
-private data class RectPx(val w: Float, val h: Float)
-
 /**
- * The picture frame for [aspect] inside a page of [pageW] x [pageH] pixels: Fill, Fit and
- * Original use the whole page; 16:9 and 4:3 are the largest centred rectangles of that shape.
+ * Shape of the picture frame for [aspect] inside its stage: Fill and Fit use the whole stage,
+ * 16:9 and 4:3 are the largest centred rectangles of that shape. Original is sized to the clip's
+ * own pixels in [VideoPage] once the player has reported them, so it falls through to the
+ * stage until then.
  */
-private fun aspectFrame(aspect: VideoAspect, pageW: Float, pageH: Float): RectPx {
-    val ratio = when (aspect) {
-        VideoAspect.RATIO_16_9 -> 16f / 9f
-        VideoAspect.RATIO_4_3 -> 4f / 3f
-        else -> return RectPx(pageW, pageH)
-    }
-    return if (pageW >= pageH * ratio) RectPx(pageH * ratio, pageH) else RectPx(pageW, pageW / ratio)
+private fun Modifier.aspectBox(aspect: VideoAspect): Modifier = when (aspect) {
+    VideoAspect.RATIO_16_9 -> aspectRatio(16f / 9f)
+    VideoAspect.RATIO_4_3 -> aspectRatio(4f / 3f)
+    else -> fillMaxSize()
 }
 
 /**
- * The box shaped like the picture ([aspectRatio] = width / height) that a [width] x [height]
- * space is given in a fit or crop mode: the largest that fits inside it, or with [cover] the
- * smallest that covers it.
- *
- * Adapted from the MIT-licensed gapless library by 514sid (Framing.kt, fittedSize), see
- * THIRD_PARTY_NOTICES.md.
+ * How Media3's [ContentFrame] scales the picture (and the poster shutter) inside its frame.
+ * Fill, 16:9 and 4:3 fill the frame edge to edge, cropped evenly and never stretched; Fit and
+ * Original show the whole picture (Original is the same thing because its frame already has the
+ * clip's own pixel size).
  */
-private fun fittedSize(width: Int, height: Int, aspectRatio: Float, cover: Boolean): Pair<Int, Int> {
-    // The space is narrower than the picture, so fitting inside it is limited by its width.
-    val widthBound = width.toFloat() / height <= aspectRatio
-    return if (widthBound != cover) {
-        width to (width / aspectRatio).roundToInt()
-    } else {
-        (height * aspectRatio).roundToInt() to height
-    }
-}
-
-/**
- * Lays the picture view out inside the available space the way the aspect mode asks, centred.
- * [picture] is the picture's natural pixel size, or null until the player has reported it (the
- * view then fills the space). Original takes the natural pixel size; Fill, 16:9 and 4:3 (with
- * [cover]) take the smallest box shaped like the picture that covers the space; Fit takes the
- * largest that fits inside it. Content that spills over its space is cut off by the clip on the
- * surrounding frame. The view itself is therefore always shaped like the picture and the decoded
- * frames are never stretched.
- *
- * Adapted from the MIT-licensed gapless library by 514sid (Framing.kt, fitted), see
- * THIRD_PARTY_NOTICES.md.
- */
-private fun Modifier.fittedIn(picture: RectPx?, cover: Boolean, original: Boolean): Modifier =
-    if (picture == null) {
-        fillMaxSize()
-    } else {
-        layout { measurable, constraints ->
-            if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight ||
-                constraints.maxWidth <= 0 || constraints.maxHeight <= 0
-            ) {
-                val placeable = measurable.measure(constraints)
-                return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-            }
-            val width = constraints.maxWidth
-            val height = constraints.maxHeight
-            val aspectRatio = picture.w / picture.h
-            val box = if (original) {
-                picture.w.roundToInt() to picture.h.roundToInt()
-            } else {
-                fittedSize(width, height, aspectRatio, cover)
-            }
-            val vw = box.first.coerceAtLeast(1)
-            val vh = box.second.coerceAtLeast(1)
-            val placeable = measurable.measure(Constraints.fixed(vw, vh))
-            layout(width, height) { placeable.place((width - vw) / 2, (height - vh) / 2) }
-        }
+private val VideoAspect.contentScale: ContentScale
+    get() = when (this) {
+        VideoAspect.FILL, VideoAspect.RATIO_16_9, VideoAspect.RATIO_4_3 -> ContentScale.Crop
+        VideoAspect.FIT, VideoAspect.ORIGINAL -> ContentScale.Fit
     }
 
 /**
- * Measures the element at exactly [wPx] x [hPx] pixels, even when that is larger than the space
- * its parent offers: the parent centres it and the page or the frame cuts off what spills over.
- * Used for the rotated stage (its width and height swap on an odd quarter turn) and for the
- * 16:9 / 4:3 picture frame.
- */
-private fun Modifier.exactSize(wPx: Float, hPx: Float): Modifier = layout { measurable, _ ->
-    val w = wPx.roundToInt().coerceAtLeast(1)
-    val h = hPx.roundToInt().coerceAtLeast(1)
-    val placeable = measurable.measure(Constraints.fixed(w, h))
-    layout(w, h) { placeable.placeRelative(0, 0) }
-}
-
-/**
- * One page of the video carousel. Inactive pages show the clip's poster frame. The active page
- * holds an ExoPlayer session for the clip (ExoPlayer opens the gallery's content:// address
- * itself) and one plain TextureView for the picture, and releases both when the page scrolls
- * away or the player closes. The callbacks are read through rememberUpdatedState so the player
- * listener always calls the latest parent lambdas.
+ * One page of the video carousel, built the way the MIT-licensed Echoes Gallery
+ * (Lwb89dev/eikon-gallery, VideoPage.kt) builds its video pages (see THIRD_PARTY_NOTICES.md):
+ *  - inactive pages show the clip's 720px poster frame, scaled into the same frame shape the
+ *    live page uses for the current aspect mode, so the neighbour already looks like the clip
+ *    will;
+ *  - the active page holds an ExoPlayer session for the clip and hands it to Media3's own
+ *    Compose player view ([ContentFrame], same library family as ExoPlayer itself), which
+ *    attaches the player surface to the player, sizes the picture to the clip's real shape
+ *    with the aspect mode's [ContentScale] and keeps a poster shutter over it until the first
+ *    frame has been drawn; the session and the player view are released with the page when it
+ *    scrolls away or the player closes.
  *
- * The page is built the way the MIT-licensed gapless library (514sid, github.com/514sid/gapless)
- * builds its video slots, because that order is what works on real phones (see
- * THIRD_PARTY_NOTICES.md):
- *  - the AndroidView holding the TextureView is part of the page from the first composition of
- *    the active page, and the player is only given the view, and prepared, once the view is on
- *    screen and laid out. A decoder opened before its view exists starts without a surface and
- *    can play with no picture at all, leaving the clip stuck on the poster;
- *  - the view is never stretched to its frame: Compose lays it out at the picture's own shape
- *    (see [fittedIn]) inside a frame that cuts off what spills over, and the view fills that box;
- *  - the 720px poster sits underneath, so wherever the picture draws nothing (before the first
- *    frame, in the Fit bars, around an Original-sized picture) the page shows the very same
- *    thumbnail the neighbouring page showed, and swapping between live picture and poster never
- *    flashes black or the placeholder colour.
+ * [VideoPoster] draws a poster whose thumbnail is already in Coil's memory cache in the very
+ * first frame it is composed - the live page's shutter and the neighbour's poster ask for the
+ * same 720px thumbnail - so flipping a page between live video and neighbour poster shows the
+ * same picture without an empty frame or a placeholder colour flash.
  *
  * Scaling: the picture is never stretched. Fill / 16:9 / 4:3 cover their frame edge to edge and
- * are cut off evenly at the sides, Fit shows the whole picture inside it, Original draws it at
- * the clip's natural pixel size; a rotated stage swaps width and height for an odd quarter turn.
- * Subtitles are drawn over the frame in Compose, outside the picture's own box.
+ * are cut off evenly at the sides, Fit shows the whole picture against the dark backdrop (or its
+ * 16:9 / 4:3 frame), Original draws the picture at the clip's natural pixel size; a rotated
+ * stage swaps width and height for an odd quarter turn. Subtitles are drawn over the frame in
+ * Compose, outside the picture's own box.
+ *
+ * The callbacks are read through rememberUpdatedState so the player listener always calls the
+ * latest parent lambdas.
  */
+@OptIn(UnstableApi::class)
 @Composable
 private fun VideoPage(
     clip: GalleryVideo,
@@ -1700,7 +1648,6 @@ private fun VideoPage(
     panX: Float,
     panY: Float,
     quarterTurns: Int,
-    placeholder: Color,
     gestureModifier: Modifier,
     onPlayerReady: (VideoSession) -> Unit,
     onPlayerRelease: (VideoSession) -> Unit,
@@ -1711,23 +1658,33 @@ private fun VideoPage(
     onSpu: (Long, List<SubtitleChoice>, Int) -> Unit
 ) {
     if (!active) {
+        // Quiet neighbour: the poster frame, in the same frame shape the live page uses, drawn
+        // from Coil's memory cache in the first frame when the bitmap is already there. No
+        // gesture handler here: the pager owns the finger until the page turns live.
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            VideoPoster(
-                video = clip,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                placeholder = placeholder,
-                // Full-screen neighbour preview: a larger system thumbnail than grid tiles,
-                // still far cheaper than decoding every neighbour.
-                thumbPx = 720
-            )
+            Box(
+                modifier = Modifier.aspectBox(aspect).clipToBounds(),
+                contentAlignment = Alignment.Center
+            ) {
+                VideoPoster(
+                    video = clip,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    placeholder = null,
+                    // Full-screen neighbour preview: the same 720px thumbnail the live page's
+                    // shutter asks for, so both share one memory-cache entry.
+                    thumbPx = 720,
+                    contentScale = aspect.contentScale
+                )
+            }
         }
         return
     }
     // Everything below lives and dies with the page being the active one: when the page turns
-    // back into a neighbour it leaves the composition, and the session, the view and the size
+    // back into a neighbour it leaves the composition, and the session, the player view and the
     // state are released with it. Becoming active again builds them all fresh.
     val context = LocalContext.current
+    val density = LocalDensity.current
     val readyNow by rememberUpdatedState(onPlayerReady)
     val releaseNow by rememberUpdatedState(onPlayerRelease)
     val pauseNow by rememberUpdatedState(onPauseRequested)
@@ -1740,44 +1697,15 @@ private fun VideoPage(
     // player cannot be created for the clip.
     val session = remember(clip.uri) { runCatching { VideoSession(context, clip) }.getOrNull() }
 
-    // Picture geometry. [picAspect] is the upright on-screen shape of the picture (width /
-    // height, pixel aspect applied); [picW] x [picH] its natural pixel size in the same terms.
-    // ExoPlayer reports them already upright (it applies the clip's rotation and pixel aspect),
-    // so no orientation or pixel-aspect arithmetic is needed here.
-    var picAspect by remember(clip.uri) { mutableFloatStateOf(0f) }
+    // Picture geometry. [picW] x [picH] is the upright on-screen size of the picture in natural
+    // pixels (pixel aspect applied), used for Original mode. ExoPlayer reports it already
+    // upright (it applies the clip's rotation and pixel aspect), so no orientation or
+    // pixel-aspect arithmetic is needed here.
     var picW by remember(clip.uri) { mutableFloatStateOf(0f) }
     var picH by remember(clip.uri) { mutableFloatStateOf(0f) }
 
-    // The single plain TextureView ExoPlayer draws the picture into, and the subtitle line(s) it
-    // is currently showing (drawn in Compose over the picture).
-    val videoView = remember(clip.uri) { TextureView(context) }
+    // The subtitle line(s) the player is currently showing (drawn in Compose over the picture).
     val cue = remember(clip.uri) { mutableStateOf("") }
-
-    // True once the TextureView has a real SurfaceTexture to draw into, and true once the clip
-    // has been handed to the player.
-    var viewReady by remember(clip.uri) { mutableStateOf(false) }
-    var started by remember(clip.uri) { mutableStateOf(false) }
-
-    // A TextureView creates its SurfaceTexture on its first draw, not when it is attached. The
-    // listener reports that moment (and replaces the player's own only until the player is given
-    // the view), so the player is never handed a view that has nothing to draw into.
-    DisposableEffect(videoView) {
-        val watcher = object : TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                viewReady = true
-            }
-
-            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = Unit
-
-            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
-
-            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
-        }
-        videoView.surfaceTextureListener = watcher
-        onDispose {
-            if (videoView.surfaceTextureListener === watcher) videoView.surfaceTextureListener = null
-        }
-    }
 
     DisposableEffect(clip.id) {
         val s = session
@@ -1793,7 +1721,6 @@ private fun VideoPage(
                 if (w <= 0 || h <= 0) return
                 val par = if (videoSize.pixelWidthHeightRatio > 0f) videoSize.pixelWidthHeightRatio else 1f
                 val pw = w * par
-                picAspect = pw / h
                 picW = pw
                 picH = h.toFloat()
                 sizeNow(clip.id, pw.roundToInt(), h)
@@ -1838,24 +1765,17 @@ private fun VideoPage(
             releaseNow(s)
             cue.value = ""
             runCatching { p.removeListener(listener) }
-            runCatching { p.clearVideoTextureView(videoView) }
             s.release()
         }
     }
 
-    // Hand the clip to the player only once its TextureView is on screen and has drawn once (so
-    // it owns a real SurfaceTexture), and only then prepare it, resuming where the clip was left
-    // last time (Prefs stores only meaningful positions). The decoder therefore starts on the
-    // real surface: a decoder opened before its view has one can play with no picture at all.
-    LaunchedEffect(session, viewReady) {
+    // Hand the clip to the player and start it, resuming where it was left last time (Prefs
+    // stores only meaningful positions). Media3's ContentFrame attaches the player surface to
+    // the player itself, so nothing here has to wait for a view.
+    LaunchedEffect(session) {
         val s = session ?: return@LaunchedEffect
-        if (!viewReady || started) return@LaunchedEffect
-        started = true
         val startMs = Prefs.resumePosition(context, clip.uri.toString())
-        val ok = runCatching {
-            s.player.setVideoTextureView(videoView)
-            s.start(startMs)
-        }.isSuccess
+        val ok = runCatching { s.start(startMs) }.isSuccess
         if (!ok) errorNow(clip.id)
     }
 
@@ -1898,17 +1818,6 @@ private fun VideoPage(
             .then(gestureModifier),
         contentAlignment = Alignment.Center
     ) {
-        // Poster UNDERNEATH the video. It is the same 720px thumbnail the page showed while it
-        // was a quiet neighbour (so it is already in memory): it stays visible while the player
-        // opens the clip and the TextureView has no frame yet, and wherever the picture draws
-        // nothing, so there is no black frame or colour flash between clips.
-        VideoPoster(
-            video = clip,
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            placeholder = placeholder,
-            thumbPx = 720
-        )
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -1920,63 +1829,74 @@ private fun VideoPage(
                 },
             contentAlignment = Alignment.Center
         ) {
-            val pageW = constraints.maxWidth.toFloat()
-            val pageH = constraints.maxHeight.toFloat()
-            if (pageW > 0f && pageH > 0f) {
+            val pageW = maxWidth
+            val pageH = maxHeight
+            if (pageW > 0.dp && pageH > 0.dp) {
                 // The rotate button turns the whole stage a quarter turn at a time: an odd turn
                 // lays the stage out on a page with width and height swapped and turns it back,
                 // so the clip is composed upright in stage coordinates either way.
                 val turned = quarterTurns % 2 != 0
                 val stageW = if (turned) pageH else pageW
                 val stageH = if (turned) pageW else pageH
-                val frame = aspectFrame(aspect, stageW, stageH)
-                val pictureReady = picAspect > 0f && picW > 0f && picH > 0f
-                val picture = if (pictureReady) RectPx(picW, picH) else null
-
                 Box(
                     modifier = Modifier
-                        .exactSize(stageW, stageH)
-                        .graphicsLayer { rotationZ = 90f * quarterTurns },
+                        .requiredWidth(stageW)
+                        .requiredHeight(stageH)
+                        .graphicsLayer { rotationZ = 90f * quarterTurns }
+                        .clipToBounds(),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Picture frame: the whole stage for Fill, Fit and Original, the centred
-                    // 16:9 / 4:3 rectangle otherwise. Whatever the picture spills over (cover
-                    // crop, an Original-sized clip larger than the screen) is cut off here.
+                    // Picture frame: the whole stage for Fill and Fit, the centred 16:9 / 4:3
+                    // rectangle for those chips, and for Original the clip's own pixel size (one
+                    // video pixel per screen pixel) once the player has reported it. Whatever the
+                    // picture spills over (a cover crop, an Original-sized clip larger than the
+                    // screen) is cut off here; the dark backdrop shows around a smaller one.
+                    val frameModifier = when {
+                        aspect == VideoAspect.ORIGINAL && picW > 0f && picH > 0f -> with(density) {
+                            Modifier.requiredWidth(picW.toDp()).requiredHeight(picH.toDp())
+                        }
+                        aspect == VideoAspect.ORIGINAL -> Modifier.fillMaxSize()
+                        else -> Modifier.aspectBox(aspect)
+                    }
                     Box(
-                        modifier = Modifier
-                            .exactSize(frame.w, frame.h)
-                            .clipToBounds(),
+                        modifier = frameModifier.clipToBounds(),
                         contentAlignment = Alignment.Center
                     ) {
-                        // The picture view, laid out at the picture's own shape. Until the
-                        // player reports that shape (and the first time the view fills the
-                        // frame), the view is still empty, so the poster underneath shows.
-                        Box(
-                            modifier = Modifier
-                                .fittedIn(
-                                    picture = picture,
-                                    cover = aspect != VideoAspect.FIT,
-                                    original = aspect == VideoAspect.ORIGINAL
+                        // Media3's own Compose player view: it attaches the player surface to
+                        // the player, sizes the picture to the clip's real shape inside this
+                        // frame with the aspect mode's ContentScale, and keeps the poster
+                        // shutter over it until the first frame has been drawn. The shutter asks
+                        // for the same 720px thumbnail the neighbour page showed, drawn straight
+                        // from Coil's memory cache, so opening the clip never flashes.
+                        ContentFrame(
+                            player = session?.player,
+                            modifier = Modifier.fillMaxSize(),
+                            surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+                            contentScale = aspect.contentScale,
+                            shutter = {
+                                VideoPoster(
+                                    video = clip,
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize(),
+                                    placeholder = null,
+                                    thumbPx = 720,
+                                    contentScale = aspect.contentScale
                                 )
-                                .clipToBounds()
-                        ) {
-                            AndroidView(
-                                factory = {
-                                    // A view moves between holders when the page is composed
-                                    // again; it must leave its old parent first.
-                                    (videoView.parent as? ViewGroup)?.removeView(videoView)
-                                    videoView.apply {
-                                        layoutParams = ViewGroup.LayoutParams(
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
-                                            ViewGroup.LayoutParams.MATCH_PARENT
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize()
+                            }
+                        )
+                        // Subtitles over the picture, inside the visible frame and never
+                        // clipped to the picture itself. Original mode keeps them on the stage
+                        // itself because its pixel-sized frame can be larger than the screen.
+                        if (aspect != VideoAspect.ORIGINAL) {
+                            SubtitleOverlay(
+                                cue = cue,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 22.dp)
                             )
                         }
-                        // Subtitles over the picture, inside the visible frame and never
-                        // clipped to the picture itself.
+                    }
+                    if (aspect == VideoAspect.ORIGINAL) {
                         SubtitleOverlay(
                             cue = cue,
                             modifier = Modifier
