@@ -560,9 +560,10 @@ private fun VideoPlayerContent(
 
     // Per-clip state: every remember(safeIndex) below belongs to the clip of the settled page
     // and is rebuilt in the same composition where safeIndex changes, so nothing from the
-    // previous clip (zoom, aspect, speed, pause, sheet, readouts) can ever be drawn on the new
-    // clip for even one frame while its page is arriving on screen. The new page's player
-    // starts the clip; the clip takes over from here.
+    // previous clip (zoom, speed, pause, sheet, subtitles, readouts) can ever be drawn on the
+    // new clip for even one frame while its page is arriving on screen. The new page's player
+    // starts the clip; the clip takes over from here. (The aspect choice is the exception: it
+    // belongs to the player session, see aspect below.)
     var playing by remember(safeIndex) { mutableStateOf(true) }
     var positionMs by remember(safeIndex) { mutableLongStateOf(0L) }
     var durationMs by remember(safeIndex) { mutableLongStateOf(current.durationSec * 1000L) }
@@ -602,10 +603,14 @@ private fun VideoPlayerContent(
     var locked by remember { mutableStateOf(false) }
     var speed by remember(safeIndex) { mutableFloatStateOf(1f) }
     var holding2x by remember(safeIndex) { mutableStateOf(false) }
-    // Like the rest of the gallery, a clip opens with the whole picture visible (Fit), centred
-    // with the dark backdrop around it; Fill and the other shapes are one tap away in the tune
-    // sheet. Remembered per settled clip, so every clip opens in Fit.
-    var aspect by remember(safeIndex) { mutableStateOf(VideoAspect.FIT) }
+    // Like the rest of the gallery, the player opens with the whole picture visible (Fit),
+    // centred with the dark backdrop around it; Fill and the other shapes are one tap away in
+    // the tune sheet. The choice belongs to the player session, not to one clip: it persists
+    // from clip to clip while the player stays open, so the neighbour page sliding in already
+    // has the same frame shape as the live page and the picture never changes shape mid-swipe,
+    // when the next / previous clip lands, or when the clip starts playing. Only opening the
+    // player again starts in Fit.
+    var aspect by remember { mutableStateOf(VideoAspect.FIT) }
     var spuChoices by remember(safeIndex) { mutableStateOf<List<SubtitleChoice>>(emptyList()) }
     var spuTrackId by remember(safeIndex) { mutableIntStateOf(-1) }
     // Small glass pill for the momentary readouts (2x speed, brightness, volume).

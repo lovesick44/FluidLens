@@ -99,7 +99,8 @@ Full details: `docs/UI_STYLE.md`, `docs/AGSL_GLASS.md`, `docs/FEATURES.md` (loca
 - True pills and circles for all buttons / capsules (exponent 2); only the `DropletDock` is a
   squircle.
 - Video: aspect modes never distort the picture. Fill = edge-to-edge crop, Fit = whole picture,
-  16:9 / 4:3 = centred frame of that shape, Original = 1:1 pixels; same in PiP. Default aspect
-  is Fit (state init and clip-change reset). Chip labels: `Fill`, `Fit`, `16:9`, `4:3`,
-  `Original`; speed chips are bare numbers; subtitles are drawn with the subtitles glyph; the
-  PiP button comes after lock.
+  16:9 / 4:3 = centred frame of that shape, Original = 1:1 pixels; same in PiP. The player
+  opens in Fit; the chosen aspect then persists from clip to clip for the whole player session
+  (never reset on clip change - resetting it made the next clip change shape mid-swipe, which
+  read as a blink). Chip labels: `Fill`, `Fit`, `16:9`, `4:3`, `Original`; speed chips are bare
+  numbers; subtitles are drawn with the subtitles glyph; the PiP button comes after lock.
