@@ -3,8 +3,14 @@
 package com.lovesick44.fluidlens.feature.videos
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.Settings
+import android.system.Os
+import android.system.OsConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -124,6 +130,7 @@ import com.lovesick44.fluidlens.ui.kit.VideoExtras
 import com.lovesick44.fluidlens.ui.kit.buildVideoInfo
 import com.lovesick44.fluidlens.ui.kit.readVideoExtras
 import java.io.File
+import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -203,6 +210,107 @@ private fun applyWindowBrightness(context: Context, value: Float) {
     }
 }
 
+/**
+ * One app-wide libVLC engine, created the first time a clip is opened and kept for the whole
+ * process (the reference gallery does the same). VLC holds its decoder threads and audio output
+ * inside the engine; building a fresh one per clip and releasing it on every swipe froze the
+ * screen for a moment each time.
+ */
+private object VlcEngine {
+    @Volatile
+    private var vlc: LibVLC? = null
+
+    fun get(context: Context): LibVLC {
+        vlc?.let { return it }
+        synchronized(this) {
+            vlc?.let { return it }
+            val created = LibVLC(context.applicationContext)
+            vlc = created
+            return created
+        }
+    }
+}
+
+/**
+ * One clip loaded in VLC: the native player plus the file descriptor VLC reads the clip from.
+ * VLC cannot open the gallery's content:// addresses by itself, so the clip is opened through the
+ * content resolver and VLC is handed the descriptor (exactly how the reference gallery feeds
+ * VLC). Every call is wrapped: a player that has already gone away never crashes the screen.
+ */
+private class VlcSession(val mp: MediaPlayer, private val file: ParcelFileDescriptor) {
+    /** Position to jump to as soon as the clip reports Playing (resume, replay or restart). */
+    private var pendingSeekMs: Long = -1L
+
+    fun play() {
+        runCatching { mp.play() }
+    }
+
+    fun pause() {
+        runCatching { if (mp.isPlaying) mp.pause() }
+    }
+
+    fun seek(ms: Long) {
+        runCatching { mp.setTime(ms.coerceAtLeast(0L), true) }
+    }
+
+    /**
+     * VLC cannot seek once a clip has ended: stop, rewind the descriptor to its start (VLC reads
+     * on from wherever it was left) and play again, landing on [ms] as soon as Playing arrives.
+     */
+    fun restart(ms: Long) {
+        pendingSeekMs = ms.coerceAtLeast(0L)
+        runCatching { mp.stop() }
+        runCatching { Os.lseek(file.fileDescriptor, 0, OsConstants.SEEK_SET) }
+        runCatching { mp.play() }
+    }
+
+    fun applyPendingSeek() {
+        val ms = pendingSeekMs
+        if (ms >= 0L) {
+            pendingSeekMs = -1L
+            runCatching { mp.setTime(ms, true) }
+        }
+    }
+
+    fun setRate(rate: Float) {
+        runCatching { mp.setRate(rate) }
+    }
+
+    fun setScale(type: MediaPlayer.ScaleType) {
+        runCatching { mp.setVideoScale(type) }
+    }
+
+    fun setSpu(id: Int) {
+        runCatching { mp.setSpuTrack(id) }
+    }
+
+    fun timeMs(): Long = runCatching { mp.getTime() }.getOrDefault(-1L)
+
+    fun lengthMs(): Long = runCatching { mp.getLength() }.getOrDefault(0L)
+
+    fun videoTrack(): IMedia.VideoTrack? = runCatching { mp.getCurrentVideoTrack() }.getOrNull()
+
+    fun spuTracks(): Array<MediaPlayer.TrackDescription>? = runCatching { mp.getSpuTracks() }.getOrNull()
+
+    fun spuTrack(): Int = runCatching { mp.getSpuTrack() }.getOrDefault(-1)
+
+    fun addSlave(uri: Uri, select: Boolean) {
+        runCatching { mp.addSlave(IMedia.Slave.Type.Subtitle, uri, select) }
+    }
+
+    /**
+     * Tear the player down off the main thread: VLC's stop() and release() wait for its decoder
+     * threads, which is what froze the screen when a clip scrolled away. The shared engine stays.
+     */
+    fun release() {
+        runCatching { mp.setEventListener(null) }
+        thread(name = "vlc-release") {
+            runCatching { mp.stop() }
+            runCatching { mp.release() }
+            runCatching { file.close() }
+        }
+    }
+}
 /**
  * Real video player overlay running on the VLC engine (libVLC): a Compose HorizontalPager turns
  * between clips (the finger scrolls the pager itself, so a swipe can grab a moving page mid-slide
@@ -298,10 +406,10 @@ private fun VideoPlayerContent(
         mutableStateOf(LoopMode.entries.getOrElse(initialLoop) { LoopMode.OFF })
     }
     var autoNext by remember { mutableStateOf(initialAutoNext) }
-    // The libVLC player of the clip on screen. Each active page owns its own player and releases
-    // it when it scrolls away; this reference lets seek / pause / speed / subtitles / polling talk
-    // to the current clip.
-    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    // The VLC session of the clip on screen. Each active page owns its own player (sharing the
+    // app-wide VLC engine) and releases it off the main thread when it scrolls away; this
+    // reference lets seek / pause / speed / subtitles / polling talk to the current clip.
+    var player by remember { mutableStateOf<VlcSession?>(null) }
     var videoW by remember { mutableIntStateOf(0) }
     var videoH by remember { mutableIntStateOf(0) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -341,9 +449,8 @@ private fun VideoPlayerContent(
         hudTick++
     }
 
-    // Resume: the saved position of this clip is applied once, the first time it reports Playing.
-    val pendingResumeMs = remember(current.id) { Prefs.resumePosition(context, current.uri.toString()) }
-    var resumeApplied by remember(current.id) { mutableStateOf(false) }
+    // Resume is handled inside the page: when a clip's VLC session is built it asks Prefs for the
+    // saved position and starts the clip there. endedAtEnd only drives the play button's replay.
     var endedAtEnd by remember(current.id) { mutableStateOf(false) }
 
     // Picture-in-picture: the activity reads this when Home is pressed, and tells us when the
@@ -478,12 +585,7 @@ private fun VideoPlayerContent(
     val restartCurrent: () -> Unit = {
         positionMs = 0L
         endedAtEnd = false
-        val p = player
-        if (p != null) {
-            runCatching { p.stop() }
-            runCatching { p.setTime(0L, true) }
-            runCatching { p.play() }
-        }
+        player?.restart(0L)
         playing = true
     }
 
@@ -512,24 +614,13 @@ private fun VideoPlayerContent(
     val onClipError: (Long) -> Unit = { id ->
         if (id == current.id) playError = true
     }
+    val onClipPause: (Long) -> Unit = { id ->
+        if (id == current.id) playing = false
+    }
     val onClipSize: (Long, Int, Int) -> Unit = { id, w, h ->
         if (id == current.id && w > 0 && h > 0) {
             videoW = w
             videoH = h
-        }
-    }
-    // First Playing after a clip opens: jump to the remembered position, once.
-    val onClipStarted: (Long) -> Unit = { id ->
-        if (id == current.id && !resumeApplied) {
-            resumeApplied = true
-            val r = pendingResumeMs
-            if (r > 0L) {
-                val p = player
-                if (p != null) {
-                    runCatching { p.setTime(r, true) }
-                    positionMs = r
-                }
-            }
         }
     }
     // Subtitle tracks reported by the page (embedded tracks plus same-name external files).
@@ -548,25 +639,15 @@ private fun VideoPlayerContent(
         while (true) {
             val p = player
             if (p != null) {
-                runCatching {
-                    val t = p.getTime()
-                    val len = p.getLength()
-                    if (t >= 0L) positionMs = t
-                    if (len > 0L) durationMs = len
-                    val vt = p.getCurrentVideoTrack()
-                    if (vt != null && vt.width > 0 && vt.height > 0) {
-                        val swapped = vt.orientation == IMedia.VideoTrack.Orientation.LeftBottom ||
-                            vt.orientation == IMedia.VideoTrack.Orientation.RightTop
-                        val w = if (swapped) vt.height else vt.width
-                        val h = if (swapped) vt.width else vt.height
-                        if (w != videoW || h != videoH) onClipSize(current.id, w, h)
-                    }
-                    if (len > 0L) {
-                        tick++
-                        if (tick >= 4) {
-                            tick = 0
-                            Prefs.setResumePosition(context, current.uri.toString(), t.coerceAtLeast(0L), len)
-                        }
+                val t = p.timeMs()
+                val len = p.lengthMs()
+                if (t >= 0L) positionMs = t
+                if (len > 0L) durationMs = len
+                if (len > 0L && t >= 0L) {
+                    tick++
+                    if (tick >= 4) {
+                        tick = 0
+                        Prefs.setResumePosition(context, current.uri.toString(), t.coerceAtLeast(0L), len)
                     }
                 }
             }
@@ -586,18 +667,15 @@ private fun VideoPlayerContent(
             playing = false
         } else {
             val p = player
-            if (p == null) {
-                playing = true
+            if (endedAtEnd || (durationMs > 0L && positionMs >= durationMs - 80L)) {
+                // Replay from the start: VLC cannot seek once a clip has ended, so stop and play.
+                positionMs = 0L
+                endedAtEnd = false
+                p?.restart(0L)
             } else {
-                if (endedAtEnd || (durationMs > 0L && positionMs >= durationMs - 80L)) {
-                    positionMs = 0L
-                    endedAtEnd = false
-                    runCatching { p.stop() }
-                    runCatching { p.setTime(0L, true) }
-                }
-                runCatching { p.play() }
-                playing = true
+                p?.play()
             }
+            playing = true
         }
     }
 
@@ -609,8 +687,15 @@ private fun VideoPlayerContent(
             val upper = if (len > 0L) len else Long.MAX_VALUE
             val target = (positionMs + deltaMs).coerceIn(0L, upper)
             positionMs = target
+            val wasEnded = endedAtEnd
             endedAtEnd = false
-            runCatching { p.setTime(target, true) }
+            if (wasEnded) {
+                // Ended clips cannot be seeked: start again and land on the target.
+                playing = true
+                p.restart(target)
+            } else {
+                p.seek(target)
+            }
             if (len > 0L) Prefs.setResumePosition(context, current.uri.toString(), target, len)
         }
     }
@@ -619,17 +704,24 @@ private fun VideoPlayerContent(
         if (durationMs > 0L) {
             val target = (frac.coerceIn(0f, 1f) * durationMs).toLong()
             positionMs = target
+            val wasEnded = endedAtEnd
             endedAtEnd = false
             val p = player
-            if (p != null) runCatching { p.setTime(target, true) }
+            if (p != null) {
+                if (wasEnded) {
+                    playing = true
+                    p.restart(target)
+                } else {
+                    p.seek(target)
+                }
+            }
             Prefs.setResumePosition(context, current.uri.toString(), target, durationMs)
         }
     }
 
     val selectSubtitle: (Int) -> Unit = { id ->
         spuTrackId = id
-        val p = player
-        if (p != null) runCatching { p.setSpuTrack(id) }
+        player?.setSpu(id)
         poke()
     }
 
@@ -772,9 +864,9 @@ private fun VideoPlayerContent(
                                     }
                                 }
                             }
-                            // axis == 1 (horizontal): leave the change unconsumed so the pager's
+                            // axis == 1 (horizontal): the change stays unconsumed so the pager's
                             // own scroll takes the swipe, with its fling and snap physics.
-                            change.consume()
+                            if (axis == 2) change.consume()
                         }
                     }
                 }
@@ -894,9 +986,9 @@ private fun VideoPlayerContent(
                     quarterTurns = quarterTurns,
                     placeholder = avg,
                     gestureModifier = pageGestures,
-                    onPlayerReady = { mp -> player = mp },
-                    onPlayerRelease = { mp -> if (player === mp) player = null },
-                    onStarted = onClipStarted,
+                    onPlayerReady = { s -> player = s },
+                    onPlayerRelease = { s -> if (player === s) player = null },
+                    onPauseRequested = onClipPause,
                     onEnded = onClipEnded,
                     onError = onClipError,
                     onVideoSize = onClipSize,
@@ -1257,12 +1349,13 @@ private fun VideoPlayerContent(
 }
 
 /**
- * One page of the video carousel. Inactive pages (and the brief moment before a new page turns
- * active) show the clip's poster frame. The active page creates its own libVLC instance and
- * player, feeds the player into a VLCVideoLayout (TextureView output, so the same pinch zoom and
- * quarter-turn wrapper work as before) and releases everything when the page scrolls away or the
- * player closes; the callbacks are read through rememberUpdatedState so the long-lived player
- * listener always calls the latest parent lambdas.
+ * One page of the video carousel. Inactive pages show the clip's poster frame. The active page
+ * opens the clip in VLC through a content-resolver file descriptor (VLC cannot open the
+ * gallery's content:// addresses by itself), feeds the player into a VLCVideoLayout (TextureView
+ * output, so the same pinch zoom and quarter-turn wrapper work as before) and releases the
+ * player off the main thread when the page scrolls away or the player closes. The callbacks are
+ * read through rememberUpdatedState so the long-lived player listener always calls the latest
+ * parent lambdas.
  */
 @Composable
 private fun VideoPage(
@@ -1278,9 +1371,9 @@ private fun VideoPage(
     quarterTurns: Int,
     placeholder: Color,
     gestureModifier: Modifier,
-    onPlayerReady: (MediaPlayer) -> Unit,
-    onPlayerRelease: (MediaPlayer) -> Unit,
-    onStarted: (Long) -> Unit,
+    onPlayerReady: (VlcSession) -> Unit,
+    onPlayerRelease: (VlcSession) -> Unit,
+    onPauseRequested: (Long) -> Unit,
     onEnded: (Long) -> Unit,
     onError: (Long) -> Unit,
     onVideoSize: (Long, Int, Int) -> Unit,
@@ -1303,128 +1396,169 @@ private fun VideoPage(
     val context = LocalContext.current
     val readyNow by rememberUpdatedState(onPlayerReady)
     val releaseNow by rememberUpdatedState(onPlayerRelease)
-    val startedNow by rememberUpdatedState(onStarted)
+    val pauseNow by rememberUpdatedState(onPauseRequested)
     val endedNow by rememberUpdatedState(onEnded)
     val errorNow by rememberUpdatedState(onError)
+    val sizeNow by rememberUpdatedState(onVideoSize)
     val spuNow by rememberUpdatedState(onSpu)
+    val speedNow by rememberUpdatedState(speed)
+    val holdNow by rememberUpdatedState(holding2x)
+    val aspectNow by rememberUpdatedState(aspect)
 
-    // One libVLC instance and one MediaPlayer per active page, both released together when the
-    // page goes away. libVLC is created with the application context; the title overlay VLC
-    // normally draws over the picture on start is switched off.
-    val lib = remember(clip.uri) {
-        runCatching { LibVLC(context.applicationContext, listOf("--no-video-title-show")) }.getOrNull()
-    }
-    val mp = remember(lib) {
-        lib?.let { l -> runCatching { MediaPlayer(l) }.getOrNull() }
-    }
+    // One shared engine for the whole app, loaded the first time a clip opens.
+    val lib = remember { runCatching { VlcEngine.get(context) }.getOrNull() }
 
-    if (lib == null || mp == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            VideoPoster(
-                video = clip,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                placeholder = placeholder,
-                thumbPx = 720
-            )
+    // The clip loaded in VLC: the player plus the file descriptor it reads from. Built once
+    // while this page is the active one; null until then (or when the clip cannot be opened).
+    var session by remember(clip.uri) { mutableStateOf<VlcSession?>(null) }
+    var viewsAttached by remember(clip.uri) { mutableStateOf(false) }
+
+    DisposableEffect(lib, clip.id) {
+        if (lib == null) {
+            errorNow(clip.id)
+            return@DisposableEffect onDispose {}
         }
-        return
-    }
+        val mp = runCatching { MediaPlayer(lib) }.getOrNull()
+        // VLC cannot open the gallery's content:// address on its own: open the clip with the
+        // content resolver and hand VLC the file descriptor behind it.
+        val file = runCatching { context.contentResolver.openFileDescriptor(clip.uri, "r") }.getOrNull()
+        if (mp == null || file == null) {
+            runCatching { mp?.release() }
+            runCatching { file?.close() }
+            errorNow(clip.id)
+            return@DisposableEffect onDispose {}
+        }
+        // Resume where the clip was left last time (Prefs stores only meaningful positions).
+        val startMs = Prefs.resumePosition(context, clip.uri.toString())
+        val loaded = runCatching {
+            val media = Media(lib, file.fileDescriptor)
+            // Hardware decoding when the phone has a decoder for the clip, software otherwise.
+            runCatching { media.setHWDecoderEnabled(true, false) }
+            if (startMs > 0L) media.addOption(":start-time=" + (startMs / 1000f))
+            mp.setMedia(media)
+            media.release()
+        }.isSuccess
+        if (!loaded) {
+            runCatching { mp.release() }
+            runCatching { file.close() }
+            errorNow(clip.id)
+            return@DisposableEffect onDispose {}
+        }
 
-    DisposableEffect(mp, clip.id) {
         var subsAdded = false
+        var currentSession: VlcSession? = null
 
-        fun reportSpu() {
+        fun reportSpu(s: VlcSession) {
             val choices = ArrayList<SubtitleChoice>()
-            runCatching {
-                mp.getSpuTracks()?.forEach { t ->
-                    if (t != null && t.id >= 0) {
-                        val nm = t.name
-                        if (!nm.isNullOrBlank() && !nm.equals("Disable", ignoreCase = true)) {
-                            choices += SubtitleChoice(t.id, nm)
-                        }
+            s.spuTracks()?.forEach { t ->
+                if (t != null && t.id >= 0) {
+                    val nm = t.name
+                    if (!nm.isNullOrBlank() && !nm.equals("Disable", ignoreCase = true)) {
+                        choices += SubtitleChoice(t.id, nm)
                     }
                 }
             }
-            val selected = runCatching { mp.getSpuTrack() }.getOrDefault(-1)
-            spuNow(clip.id, choices, selected)
+            spuNow(clip.id, choices, s.spuTrack())
+        }
+
+        fun reportSize(s: VlcSession) {
+            val vt = s.videoTrack() ?: return
+            if (vt.width <= 0 || vt.height <= 0) return
+            // Orientation 4 and up (LeftTop..RightBottom) means the picture is stored sideways.
+            val sideways = vt.orientation >= IMedia.VideoTrack.Orientation.LeftTop
+            val w = if (sideways) vt.height else vt.width
+            val h = if (sideways) vt.width else vt.height
+            sizeNow(clip.id, w, h)
         }
 
         val listener = object : MediaPlayer.EventListener {
             override fun onEvent(event: MediaPlayer.Event) {
+                val s = currentSession ?: return
                 when (event.type) {
                     MediaPlayer.Event.Playing -> {
                         if (!subsAdded) {
                             subsAdded = true
                             // Same-name subtitle files next to the clip load automatically; the
                             // first one found is selected, the rest stay available in the chips.
-                            val subs = externalSubtitleFiles(clip)
-                            subs.forEachIndexed { index, f ->
-                                runCatching {
-                                    mp.addSlave(
-                                        IMedia.Slave.Type.Subtitle,
-                                        android.net.Uri.fromFile(f),
-                                        index == 0
-                                    )
-                                }
+                            externalSubtitleFiles(clip).forEachIndexed { index, f ->
+                                s.addSlave(Uri.fromFile(f), index == 0)
                             }
                         }
-                        startedNow(clip.id)
-                        reportSpu()
+                        // Jump to the resume position or the restart target, once.
+                        s.applyPendingSeek()
+                        s.setRate(if (holdNow) 2f else speedNow)
+                        reportSpu(s)
                     }
+                    MediaPlayer.Event.Paused -> reportSpu(s)
+                    MediaPlayer.Event.Vout -> if (event.voutCount > 0) reportSize(s)
                     MediaPlayer.Event.EndReached -> endedNow(clip.id)
                     MediaPlayer.Event.EncounteredError -> errorNow(clip.id)
                     MediaPlayer.Event.ESAdded,
                     MediaPlayer.Event.ESDeleted,
-                    MediaPlayer.Event.ESSelected -> reportSpu()
+                    MediaPlayer.Event.ESSelected -> reportSpu(s)
                 }
             }
         }
+
+        val s = VlcSession(mp, file)
+        currentSession = s
         mp.setEventListener(listener)
-        // Hand the media to the player. VLC keeps its own reference, so our handle is released
-        // straight away; hardware decoding is requested with software fallback.
-        runCatching {
-            val media = Media(lib, clip.uri)
-            runCatching { media.setHWDecoderEnabled(true, false) }
-            mp.setMedia(media)
-            media.release()
-        }
-        readyNow(mp)
+        session = s
+        readyNow(s)
 
         onDispose {
             // Remember where this clip was left before tearing the player down.
-            runCatching {
-                val t = mp.getTime()
-                val len = mp.getLength()
-                if (t > 0L) Prefs.setResumePosition(context, clip.uri.toString(), t, len)
-            }
-            runCatching { mp.setEventListener(null) }
-            releaseNow(mp)
-            runCatching { if (mp.isPlaying) mp.stop() }
+            val t = s.timeMs()
+            val len = s.lengthMs()
+            if (t > 0L) Prefs.setResumePosition(context, clip.uri.toString(), t, len)
+            releaseNow(s)
+            currentSession = null
             runCatching { mp.detachViews() }
-            runCatching { mp.release() }
-            runCatching { lib.release() }
+            viewsAttached = false
+            // Stopping and freeing VLC waits for its decoder threads: never on the main thread.
+            s.release()
         }
     }
-    // Play / pause follows the parent state. A player that has not started yet is never paused;
-    // it simply starts on the next play().
-    LaunchedEffect(mp, playing) {
-        runCatching {
-            if (playing) mp.play() else if (mp.isPlaying) mp.pause()
-        }
+
+    // Play / pause follows the parent state, but only once the video surface exists: VLC throws
+    // the picture away when playback starts without one. attachViews() marks the surfaces as
+    // waiting, so the first play() is held by VLC and starts the moment the TextureView is ready.
+    LaunchedEffect(session, playing, viewsAttached) {
+        val s = session ?: return@LaunchedEffect
+        if (!viewsAttached) return@LaunchedEffect
+        if (playing) s.play() else s.pause()
     }
     // Speed: the tune sheet choice, or 2x while the hold gesture is running.
-    LaunchedEffect(mp, speed, holding2x) {
-        runCatching { mp.setRate(if (holding2x) 2f else speed) }
+    LaunchedEffect(session, speed, holding2x) {
+        session?.setRate(if (holding2x) 2f else speed)
     }
     // Aspect ratio: Fill (edge-to-edge crop, the default look), Fit (whole picture), 16:9, 4:3
     // or Original (no scaling).
-    LaunchedEffect(mp, aspect) {
-        runCatching { mp.setVideoScale(aspect.scaleType) }
+    LaunchedEffect(session, aspect) {
+        session?.setScale(aspect.scaleType)
     }
-    LaunchedEffect(mp) {
-        // VLC reports the track size once the clip is parsed; the parent polls it while playing.
-        runCatching { mp.setVideoScale(VideoAspect.FILL.scaleType) }
+    // Audio focus: playback asks for the sound and pauses when another app takes it over.
+    DisposableEffect(clip.id) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val request = runCatching {
+            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build()
+                )
+                .setOnAudioFocusChangeListener { change ->
+                    if (change < 0 && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                        pauseNow(clip.id)
+                    }
+                }
+                .build()
+        }.getOrNull()
+        if (request != null) runCatching { am?.requestAudioFocus(request) }
+        onDispose {
+            if (request != null) runCatching { am?.abandonAudioFocusRequest(request) }
+        }
     }
 
     Box(
@@ -1456,27 +1590,33 @@ private fun VideoPage(
             contentAlignment = Alignment.Center
         ) {
             val turned = quarterTurns % 2 == 1
-            key(mp) {
-                AndroidView(
-                    factory = { ctx ->
-                        VLCVideoLayout(ctx).also { layout ->
-                            runCatching { mp.attachViews(layout, null, true, true) }
-                            // VLCVideoLayout paints itself black when it attaches. The video is
-                            // drawn by its TextureView, so the frame can stay transparent and let
-                            // the poster underneath show until the first frame arrives.
-                            layout.post { runCatching { layout.setBackgroundColor(0x00000000) } }
-                        }
-                    },
-                    modifier = (if (turned) Modifier.requiredWidth(maxHeight).requiredHeight(maxWidth) else Modifier.fillMaxSize())
-                        .graphicsLayer {
-                            rotationZ = 90f * quarterTurns
-                        }
-                )
+            val s = session
+            if (s != null) {
+                key(s) {
+                    AndroidView(
+                        factory = { ctx ->
+                            VLCVideoLayout(ctx).also { layout ->
+                                runCatching { s.mp.attachViews(layout, null, true, true) }
+                                // VLC paints its layout black when it attaches. The picture comes
+                                // from its TextureView, so the frame stays transparent and the
+                                // poster underneath shows until the first frame arrives.
+                                layout.post { runCatching { layout.setBackgroundColor(0x00000000) } }
+                                // Settings chosen while the page was still opening.
+                                s.setScale(aspectNow.scaleType)
+                                s.setRate(if (holdNow) 2f else speedNow)
+                                viewsAttached = true
+                            }
+                        },
+                        modifier = (if (turned) Modifier.requiredWidth(maxHeight).requiredHeight(maxWidth) else Modifier.fillMaxSize())
+                            .graphicsLayer {
+                                rotationZ = 90f * quarterTurns
+                            }
+                    )
+                }
             }
         }
     }
 }
-
 /**
  * Transport capsule: previous, skip back 10 seconds, play / pause, skip forward 10 seconds and
  * next grouped as one vertical glass pill.
