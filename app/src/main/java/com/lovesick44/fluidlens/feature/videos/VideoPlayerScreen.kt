@@ -639,6 +639,9 @@ private fun VideoPlayerContent(
     // chrome (or closes the tune chips), a double tap toggles zoom, holding still for a moment
     // plays at 2x while the finger stays down, and a vertical drag at 1x is brightness on the
     // left third, volume on the right third and the info-sheet pull in the middle.
+    // Hold-for-2x callback read by the gesture loop below (stable state write).
+    val onHoldChange: (Boolean) -> Unit = { on -> holding2x = on }
+
     val pageGestures: Modifier = Modifier.pointerInput(current.id, locked, inPip) {
         if (locked || inPip) return@pointerInput
         awaitEachGesture {
@@ -1554,7 +1557,7 @@ private fun CapsuleGlyphButton(
                     scaleY = pop.value
                 }
         ) {
-            glyph(colors.ink.copy(alpha = 0.72f), size.width * 0.095f)
+            glyph(colors.ink.copy(alpha = 0.72f), this.size.width * 0.095f)
         }
     }
 }
