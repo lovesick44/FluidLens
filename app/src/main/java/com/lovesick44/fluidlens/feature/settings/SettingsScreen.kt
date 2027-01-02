@@ -525,14 +525,20 @@ private fun GlassToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
                 Modifier
                     .fillMaxSize()
                     .squircle(10.dp, 2f)
-                    .background(lerp(colors.ink.copy(alpha = 0.12f), colors.ink.copy(alpha = 0.78f), t))
+                    .background(
+                        lerp(
+                            colors.controlFill.copy(alpha = 0.18f),
+                            colors.controlFill.copy(alpha = 0.96f),
+                            t
+                        )
+                    )
             )
             Box(
                 Modifier
                     .size(20.dp)
                     .graphicsLayer { translationX = 18.dp.toPx() * t }
                     .squircle(10.dp, 2f)
-                    .background(if (checked) colors.onInk else colors.inkSoft)
+                    .background(if (checked) colors.onControlFill else colors.inkSoft)
             )
         }
     }
@@ -566,7 +572,7 @@ private fun SegmentSetting(
 @Composable
 private fun GlassSegment(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val colors = LocalFluidColors.current
-    // Each tab is its own AGSL surface so its press state stays on the tapped option.
+    // Keep selection dark in both themes; each option remains an independently pressable AGSL pill.
     LiquidSurface(
         modifier = Modifier
             .fillMaxWidth()
@@ -595,27 +601,25 @@ private fun GlassSegment(options: List<String>, selected: Int, onSelect: (Int) -
                     radius = 20.dp,
                     castShadow = false,
                     exponent = 2f,
-                    contentAverage = if (on) colors.ink else colors.rimBase,
+                    contentAverage = if (on) colors.controlFill else colors.rimBase,
+                    surfaceTint = if (on) {
+                        colors.controlFill.copy(alpha = 0.92f)
+                    } else {
+                        colors.backdropDeep.copy(alpha = 0.72f)
+                    },
                     contentPadding = PaddingValues(0.dp),
                     onClick = { onSelect(i) }
                 ) {
-                    if (on) {
-                        Box(
-                            Modifier
-                                .matchParentSize()
-                                .squircle(20.dp, 2f)
-                                .background(colors.ink.copy(alpha = 0.78f))
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = label,
+                            color = if (on) colors.onControlFill else colors.inkSoft,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
-                    Text(
-                        text = label,
-                        color = if (on) colors.onInk else colors.inkSoft,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.align(Alignment.Center)
-                    )
                 }
             }
         }
@@ -660,7 +664,12 @@ private fun ActionPill(label: String, filled: Boolean, onClick: () -> Unit) {
         radius = 16.dp,
         exponent = 2f,
         castShadow = false,
-        contentAverage = if (filled && !done) colors.ink else colors.rimBase,
+        contentAverage = if (filled && !done) colors.controlFill else colors.rimBase,
+        surfaceTint = if (filled && !done) {
+            colors.controlFill.copy(alpha = 0.92f)
+        } else {
+            colors.backdropDeep.copy(alpha = 0.72f)
+        },
         onClick = {
             done = true
             onClick()
@@ -669,9 +678,6 @@ private fun ActionPill(label: String, filled: Boolean, onClick: () -> Unit) {
         Box(
             Modifier
                 .fillMaxHeight()
-                .background(
-                    if (filled && !done) colors.ink.copy(alpha = 0.82f) else Color.Transparent
-                )
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -679,7 +685,7 @@ private fun ActionPill(label: String, filled: Boolean, onClick: () -> Unit) {
                 text = if (done) "Done \u2713" else label,
                 color = when {
                     done -> colors.inkSoft
-                    filled -> colors.onInk
+                    filled -> colors.onControlFill
                     else -> colors.ink
                 },
                 fontSize = 10.5.sp,

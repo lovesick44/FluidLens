@@ -117,8 +117,9 @@ fun sceneBackdrop(brush: Brush): BackdropDraw = { rootOffset ->
  *  1. content-tinted soft shadow (avg colour at 8%, 24dp blur, 12dp y-offset) — skipped for small controls
  *  2. backdrop AGSL refraction: graphicsLayer.renderEffect = RuntimeShader lens (+ optional blur)
  *  3. milk veil (white 8.7% light / black 13% dark)
- *  4. 1.5dp prismatic rim (warm edge / cool edge, hue derived from the content average) + 8% specular
- *  5. content
+ *  4. optional tonal fill for controls, kept below the rim and content
+ *  5. 1.5dp prismatic rim (warm edge / cool edge, hue derived from the content average) + 8% specular
+ *  6. content
  * Press feedback is deformation (radius overshoot +2dp, scale 0.97, spring 0.6/400), never a ripple.
  */
 @Composable
@@ -128,6 +129,7 @@ fun LiquidSurface(
     spec: GlassSpec = LocalGlassSpec.current,
     backdrop: BackdropDraw? = null,
     contentAverage: Color = LocalFluidColors.current.rimBase,
+    surfaceTint: Color? = null,
     refractionBoost: Dp = 0.dp,
     castShadow: Boolean = true,
     onClick: (() -> Unit)? = null,
@@ -171,6 +173,12 @@ fun LiquidSurface(
         sceneBackdrop(Brush.verticalGradient(listOf(colors.backdrop, colors.backdropDeep)))
     }
     val surfaceBackdrop = backdrop ?: fallbackBackdrop
+    // Interactive glass gets a quiet theme-toned base by default; selected controls can override it.
+    val resolvedSurfaceTint = surfaceTint ?: if (onClick != null || onLongClick != null) {
+        colors.backdropDeep.copy(alpha = 0.58f)
+    } else {
+        null
+    }
     val shader = remember(spec.shaderEnabled) {
         if (!spec.shaderEnabled) null else runCatching { RuntimeShader(REFRACT_AGSL) }.getOrNull()
     }
@@ -270,7 +278,11 @@ fun LiquidSurface(
         // 3. milk veil
         val veil = if (colors.dark) Color.Black.copy(alpha = spec.tintDark) else Color.White.copy(alpha = spec.tintLight)
         Box(Modifier.matchParentSize().squircle(radiusAnim, shapeExponent).background(veil))
-        // 4. rim + specular highlight (under content so labels stay crisp). Path, gradient brushes
+        // 4. Controls can use a stable tonal fill without replacing the refracted glass beneath it.
+        if (resolvedSurfaceTint != null) {
+            Box(Modifier.matchParentSize().squircle(radiusAnim, shapeExponent).background(resolvedSurfaceTint))
+        }
+        // 5. rim + specular highlight (under content so labels stay crisp). Path, gradient brushes
         // and stroke are built once per (size, radius, exponent, tint, spec) in drawWithCache
         // instead of allocating them on every frame of every animated surface.
         Box(
@@ -304,7 +316,7 @@ fun LiquidSurface(
                     }
                 }
         )
-        // 5. content. Wrap-content (not matchParentSize) so a surface constrained only by height
+        // 6. content. Wrap-content (not matchParentSize) so a surface constrained only by height
         // still sizes itself to its content's intrinsic width; fixed-size callers are unaffected.
         Box(Modifier.padding(contentPadding), content = content)
     }

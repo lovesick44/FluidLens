@@ -12,7 +12,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -138,6 +137,7 @@ fun EscButton(
         spec = spec,
         backdrop = backdrop,
         contentAverage = contentAverage,
+        surfaceTint = colors.backdropDeep.copy(alpha = 0.68f),
         castShadow = false,
         onClick = onClick,
         contentPadding = PaddingValues(0.dp),
@@ -202,8 +202,13 @@ fun RoundGlyphButton(
     active: Boolean = false
 ) {
     val colors = LocalFluidColors.current
-    // Active = dark ink disc with a light glyph (matches the mock's "on" icon buttons).
-    val tint = if (active) colors.onInk else colors.ink.copy(alpha = 0.72f)
+    // Selected controls keep a dark, readable fill in both themes; inactive controls get a quiet frost.
+    val tint = if (active) colors.onControlFill else colors.ink
+    val surfaceTintTarget = if (active) {
+        colors.controlFill.copy(alpha = 0.92f)
+    } else {
+        colors.backdropDeep.copy(alpha = 0.72f)
+    }
     // Feedback that works on every platform: the glyph springs on every press, and springs harder
     // with a smooth ink change whenever "active" flips (pin, loop, auto-next, slideshow).
     val pop = remember { Animatable(1f) }
@@ -222,10 +227,10 @@ fun RoundGlyphButton(
         animationSpec = FluidMotion.standard<Color>(),
         label = "glyphTint"
     )
-    val fillAnim by animateFloatAsState(
-        targetValue = if (active) 1f else 0f,
-        animationSpec = FluidMotion.standard<Float>(),
-        label = "glyphActiveFill"
+    val surfaceTint by animateColorAsState(
+        targetValue = surfaceTintTarget,
+        animationSpec = FluidMotion.standard<Color>(),
+        label = "glyphSurfaceTint"
     )
     LiquidSurface(
         modifier = modifier
@@ -239,6 +244,7 @@ fun RoundGlyphButton(
         spec = spec,
         backdrop = backdrop,
         contentAverage = contentAverage,
+        surfaceTint = surfaceTint,
         castShadow = false,
         onClick = {
             onClick()
@@ -249,14 +255,6 @@ fun RoundGlyphButton(
         }
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (fillAnim > 0.001f) {
-                Canvas(Modifier.matchParentSize()) {
-                    drawPath(
-                        squirclePath(this.size, this.size.width / 2f, 2f),
-                        colors.ink.copy(alpha = 0.90f * fillAnim)
-                    )
-                }
-            }
             Canvas(
                 Modifier
                     .size(size * 0.44f)
@@ -305,6 +303,7 @@ fun SelectionTopBar(
             spec = spec,
             backdrop = backdrop,
             contentAverage = contentAverage,
+            surfaceTint = colors.backdropDeep.copy(alpha = 0.72f),
             castShadow = false,
             contentPadding = PaddingValues(horizontal = 12.dp)
         ) {
@@ -359,6 +358,11 @@ fun SelectionTopBar(
                         spec = spec,
                         backdrop = backdrop,
                         contentAverage = contentAverage,
+                        surfaceTint = if (action.active) {
+                            colors.controlFill.copy(alpha = 0.92f)
+                        } else {
+                            colors.backdropDeep.copy(alpha = 0.72f)
+                        },
                         castShadow = false,
                         onClick = action.onClick,
                         contentPadding = PaddingValues(horizontal = 12.dp)
@@ -366,7 +370,7 @@ fun SelectionTopBar(
                         Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
                             Text(
                                 text = action.label,
-                                color = colors.ink,
+                                color = if (action.active) colors.onControlFill else colors.ink,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -980,6 +984,11 @@ fun TopChipSheet(
                         spec = spec,
                         backdrop = backdrop,
                         contentAverage = chip.average,
+                        surfaceTint = if (chip.selected) {
+                            colors.controlFill.copy(alpha = 0.92f)
+                        } else {
+                            colors.backdropDeep.copy(alpha = 0.72f)
+                        },
                         castShadow = false,
                         onClick = chip.onClick,
                         contentPadding = PaddingValues(horizontal = if (iconOnly) 10.dp else 12.dp)
@@ -989,21 +998,22 @@ fun TopChipSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            val chipInk = if (chip.selected) colors.onControlFill else colors.ink
                             if (chip.selected) {
                                 Canvas(Modifier.size(10.dp)) {
-                                    drawCheckGlyph(colors.ink, this.size.width * 0.16f)
+                                    drawCheckGlyph(chipInk, this.size.width * 0.16f)
                                 }
                             }
                             val glyph = chip.glyph
                             if (glyph != null) {
                                 Canvas(Modifier.size(if (iconOnly) 18.dp else 15.dp)) {
-                                    glyph(colors.ink, this.size.width * (if (iconOnly) 0.085f else 0.10f))
+                                    glyph(chipInk, this.size.width * (if (iconOnly) 0.085f else 0.10f))
                                 }
                             }
                             if (!iconOnly) {
                                 Text(
                                     text = chip.label,
-                                    color = colors.ink,
+                                    color = chipInk,
                                     fontSize = 11.5.sp,
                                     fontWeight = if (chip.selected) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,

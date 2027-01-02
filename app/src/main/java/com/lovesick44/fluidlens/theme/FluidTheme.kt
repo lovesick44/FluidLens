@@ -26,6 +26,9 @@ data class FluidColors(
     val dark: Boolean,
     /** Text / glyph drawn on top of [ink] fills (dark discs, primary pills). */
     val onInk: Color = Color(0xFFF8F6F2),
+    /** Selected controls stay dark and distinct in both themes. */
+    val controlFill: Color = Color(0xFF1D1B18),
+    val onControlFill: Color = Color(0xFFF8F6F2),
     /** Positive status dot (permissions granted, checks). */
     val success: Color = Color(0xFF3E9B55),
     /** Full-bleed video player backdrop behind the clip (always dark, whatever the UI theme). */
@@ -52,6 +55,8 @@ val DarkFluidColors = FluidColors(
     scrim = Color(0x99000000),
     dark = true,
     onInk = Color(0xFF17191D),
+    controlFill = Color(0xFF373C45),
+    onControlFill = Color(0xFFF8F6F2),
     success = Color(0xFF77D5A1)
 )
 

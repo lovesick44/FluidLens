@@ -561,12 +561,9 @@ private fun VideoPlayerContent(
     val safeIndex = pager.settledPage.coerceIn(0, queue.lastIndex)
     val current = queue[safeIndex]
 
-    // Per-clip state: every remember(safeIndex) below belongs to the clip of the settled page
-    // and is rebuilt in the same composition where safeIndex changes, so nothing from the
-    // previous clip (zoom, speed, pause, sheet, subtitles, readouts) can ever be drawn on the
-    // new clip for even one frame while its page is arriving on screen. The new page's player
-    // starts the clip; the clip takes over from here. (The aspect choice is the exception: it
-    // belongs to the player session, see aspect below.)
+    // Clip-specific controls and transforms reset together only after the pager settles; during
+    // the slide the outgoing player keeps its own state and neighbours keep their cached posters.
+    // Aspect is intentionally different: it belongs to the whole player session.
     var playing by remember(safeIndex) { mutableStateOf(true) }
     var positionMs by remember(safeIndex) { mutableLongStateOf(0L) }
     var durationMs by remember(safeIndex) { mutableLongStateOf(current.durationSec * 1000L) }
@@ -574,10 +571,8 @@ private fun VideoPlayerContent(
         mutableStateOf(LoopMode.entries.getOrElse(initialLoop) { LoopMode.OFF })
     }
     var autoNext by remember { mutableStateOf(initialAutoNext) }
-    // The ExoPlayer session of the clip on screen (the settled page, see safeIndex above). Every
-    // page of the carousel owns a session (its neighbours stay paused on their own picture);
-    // this reference is the settled page's one and lets seek / pause / speed / subtitles /
-    // polling talk to the clip on screen.
+    // Only the settled page owns a session; neighbours remain poster-only. This reference is
+    // handed over when the pager settles so controls never address a sliding neighbour.
     var player by remember { mutableStateOf<VideoSession?>(null) }
     var videoW by remember(safeIndex) { mutableIntStateOf(0) }
     var videoH by remember(safeIndex) { mutableIntStateOf(0) }
@@ -591,7 +586,7 @@ private fun VideoPlayerContent(
     var chromeTick by remember { mutableIntStateOf(0) }
     var pinned by remember { mutableStateOf(false) }
     // Orientation: each tap of the rotate button turns the clip a further 90 degrees.
-    var quarterTurns by remember { mutableIntStateOf(0) }
+    var quarterTurns by remember(safeIndex) { mutableIntStateOf(0) }
     // Info sheet: swipe up on the video opens the floating media info card; swipe down on the
     // card, swipe down on the video or Back closes it before the player itself is dismissed.
     var sheetOpen by remember(safeIndex) { mutableStateOf(false) }
@@ -1222,7 +1217,7 @@ private fun VideoPlayerContent(
         if (playError) {
             Text(
                 text = "Can't play this clip",
-                color = colors.onInk.copy(alpha = 0.82f),
+                color = Color.White.copy(alpha = 0.9f),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.align(Alignment.Center)
@@ -1986,12 +1981,14 @@ private fun TransportCapsule(
     onSkipForward: () -> Unit,
     onNext: () -> Unit
 ) {
+    val colors = LocalFluidColors.current
     LiquidSurface(
         modifier = Modifier.width(54.dp),
         radius = 27.dp,
         spec = spec,
         backdrop = backdrop,
         contentAverage = contentAverage,
+        surfaceTint = colors.backdropDeep.copy(alpha = 0.76f),
         contentPadding = PaddingValues(4.dp)
     ) {
         Column(
@@ -2050,7 +2047,7 @@ private fun CapsuleGlyphButton(
                     scaleY = pop.value
                 }
         ) {
-            glyph(colors.ink.copy(alpha = 0.72f), this.size.width * 0.095f)
+            glyph(colors.ink, this.size.width * 0.095f)
         }
     }
 }

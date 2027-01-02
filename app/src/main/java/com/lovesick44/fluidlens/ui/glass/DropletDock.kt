@@ -58,8 +58,6 @@ import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.LocalGlassSpec
-import com.lovesick44.fluidlens.theme.shiftHue
-import com.lovesick44.fluidlens.theme.toGlassLight
 import kotlin.math.abs
 
 enum class DockTab(val label: String) {
@@ -152,6 +150,8 @@ fun DropletDock(
         spec = spec,
         backdrop = backdrop,
         contentAverage = contentAverage,
+        surfaceTint = colors.backdropDeep.copy(alpha = 0.66f),
+        anchorToRoot = false,
         highlightTilt = highlightTilt,
         pillCaps = false
     ) {
@@ -178,10 +178,7 @@ fun DropletDock(
                 .height(50.dp)
         ) {
             val path = squirclePath(size, pillPathRadius, spec.exponent)
-            val light = contentAverage.toGlassLight()
-            val top = light.shiftHue(24f, satur = 1.25f, value = 1.02f).copy(alpha = 0.46f)
-            val bottom = light.shiftHue(-18f, satur = 1.2f, value = 0.95f).copy(alpha = 0.30f)
-            drawPath(path, Brush.verticalGradient(listOf(top, bottom)))
+            drawPath(path, colors.controlFill.copy(alpha = 0.94f))
             drawLiquidOverlay(pillPathRadius, spec.exponent, contentAverage, spec, Offset.Zero)
         }
 
@@ -226,7 +223,7 @@ fun DropletDock(
             horizontalArrangement = Arrangement.Center
         ) {
             Canvas(Modifier.size(17.dp)) {
-                drawDockGlyph(selected, colors.ink, 1.9.dp.toPx())
+                drawDockGlyph(selected, colors.onControlFill, 1.9.dp.toPx())
             }
             Spacer(Modifier.width(6.dp))
             AnimatedContent(
@@ -239,7 +236,7 @@ fun DropletDock(
             ) { tab ->
                 Text(
                     text = tab.label,
-                    color = colors.ink,
+                    color = colors.onControlFill,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

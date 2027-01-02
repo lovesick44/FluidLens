@@ -221,7 +221,12 @@ fun VideosScreen(
     var sheetMode by remember { mutableStateOf<TransferMode?>(null) }
     val selecting = selected.isNotEmpty()
     val selectedFiles = remember(selected.toList(), videos) {
-        videos.filter { selected.contains(it.id) }.map { it.toFile() }
+        if (selected.isEmpty()) {
+            emptyList()
+        } else {
+            val selectedIds = selected.toHashSet()
+            videos.filter { it.id in selectedIds }.map { it.toFile() }
+        }
     }
     // Back closes the open top-bar picker (filter / sort / layout) before it leaves the tab.
     BackHandler(enabled = (filterOpen || sortOpen || layoutOpen) && !selecting) {
@@ -456,9 +461,12 @@ fun VideosScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
-        // Destination picker for moving / copying the selected videos.
+        // Build folder thumbnails only when the transfer sheet is requested, not on every tab entry.
         val folderThumbs = remember(videos) {
-            videos.groupBy { parentFolderOf(it.path) }.mapValues { FolderThumb(it.value.first().uri, isVideo = true) }
+            lazy(LazyThreadSafetyMode.NONE) {
+                videos.groupBy { parentFolderOf(it.path) }
+                    .mapValues { FolderThumb(it.value.first().uri, isVideo = true) }
+            }
         }
         val mode = sheetMode
         if (mode != null) {
@@ -466,7 +474,7 @@ fun VideosScreen(
                 mode = mode,
                 count = selectedFiles.size,
                 folders = folders,
-                thumbs = folderThumbs,
+                thumbs = folderThumbs.value,
                 unit = "videos",
                 excludedPaths = emptySet(),
                 allFilesGranted = allFilesGranted,

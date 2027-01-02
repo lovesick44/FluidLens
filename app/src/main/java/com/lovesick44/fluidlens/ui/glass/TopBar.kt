@@ -63,7 +63,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
-import com.lovesick44.fluidlens.theme.toGlassLight
 import kotlin.math.max
 
 /** A round glass icon button: circle pill, glyph drawn in code, press deformation, no ripple. */
@@ -81,7 +80,12 @@ fun GlassIconButton(
     glyph: DrawScope.(Color, Float) -> Unit
 ) {
     val colors = LocalFluidColors.current
-    val tint = if (active) colors.ink else colors.ink.copy(alpha = 0.72f)
+    val tint = if (active) colors.onControlFill else colors.ink
+    val surfaceTint = if (active) {
+        colors.controlFill.copy(alpha = 0.92f)
+    } else {
+        colors.backdropDeep.copy(alpha = 0.72f)
+    }
     val interaction = remember { MutableInteractionSource() }
     LiquidSurface(
         modifier = modifier.size(size),
@@ -89,6 +93,7 @@ fun GlassIconButton(
         spec = spec,
         backdrop = backdrop,
         contentAverage = contentAverage,
+        surfaceTint = surfaceTint,
         castShadow = false
     ) {
         Box(
@@ -105,18 +110,6 @@ fun GlassIconButton(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            if (active) {
-                Canvas(Modifier.matchParentSize().squircle(size / 2, spec.exponent)) {
-                    drawRect(
-                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                            listOf(
-                                contentAverage.toGlassLight().copy(alpha = 0.34f),
-                                contentAverage.toGlassLight().copy(alpha = 0.18f)
-                            )
-                        )
-                    )
-                }
-            }
             Canvas(Modifier.size(size * 0.46f)) {
                 glyph(tint, this.size.width * 0.085f)
             }
@@ -165,6 +158,7 @@ fun ScreenTopBar(
             spec = spec,
             backdrop = backdrop,
             contentAverage = contentAverage,
+            surfaceTint = colors.backdropDeep.copy(alpha = 0.68f),
             contentPadding = PaddingValues(horizontal = 14.dp)
         ) {
             Row(
