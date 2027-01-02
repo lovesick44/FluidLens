@@ -12,8 +12,8 @@ android {
         applicationId = "com.lovesick44.fluidlens"
         minSdk = 34
         targetSdk = 35
-        versionCode = 39
-        versionName = "0.8.6"
+        versionCode = 40
+        versionName = "0.8.7"
     }
 
     signingConfigs {
@@ -28,18 +28,29 @@ android {
     }
 
     buildTypes {
+        // The shipped stable APK is a REAL release build: non-debuggable, R8-minified, with
+        // resource shrinking. Up to v0.8.6 the release page served app-debug.apk (debuggable),
+        // which on a phone runs Compose through the slow debug/interpreter path - the reason
+        // every screen stayed laggy no matter what the code did. Signed with the same fixed key
+        // as the old debug APK, so the installed app updates in place.
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (file("fluidlens-signing.jks").exists()) {
+                signingConfig = signingConfigs.getByName("fluidlens")
+            }
         }
         debug {
             if (file("fluidlens-signing.jks").exists()) {
                 signingConfig = signingConfigs.getByName("fluidlens")
             }
         }
-        // Dev build: identical to debug but with its own application id and "-dev" version
-        // suffix, so it installs alongside the stable Fluid Lens and updates itself in place.
+        // Dev build: optimised exactly like release (so speed tests on the dev APK mean
+        // something) but with its own application id and "-dev" version suffix, so it installs
+        // alongside the stable Fluid Lens and updates itself in place.
         create("dev") {
-            initWith(getByName("debug"))
+            initWith(getByName("release"))
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
         }

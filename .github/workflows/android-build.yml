@@ -39,18 +39,19 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      # Two APKs from one build:
-      #  - debug: stable, com.lovesick44.fluidlens ("Fluid Lens")
-      #  - dev:   com.lovesick44.fluidlens.dev, versionName "-dev", label "Fluid Lens Dev",
-      #           installs alongside the stable app and updates itself in place.
-      - name: Run unit tests and build debug APKs (stable + dev)
-        run: gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDev --no-daemon
+      # Two APKs from one build, both optimised release-style builds (non-debuggable, R8):
+      #  - release: stable, com.lovesick44.fluidlens ("Fluid Lens")
+      #  - dev:     com.lovesick44.fluidlens.dev, versionName "-dev", label "Fluid Lens Dev",
+      #             installs alongside the stable app and updates itself in place.
+      # Unit tests still run on the debug variant (testDebugUnitTest).
+      - name: Run unit tests and build release APKs (stable + dev)
+        run: gradle :app:testDebugUnitTest :app:assembleRelease :app:assembleDev --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
-          name: fluidlens-debug-apks
+          name: fluidlens-release-apks
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/dev/app-dev.apk
 
   release:
@@ -62,7 +63,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: fluidlens-debug-apks
+          name: fluidlens-release-apks
           path: apks
 
       - name: Publish release APKs
@@ -72,10 +73,10 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          STABLE="$(find apks -name 'app-debug.apk' -print -quit)"
+          STABLE="$(find apks -name 'app-release.apk' -print -quit)"
           DEV="$(find apks -name 'app-dev.apk' -print -quit)"
           if [ -z "$STABLE" ] || [ -z "$DEV" ]; then
-            echo "::error::Expected both app-debug.apk and app-dev.apk in the build artifact"
+            echo "::error::Expected both app-release.apk and app-dev.apk in the build artifact"
             find apks -type f || true
             exit 1
           fi

@@ -73,7 +73,7 @@ import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
-import com.lovesick44.fluidlens.ui.glass.SystemBarsWithChrome
+import com.lovesick44.fluidlens.ui.glass.SystemBarsAlwaysHidden
 import com.lovesick44.fluidlens.ui.glass.drawBackGlyph
 import com.lovesick44.fluidlens.ui.glass.drawForwardGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
@@ -193,8 +193,14 @@ private fun PhotoViewerContent(
     var chromeTick by remember { mutableIntStateOf(0) }
     // Pin: holds the chrome open (no auto-hide) and a tap no longer hides it.
     var pinned by remember { mutableStateOf(false) }
-    // Phone status / navigation bars follow the chrome; leaving the viewer restores them.
-    SystemBarsWithChrome(chromeVisible)
+    // Plan B (pre-approved, v0.6.9 behaviour): the phone's status / navigation bars stay hidden
+    // for the whole time the photo viewer is open and come back when it closes. Earlier rounds
+    // let them follow the chrome (show with it, hide with it), but over tall / screenshot photos
+    // the bar kept colliding with the pin / title / Esc row, so the bars simply never show here
+    // now. The row still reserves the status-bar / cutout strip all the time (viewerTopChrome),
+    // so it sits below the (hidden) status bar area and never moves. The video player keeps its
+    // show / hide behaviour, which the owner confirmed is fine.
+    SystemBarsAlwaysHidden()
 
     // Per-photo state. Keying to the page id resets rotation, zoom, sheet and delete confirmation
     // the moment another photo settles, so nothing leaks from one photo to the next.

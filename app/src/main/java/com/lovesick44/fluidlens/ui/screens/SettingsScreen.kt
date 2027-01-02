@@ -332,8 +332,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
             Text(
                 // Real version from the build, so the footer never goes stale again.
-                text = "Fluid Lens " + BuildConfig.VERSION_NAME + " - reads your device gallery, " +
-                    (if (BuildConfig.DEBUG) "debug build" else "release build"),
+                text = "Fluid Lens " + BuildConfig.VERSION_NAME + " - reads your device gallery",
                 color = colors.inkSoft,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
