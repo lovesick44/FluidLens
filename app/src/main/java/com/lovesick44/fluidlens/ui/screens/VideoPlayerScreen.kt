@@ -939,7 +939,7 @@ private fun VideoPage(
                 val m = Matrix()
                 val turned = turnsNow % 2 == 1
                 val tw = if (turned) bh else bw
-                val th = if (turned) bw :w bh
+                val th = if (turned) bw else bh
                 val vw = w * (if (ratio > 0f) ratio else 1f)
                 val cover = max(tw.toFloat() / vw, th.toFloat() / h)
                 m.setScale(vw * cover / tw, h * cover / th, tw / 2f, th / 2f)
