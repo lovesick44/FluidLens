@@ -86,7 +86,7 @@ jobs:
           fi
           cp "$DEV" dev-FluidLens.apk
           TAG="dev-build"
-          NOTES="Automatic development build from the `dev` branch (commit ${SHA}). Install alongside the stable app; it updates itself in place."
+          NOTES="Automatic development build from the dev branch (commit ${SHA}). Install alongside the stable app; it updates itself in place."
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --prerelease --title "Fluid Lens Dev build" --target "$SHA" --notes "$NOTES"
           else
