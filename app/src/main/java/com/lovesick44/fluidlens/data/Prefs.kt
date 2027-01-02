@@ -87,6 +87,24 @@ object Prefs {
         sp(c).edit().putString("glassQuality", q.name).apply()
     }
 
+    /**
+     * Saved playback position for one clip in milliseconds (0 = none), keyed by the clip's
+     * content URI. The video player resumes from here next time the clip is opened.
+     */
+    fun resumePosition(c: Context, key: String): Long = sp(c).getLong("resume_" + key, 0L)
+
+    /**
+     * Remembers where playback of [key] was left. The first few seconds and the final five
+     * seconds are not remembered, so a clip always starts from the top when it was barely
+     * started or already watched to the end.
+     */
+    fun setResumePosition(c: Context, key: String, ms: Long, durationMs: Long = 0L) {
+        val nearEnd = durationMs > 0L && ms >= durationMs - 5000L
+        val e = sp(c).edit()
+        if (ms <= 3000L || nearEnd) e.remove("resume_" + key) else e.putLong("resume_" + key, ms)
+        e.apply()
+    }
+
     /** Default sort for the Pics and Videos tabs. */
     fun defaultMediaSort(): MediaSort = when (sort) {
         1 -> MediaSort.OLDEST

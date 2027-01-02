@@ -40,6 +40,11 @@ android {
             if (file("fluidlens-signing.jks").exists()) {
                 signingConfig = signingConfigs.getByName("fluidlens")
             }
+            // Phones are arm64; dropping the other ABIs keeps the libVLC payload to one slice.
+            ndk {
+                abiFilters.clear()
+                abiFilters.add("arm64-v8a")
+            }
         }
         debug {
             if (file("fluidlens-signing.jks").exists()) {
@@ -53,6 +58,11 @@ android {
             initWith(getByName("release"))
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
+            // initWith copies the release ABI filter; stated again so it cannot drift.
+            ndk {
+                abiFilters.clear()
+                abiFilters.add("arm64-v8a")
+            }
         }
     }
     compileOptions {
@@ -92,11 +102,12 @@ dependencies {
     // itself in ThumbFetcher (tiles, covers and the full-size viewer).
     implementation("io.coil-kt:coil-svg:2.7.0")
     implementation("com.caverock:androidsvg-aar:1.4")
-    // Media3 ExoPlayer: hardware-accelerated video playback with decoder fallback, the same
-    // engine the MIT gallery-android uses for its viewer.
-    implementation("androidx.media3:media3-exoplayer:1.5.1")
-    implementation("androidx.media3:media3-common:1.5.1")
-    implementation("androidx.media3:media3-ui:1.5.1")
+    // libVLC (VLC engine): plays practically any video and audio format, including AVI / WMV /
+    // FLV / MPG and AC3 / DTS sound the phone's own decoders cannot handle, with embedded
+    // subtitles. 3.6.5 is the newest 3.6.x line (3.7.x pulls a newer Kotlin stdlib than this
+    // project's Kotlin 2.0.21). The AAR ships every ABI; release and dev keep only arm64-v8a
+    // (see buildTypes), debug stays all-ABI so the x86_64 emulator smoke test can run.
+    implementation("org.videolan.android:libvlc-all:3.6.5")
     implementation("androidx.palette:palette:1.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")

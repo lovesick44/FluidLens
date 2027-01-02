@@ -688,3 +688,75 @@ fun DrawScope.drawEraseExifGlyph(tint: Color, stroke: Float) {
     drawLine(tint, Offset(w * 0.30f, h * 0.59f), Offset(w * 0.52f, h * 0.59f), strokeWidth = stroke * 0.85f, cap = StrokeCap.Round)
     drawLine(tint, Offset(w * 0.16f, h * 0.88f), Offset(w * 0.84f, h * 0.12f), strokeWidth = stroke * 1.1f, cap = StrokeCap.Round)
 }
+
+/** Tune: three slider lanes with a knob on each (opens the Speed / Aspect / Subtitles chips). */
+fun DrawScope.drawSlidersGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val lanes = listOf(0.24f, 0.50f, 0.76f)
+    val knobs = listOf(0.36f, 0.68f, 0.44f)
+    lanes.forEachIndexed { i, y ->
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.14f, h * y),
+            end = Offset(w * 0.86f, h * y),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawCircle(color = tint, radius = stroke * 1.9f, center = Offset(w * knobs[i], h * y))
+    }
+}
+
+/**
+ * Skip ten seconds: a round arrow around the digits "10". Drawn on a 24-grid so the two
+ * skip glyphs match the rotate and loop icons. [forward] sweeps clockwise, the mirror image
+ * sweeps the other way.
+ */
+private fun DrawScope.drawSkipTenGlyph(tint: Color, stroke: Float, forward: Boolean) {
+    val u = size.width / 24f
+    val v = size.height / 24f
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    // Ring with an opening at the top where the arrow head sits.
+    drawArc(
+        color = tint,
+        startAngle = if (forward) -50f else 230f,
+        sweepAngle = if (forward) 290f else -290f,
+        useCenter = false,
+        topLeft = Offset(3f * u, 3f * v),
+        size = Size(18f * u, 18f * v),
+        style = sw
+    )
+    // Arrow head at the end of the sweep, pointing along the direction of travel.
+    if (forward) {
+        drawLine(tint, Offset(7.5f * u, 4.2f * v), Offset(5.0f * u, 8.2f * v), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(7.5f * u, 4.2f * v), Offset(2.8f * u, 4.4f * v), strokeWidth = stroke, cap = StrokeCap.Round)
+    } else {
+        drawLine(tint, Offset(16.5f * u, 4.2f * v), Offset(19.0f * u, 8.2f * v), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(16.5f * u, 4.2f * v), Offset(21.2f * u, 4.4f * v), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+    // "10" in the middle.
+    val digit = Stroke(width = stroke * 0.85f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val one = Path().apply {
+        moveTo(8.8f * u, 10.4f * v)
+        lineTo(10.3f * u, 8.9f * v)
+        lineTo(10.3f * u, 15.3f * v)
+    }
+    drawPath(one, tint, style = digit)
+    drawRoundRect(
+        color = tint,
+        topLeft = Offset(11.9f * u, 8.9f * v),
+        size = Size(3.4f * u, 6.4f * v),
+        cornerRadius = CornerRadius(1.7f * u, 1.7f * v),
+        style = digit
+    )
+}
+
+/** Skip back ten seconds (counter-clockwise "10" ring). */
+fun DrawScope.drawSkipBack10Glyph(tint: Color, stroke: Float) {
+    drawSkipTenGlyph(tint, stroke, forward = false)
+}
+
+/** Skip forward ten seconds (clockwise "10" ring). */
+fun DrawScope.drawSkipForward10Glyph(tint: Color, stroke: Float) {
+    drawSkipTenGlyph(tint, stroke, forward = true)
+}

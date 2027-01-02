@@ -3,10 +3,8 @@
 package com.lovesick44.fluidlens.feature.videos
 
 import android.content.Context
-import android.graphics.Matrix
-import android.media.MediaMetadataRetriever
-import android.net.Uri
-import android.view.TextureView
+import android.media.AudioManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -67,6 +65,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
@@ -80,22 +79,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
-import androidx.media3.exoplayer.ExoPlayer
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.max
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryVideo
+import com.lovesick44.fluidlens.data.Prefs
 import com.lovesick44.fluidlens.data.formatDuration
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.data.toFile
@@ -109,23 +99,43 @@ import com.lovesick44.fluidlens.ui.glass.SystemBarsWithChrome
 import com.lovesick44.fluidlens.ui.glass.VideoPoster
 import com.lovesick44.fluidlens.ui.glass.drawBackGlyph
 import com.lovesick44.fluidlens.ui.glass.drawForwardGlyph
+import com.lovesick44.fluidlens.ui.glass.drawLockGlyph
 import com.lovesick44.fluidlens.ui.glass.drawLoopGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPinGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.drawRotateGlyph
+import com.lovesick44.fluidlens.ui.glass.drawSkipBack10Glyph
+import com.lovesick44.fluidlens.ui.glass.drawSkipForward10Glyph
+import com.lovesick44.fluidlens.ui.glass.drawSlidersGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
+import com.lovesick44.fluidlens.ui.glass.findActivity
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.viewerBottomInset
 import com.lovesick44.fluidlens.ui.glass.viewerTopChrome
+import com.lovesick44.fluidlens.ui.kit.ChipOption
 import com.lovesick44.fluidlens.ui.kit.EscButton
 import com.lovesick44.fluidlens.ui.kit.MediaInfoSheet
 import com.lovesick44.fluidlens.ui.kit.RoundGlyphButton
+import com.lovesick44.fluidlens.ui.kit.TopChipSheet
 import com.lovesick44.fluidlens.ui.kit.TrashConfirmSheet
 import com.lovesick44.fluidlens.ui.kit.VideoExtras
 import com.lovesick44.fluidlens.ui.kit.buildVideoInfo
 import com.lovesick44.fluidlens.ui.kit.readVideoExtras
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.interfaces.IMedia
+import org.videolan.libvlc.util.VLCVideoLayout
 
 /** Loop behaviour of the video playlist: play once, loop the whole playlist, or loop one clip. */
 private enum class LoopMode {
@@ -140,17 +150,75 @@ private enum class LoopMode {
     }
 }
 
+/** How the clip is fitted into the screen (the Aspect chips in the tune sheet). */
+private enum class VideoAspect(val label: String, val scaleType: MediaPlayer.ScaleType) {
+    FILL("Fill", MediaPlayer.ScaleType.SURFACE_FILL),
+    FIT("Fit", MediaPlayer.ScaleType.SURFACE_BEST_FIT),
+    RATIO_16_9("16:9", MediaPlayer.ScaleType.SURFACE_16_9),
+    RATIO_4_3("4:3", MediaPlayer.ScaleType.SURFACE_4_3),
+    ORIGINAL("Original", MediaPlayer.ScaleType.SURFACE_ORIGINAL)
+}
+
+/** One selectable subtitle track reported by the player (embedded or external). */
+private data class SubtitleChoice(val id: Int, val label: String)
+
+/** Speeds offered in the tune sheet, slowest first. */
+private val PLAYBACK_SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+private fun speedLabel(v: Float): String =
+    (if (v == v.toInt().toFloat()) v.toInt().toString() else v.toString()) + "x"
+
+/** Subtitles that sit next to the video file with the same name (base.srt / .vtt / .ass / .ssa). */
+private fun externalSubtitleFiles(clip: GalleryVideo): List<File> {
+    val path = clip.path
+    if (path.isEmpty()) return emptyList()
+    val file = File(path)
+    val dir = file.parentFile ?: return emptyList()
+    val base = file.nameWithoutExtension
+    val out = ArrayList<File>()
+    for (ext in listOf(".srt", ".vtt", ".ass", ".ssa")) {
+        val candidate = File(dir, base + ext)
+        if (candidate.isFile && candidate.canRead()) out += candidate
+    }
+    return out
+}
+
+/** Current screen brightness for swipe control: the window override when set, else the system level. */
+private fun currentBrightness(context: Context): Float {
+    val attr = runCatching { context.findActivity()?.window?.attributes?.screenBrightness }.getOrNull() ?: -1f
+    if (attr >= 0f) return attr.coerceIn(0.01f, 1f)
+    val sys = runCatching {
+        Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+    }.getOrDefault(128)
+    return (sys / 255f).coerceIn(0.01f, 1f)
+}
+
+/** Applies a brightness to this app's window only (no system setting is changed). */
+private fun applyWindowBrightness(context: Context, value: Float) {
+    val win = context.findActivity()?.window ?: return
+    runCatching {
+        val lp = win.attributes
+        lp.screenBrightness = value.coerceIn(0.01f, 1f)
+        win.attributes = lp
+    }
+}
+
 /**
- * Real video player overlay, rebuilt on the same model as the MIT gallery-android viewer:
- * a Compose HorizontalPager turns between clips (the finger scrolls the pager itself, so a swipe
- * can grab a moving page mid-slide and rapid swipes always land) and the clip on screen plays
- * through Media3 ExoPlayer, which drives the phone's hardware decoders and falls back to software
- * decoders when a codec is missing. Each page draws its clip into a TextureView, scaled to cover
- * the screen edge to edge, and the neighbouring pages show their poster frame. Chrome, gestures,
- * loop Off / All / One, auto-next, info sheet and trash work as before: pin / title / Esc on top,
- * rotate / prev / play-pause / next / loop on the right rail, trash and the scrub line at the
- * bottom; tap toggles the chrome and the phone bars with it, pinch / double-tap zoom, drag to pan
- * while zoomed, swipe left / right for the next / previous clip at 1x, swipe up for clip info.
+ * Real video player overlay running on the VLC engine (libVLC): a Compose HorizontalPager turns
+ * between clips (the finger scrolls the pager itself, so a swipe can grab a moving page mid-slide
+ * and rapid swipes always land) and the clip on screen plays through libVLC, which handles
+ * practically every container and codec - AVI, WMV, FLV, MKV, MP4, MPG, AC3 / DTS sound, embedded
+ * subtitles - with hardware decoding where the phone supports it. Each active page draws its clip
+ * into a TextureView inside a VLCVideoLayout, scaled edge to edge by default, and the neighbouring
+ * pages show their poster frame.
+ *
+ * Layout is the same as before: pin / title / Esc on top, the right rail with rotate, tune,
+ * prev / -10s / play-pause / +10s / next, loop and lock, trash at the bottom and the full-width
+ * scrub line under it. The tune button opens the same glass chip strip the gallery uses for sort
+ * and filter: Speed, Aspect ratio and Subtitles. Extra gestures: hold a finger still for 2x
+ * speed, swipe up / down on the left third for brightness and on the right third for volume,
+ * swipe up in the middle for clip info. Playback position is remembered per clip and resumed
+ * next time; pressing Home while the player is open shrinks it to a picture-in-picture window.
  */
 @Composable
 fun VideoPlayerScreen(
@@ -230,9 +298,10 @@ private fun VideoPlayerContent(
         mutableStateOf(LoopMode.entries.getOrElse(initialLoop) { LoopMode.OFF })
     }
     var autoNext by remember { mutableStateOf(initialAutoNext) }
-    // The ExoPlayer of the clip on screen. Each active page owns its own player and releases it
-    // when it scrolls away; this reference lets seek / pause / polling talk to the current clip.
-    var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    // The libVLC player of the clip on screen. Each active page owns its own player and releases
+    // it when it scrolls away; this reference lets seek / pause / speed / subtitles / polling talk
+    // to the current clip.
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var videoW by remember { mutableIntStateOf(0) }
     var videoH by remember { mutableIntStateOf(0) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -244,10 +313,6 @@ private fun VideoPlayerContent(
     var chromeVisible by remember { mutableStateOf(true) }
     var chromeTick by remember { mutableIntStateOf(0) }
     var pinned by remember { mutableStateOf(false) }
-    // Phone status / navigation bars follow the chrome, like the system gallery and the photo
-    // viewer: a tap reveals the chrome and the phone bars together, tapping again (or the
-    // auto-hide timer) hides both, and pin keeps both open.
-    SystemBarsWithChrome(chromeVisible)
     // Orientation: each tap of the rotate button turns the clip a further 90 degrees.
     var quarterTurns by remember { mutableIntStateOf(0) }
     // Info sheet: swipe up on the video opens the floating media info card; swipe down on the
@@ -259,9 +324,61 @@ private fun VideoPlayerContent(
         animationSpec = FluidMotion.pour(),
         label = "videoSheetPour"
     )
-    BackHandler(enabled = sheetOpen) { sheetOpen = false }
-    // Info sheet contents: clip facts pulled from MediaMetadataRetriever and the file on disk,
-    // merged with the live dimensions and duration the player learns once the clip is prepared.
+
+    // Tune sheet (Speed / Aspect / Subtitles), touch lock and hold-for-2x.
+    var tuneOpen by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(false) }
+    var speed by remember { mutableFloatStateOf(1f) }
+    var holding2x by remember { mutableStateOf(false) }
+    var aspect by remember { mutableStateOf(VideoAspect.FILL) }
+    var spuChoices by remember { mutableStateOf<List<SubtitleChoice>>(emptyList()) }
+    var spuTrackId by remember { mutableIntStateOf(-1) }
+    // Small glass pill for the momentary readouts (2x speed, brightness, volume).
+    var hudText by remember { mutableStateOf<String?>(null) }
+    var hudTick by remember { mutableIntStateOf(0) }
+    val showHud: (String) -> Unit = { text ->
+        hudText = text
+        hudTick++
+    }
+
+    // Resume: the saved position of this clip is applied once, the first time it reports Playing.
+    val pendingResumeMs = remember(current.id) { Prefs.resumePosition(context, current.uri.toString()) }
+    var resumeApplied by remember(current.id) { mutableStateOf(false) }
+    var endedAtEnd by remember(current.id) { mutableStateOf(false) }
+
+    // Picture-in-picture: the activity reads this when Home is pressed, and tells us when the
+    // player is floating so every control can be hidden.
+    val inPip = VideoPip.inPip
+    DisposableEffect(Unit) {
+        VideoPip.open = true
+        val originalBrightness = runCatching {
+            context.findActivity()?.window?.attributes?.screenBrightness
+        }.getOrNull() ?: -1f
+        onDispose {
+            VideoPip.closed()
+            // The brightness swipe only borrows this app's window; hand it back as it was.
+            runCatching {
+                val win = context.findActivity()?.window ?: return@runCatching
+                val lp = win.attributes
+                lp.screenBrightness = originalBrightness
+                win.attributes = lp
+            }
+        }
+    }
+    LaunchedEffect(videoW, videoH) {
+        if (videoW > 0 && videoH > 0) {
+            VideoPip.aspectW = videoW
+            VideoPip.aspectH = videoH
+        }
+    }
+
+    // Phone status / navigation bars follow the chrome, like the system gallery and the photo
+    // viewer: a tap reveals the chrome and the phone bars together, tapping again (or the
+    // auto-hide timer) hides both, and pin keeps both open. Locked hides everything.
+    SystemBarsWithChrome(chromeVisible && !locked && !inPip)
+
+    // Info sheet contents: clip facts pulled from the file header and the file on disk, merged
+    // with the live dimensions and duration the player learns once the clip is running.
     var videoExtras by remember { mutableStateOf(VideoExtras()) }
     LaunchedEffect(current.id) {
         videoExtras = VideoExtras()
@@ -276,12 +393,23 @@ private fun VideoPlayerContent(
         chromeVisible = true
         chromeTick++
     }
-    // Paused while the trash confirmation or the info sheet is open (as in the photo viewer),
-    // so the chrome and the phone bars stay put until the sheet closes.
-    LaunchedEffect(chromeVisible, chromeTick, pinned, confirmDelete, sheetOpen) {
-        if (chromeVisible && !pinned && !confirmDelete && !sheetOpen) {
+    BackHandler(enabled = sheetOpen && !locked) { sheetOpen = false }
+    BackHandler(enabled = tuneOpen && !locked) { tuneOpen = false; poke() }
+    BackHandler(enabled = locked) { locked = false; poke() }
+    // Paused while the trash confirmation, the info sheet or the tune chips are open (as in the
+    // photo viewer), so the chrome and the phone bars stay put until they close.
+    LaunchedEffect(
+        chromeVisible, chromeTick, pinned, confirmDelete, sheetOpen, tuneOpen, locked, holding2x, inPip
+    ) {
+        if (chromeVisible && !pinned && !confirmDelete && !sheetOpen && !tuneOpen && !locked && !holding2x && !inPip) {
             delay(hideSec * 1000L)
             chromeVisible = false
+        }
+    }
+    LaunchedEffect(hudTick) {
+        if (hudText != null) {
+            delay(900)
+            hudText = null
         }
     }
     // The ring's sweep is derived from the polled position and only read in the draw phase, so
@@ -301,8 +429,8 @@ private fun VideoPlayerContent(
     var lastTapMs by remember { mutableLongStateOf(0L) }
     val scope = rememberCoroutineScope()
 
-    // New clip on screen: fresh zoom, playback and sheet state. The new page's ExoPlayer is
-    // created with playWhenReady already true; the clip takes over from here.
+    // New clip on screen: fresh zoom, playback, tune and sheet state. The new page's player
+    // starts the clip; the clip takes over from here.
     LaunchedEffect(current.id) {
         zoom = 1f
         panX = 0f
@@ -311,12 +439,18 @@ private fun VideoPlayerContent(
         playError = false
         positionMs = 0L
         durationMs = current.durationSec * 1000L
-        // For the info sheet only: the page's own cover matrix keeps its last decoder size
-        // until the new clip reports its own, so the video never draws stretched.
+        // For the info sheet only: the page's own player keeps its last track size until the new
+        // clip reports its own, so the video never draws stretched.
         videoW = 0
         videoH = 0
         sheetOpen = false
         sheetDrag = 0f
+        tuneOpen = false
+        holding2x = false
+        speed = 1f
+        aspect = VideoAspect.FILL
+        spuChoices = emptyList()
+        spuTrackId = -1
     }
 
     // Move the pager by [step] pages (+1 next, -1 previous), wrapping past either end. A step of
@@ -340,23 +474,37 @@ private fun VideoPlayerContent(
         }
     }
 
-    // A clip reached its end. Loop one never gets here (ExoPlayer repeats the clip itself).
-    // Loop all advances and wraps; loop off advances while auto-next is on and stops at the end.
+    // Restart the current clip from its first frame (loop one, or a single-clip loop all).
+    val restartCurrent: () -> Unit = {
+        positionMs = 0L
+        endedAtEnd = false
+        val p = player
+        if (p != null) {
+            runCatching { p.stop() }
+            runCatching { p.setTime(0L, true) }
+            runCatching { p.play() }
+        }
+        playing = true
+    }
+
+    // A clip reached its end. Loop one restarts it; loop all advances and wraps (or restarts when
+    // it is the only clip); loop off advances while auto-next is on and stops on the last clip.
     val onClipEnded: (Long) -> Unit = { id ->
         if (id == current.id && !confirmDelete) {
             when (loopMode) {
-                LoopMode.ONE -> Unit
+                LoopMode.ONE -> restartCurrent()
                 LoopMode.ALL -> if (queue.size > 1) {
                     goTo(1)
                 } else {
-                    positionMs = 0L
-                    runCatching { player?.seekTo(0) }
+                    restartCurrent()
                 }
                 LoopMode.OFF -> if (autoNext && safeIndex < queue.lastIndex) {
                     goTo(1)
                 } else {
                     playing = false
+                    endedAtEnd = true
                     positionMs = durationMs
+                    Prefs.setResumePosition(context, current.uri.toString(), 0L)
                 }
             }
         }
@@ -370,20 +518,65 @@ private fun VideoPlayerContent(
             videoH = h
         }
     }
+    // First Playing after a clip opens: jump to the remembered position, once.
+    val onClipStarted: (Long) -> Unit = { id ->
+        if (id == current.id && !resumeApplied) {
+            resumeApplied = true
+            val r = pendingResumeMs
+            if (r > 0L) {
+                val p = player
+                if (p != null) {
+                    runCatching { p.setTime(r, true) }
+                    positionMs = r
+                }
+            }
+        }
+    }
+    // Subtitle tracks reported by the page (embedded tracks plus same-name external files).
+    val onClipSpu: (Long, List<SubtitleChoice>, Int) -> Unit = { id, choices, selected ->
+        if (id == current.id) {
+            spuChoices = choices
+            spuTrackId = selected
+        }
+    }
 
-    // Poll the live position while playing (four times a second is plenty for the ring).
+    // Poll the live position, clip length and video size while playing (four times a second is
+    // plenty for the ring) and save the resume position about once a second.
     LaunchedEffect(current.id, playing, player) {
         if (!playing) return@LaunchedEffect
+        var tick = 0
         while (true) {
             val p = player
             if (p != null) {
                 runCatching {
-                    positionMs = p.currentPosition.coerceAtLeast(0L)
-                    val d = p.duration
-                    if (d > 0L) durationMs = d
+                    val t = p.getTime()
+                    val len = p.getLength()
+                    if (t >= 0L) positionMs = t
+                    if (len > 0L) durationMs = len
+                    val vt = p.getCurrentVideoTrack()
+                    if (vt != null && vt.width > 0 && vt.height > 0) {
+                        val swapped = vt.orientation == IMedia.VideoTrack.Orientation.LeftBottom ||
+                            vt.orientation == IMedia.VideoTrack.Orientation.RightTop
+                        val w = if (swapped) vt.height else vt.width
+                        val h = if (swapped) vt.width else vt.height
+                        if (w != videoW || h != videoH) onClipSize(current.id, w, h)
+                    }
+                    if (len > 0L) {
+                        tick++
+                        if (tick >= 4) {
+                            tick = 0
+                            Prefs.setResumePosition(context, current.uri.toString(), t.coerceAtLeast(0L), len)
+                        }
+                    }
                 }
             }
             delay(250)
+        }
+    }
+    // Pausing remembers where the clip was left.
+    LaunchedEffect(playing, current.id) {
+        if (!playing && durationMs > 0L && positionMs > 0L) {
+            Prefs.setResumePosition(context, current.uri.toString(), positionMs, durationMs)
         }
     }
 
@@ -393,13 +586,32 @@ private fun VideoPlayerContent(
             playing = false
         } else {
             val p = player
-            if (p != null) {
-                if (p.playbackState == Player.STATE_ENDED) {
+            if (p == null) {
+                playing = true
+            } else {
+                if (endedAtEnd || (durationMs > 0L && positionMs >= durationMs - 80L)) {
                     positionMs = 0L
-                    runCatching { p.seekTo(0) }
+                    endedAtEnd = false
+                    runCatching { p.stop() }
+                    runCatching { p.setTime(0L, true) }
                 }
+                runCatching { p.play() }
                 playing = true
             }
+        }
+    }
+
+    val skipBy: (Long) -> Unit = { deltaMs ->
+        poke()
+        val p = player
+        val len = durationMs
+        if (p != null) {
+            val upper = if (len > 0L) len else Long.MAX_VALUE
+            val target = (positionMs + deltaMs).coerceIn(0L, upper)
+            positionMs = target
+            endedAtEnd = false
+            runCatching { p.setTime(target, true) }
+            if (len > 0L) Prefs.setResumePosition(context, current.uri.toString(), target, len)
         }
     }
 
@@ -407,16 +619,28 @@ private fun VideoPlayerContent(
         if (durationMs > 0L) {
             val target = (frac.coerceIn(0f, 1f) * durationMs).toLong()
             positionMs = target
+            endedAtEnd = false
             val p = player
-            if (p != null) runCatching { p.seekTo(target) }
+            if (p != null) runCatching { p.setTime(target, true) }
+            Prefs.setResumePosition(context, current.uri.toString(), target, durationMs)
         }
+    }
+
+    val selectSubtitle: (Int) -> Unit = { id ->
+        spuTrackId = id
+        val p = player
+        if (p != null) runCatching { p.setSpuTrack(id) }
+        poke()
     }
 
     // Per-clip touch handling, placed on the active page like gallery-android does: the finger
     // works the page content first, and horizontal drags at 1x are left unconsumed so the pager
-    // underneath scrolls natively. Pinch zooms 1x..4x, drag pans while zoomed, a vertical drag at
-    // 1x is the info-sheet pull, a tap toggles the chrome, a double tap toggles zoom.
-    val pageGestures: Modifier = Modifier.pointerInput(current.id) {
+    // underneath scrolls natively. Pinch zooms 1x..4x, drag pans while zoomed, a tap toggles the
+    // chrome (or closes the tune chips), a double tap toggles zoom, holding still for a moment
+    // plays at 2x while the finger stays down, and a vertical drag at 1x is brightness on the
+    // left third, volume on the right third and the info-sheet pull in the middle.
+    val pageGestures: Modifier = Modifier.pointerInput(current.id, locked, inPip) {
+        if (locked || inPip) return@pointerInput
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             var dx = 0f
@@ -426,15 +650,45 @@ private fun VideoPlayerContent(
             var axis = 0
             var pinchStartZoom = zoom
             var zoomAcc = 1f
-            var event: androidx.compose.ui.input.pointer.PointerEvent
-            do {
-                event = awaitPointerEvent()
+            var holdActive = false
+            var holdFired = false
+            var holdDx = 0f
+            var holdDy = 0f
+            var sideZone = 0
+            var sideBaseSet = false
+            var brightBase = 0f
+            var volBase = 0
+            var volMax = 0
+
+            fun endHold() {
+                if (holdActive) {
+                    holdActive = false
+                    onHoldChange(false)
+                }
+            }
+
+            val canHold = zoom <= 1.001f && !tuneOpen && !sheetOpen && !confirmDelete
+            var next: PointerEvent? = if (canHold) {
+                withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { awaitPointerEvent() }
+            } else {
+                awaitPointerEvent()
+            }
+            if (canHold && next == null) {
+                // The finger stayed still for the whole long-press window: 2x speed while held.
+                holdActive = true
+                holdFired = true
+                onHoldChange(true)
+                next = awaitPointerEvent()
+            }
+            while (next != null) {
+                val event = next
                 val pressedChanges = event.changes.filter { it.pressed }
                 val pressed = pressedChanges.size
                 if (pressed >= 2) {
                     // Pinch: zoom is the zoom at pinch start times the product of every
                     // incremental zoom ratio since, clamped 1x..4x. Tracking the ratio
                     // explicitly keeps slow pinches steady.
+                    endHold()
                     if (!multi) {
                         pinchStartZoom = zoom
                         zoomAcc = 1f
@@ -458,26 +712,77 @@ private fun VideoPlayerContent(
                 } else if (pressed == 1 && !multi) {
                     val change = pressedChanges.first()
                     val delta = change.positionChange()
-                    dx += delta.x
-                    dy += delta.y
-                    if (abs(dx) > 14f || abs(dy) > 14f) moved = true
-                    if (zoom > 1f) {
-                        moved = true
-                        val maxX = (boxW * (zoom - 1f)) / 2f
-                        val maxY = (boxH * (zoom - 1f)) / 2f
-                        panX = (panX + delta.x).coerceIn(-maxX, maxX)
-                        panY = (panY + delta.y).coerceIn(-maxY, maxY)
+                    if (holdActive) {
+                        // While the 2x hold runs, real movement ends it; the movement is swallowed
+                        // so it never turns into a swipe.
+                        holdDx += delta.x
+                        holdDy += delta.y
+                        if (abs(holdDx) > viewConfiguration.touchSlop || abs(holdDy) > viewConfiguration.touchSlop) {
+                            endHold()
+                        }
                         change.consume()
-                    } else if (moved) {
-                        // Axis lock on the first clear movement, so a diagonal pull commits to
-                        // either the pager or the info sheet, never both.
-                        if (axis == 0) axis = if (abs(dx) > abs(dy)) 1 else 2
-                        if (axis == 2) change.consume()
-                        // axis == 1 (horizontal): leave the change unconsumed so the pager's
-                        // own scroll takes the swipe, with its fling and snap physics.
+                    } else {
+                        dx += delta.x
+                        dy += delta.y
+                        if (abs(dx) > 14f || abs(dy) > 14f) moved = true
+                        if (zoom > 1f) {
+                            moved = true
+                            val maxX = (boxW * (zoom - 1f)) / 2f
+                            val maxY = (boxH * (zoom - 1f)) / 2f
+                            panX = (panX + delta.x).coerceIn(-maxX, maxX)
+                            panY = (panY + delta.y).coerceIn(-maxY, maxY)
+                            change.consume()
+                        } else if (moved) {
+                            // Axis lock on the first clear movement, so a diagonal pull commits to
+                            // either the pager or the vertical control group, never both.
+                            if (axis == 0) axis = if (abs(dx) > abs(dy)) 1 else 2
+                            if (axis == 2) {
+                                val fracX = down.position.x / boxW.coerceAtLeast(1)
+                                val span = boxH.coerceAtLeast(1) * 0.8f
+                                if (fracX < 0.35f) {
+                                    // Left third: brightness, dragging up brighter.
+                                    if (!sideBaseSet) {
+                                        brightBase = currentBrightness(context)
+                                        sideBaseSet = true
+                                        sideZone = 1
+                                    }
+                                    if (sideZone == 1) {
+                                        val value = (brightBase - dy / span).coerceIn(0.01f, 1f)
+                                        applyWindowBrightness(context, value)
+                                        showHud("Brightness " + (value * 100f).roundToInt() + "%")
+                                    }
+                                } else if (fracX > 0.65f) {
+                                    // Right third: media volume, dragging up louder.
+                                    if (!sideBaseSet) {
+                                        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                                        volMax = runCatching { am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: 0
+                                        volBase = runCatching { am?.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: 0
+                                        sideBaseSet = true
+                                        sideZone = 2
+                                    }
+                                    if (sideZone == 2 && volMax > 0) {
+                                        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                                        val deltaSteps = (-dy / span * volMax).roundToInt()
+                                        val steps = (volBase + deltaSteps).coerceIn(0, volMax)
+                                        runCatching { am?.setStreamVolume(AudioManager.STREAM_MUSIC, steps, 0) }
+                                        showHud("Volume " + (steps * 100f / volMax).roundToInt() + "%")
+                                    }
+                                }
+                            }
+                            // axis == 1 (horizontal): leave the change unconsumed so the pager's
+                            // own scroll takes the swipe, with its fling and snap physics.
+                            change.consume()
+                        }
                     }
                 }
-            } while (event.changes.any { it.pressed })
+                if (!event.changes.any { it.pressed }) {
+                    next = null
+                    break
+                }
+                next = awaitPointerEvent()
+            }
+            endHold()
+            if (holdFired) return@awaitEachGesture
             if (!moved) {
                 val now = down.uptimeMillis
                 if (now - lastTapMs in 0..320) {
@@ -493,7 +798,11 @@ private fun VideoPlayerContent(
                     }
                 } else {
                     lastTapMs = now
-                    if (pinned) {
+                    if (tuneOpen) {
+                        // A tap on the video closes the tune chips before anything else.
+                        tuneOpen = false
+                        poke()
+                    } else if (pinned) {
                         // Pinned chrome never hides on a tap.
                         chromeVisible = true
                     } else {
@@ -502,10 +811,49 @@ private fun VideoPlayerContent(
                     }
                 }
             } else if (!multi && zoom <= 1f && axis == 2) {
-                // Vertical swipe at 1x: up opens the floating info sheet, down closes it.
+                // Vertical swipe at 1x in the middle: up opens the floating info sheet, down closes it.
                 if (dy < -110f) sheetOpen = true else if (dy > 110f && sheetOpen) sheetOpen = false
             }
         }
+    }
+
+    // Tune chips: Speed, Aspect ratio, Subtitles (Off plus every track the clip offers).
+    val tuneChips: List<ChipOption> = buildList {
+        PLAYBACK_SPEEDS.forEach { sp ->
+            add(
+                ChipOption("Speed " + speedLabel(sp), speed == sp, colors.rimBase) {
+                    speed = sp
+                    poke()
+                }
+            )
+        }
+        VideoAspect.entries.forEach { option ->
+            add(
+                ChipOption("Aspect " + option.label, aspect == option, colors.rimBase) {
+                    aspect = option
+                    poke()
+                }
+            )
+        }
+        add(
+            ChipOption("Subtitles off", spuTrackId < 0, colors.rimBase) {
+                selectSubtitle(-1)
+            }
+        )
+        spuChoices.forEach { choice ->
+            add(
+                ChipOption(choice.label, spuTrackId == choice.id, colors.rimBase) {
+                    selectSubtitle(choice.id)
+                }
+            )
+        }
+    }
+
+    val showTopBar = chromeVisible && !confirmDelete && !locked && !inPip && !tuneOpen
+    val showControls = chromeVisible && !confirmDelete && !locked && !inPip
+    val hud = when {
+        holding2x -> "2x speed"
+        else -> hudText
     }
 
     Box(
@@ -513,9 +861,9 @@ private fun VideoPlayerContent(
             .fillMaxSize()
             .background(colors.videoBackdrop)
     ) {
-        // The carousel: one Compose pager page per clip. Only the page on screen holds an
-        // ExoPlayer; the neighbours one page away sit ready with their poster frame, so the
-        // next clip is already in place when a swipe lands on it.
+        // The carousel: one Compose pager page per clip. Only the page on screen holds a VLC
+        // player; the neighbours one page away sit ready with their poster frame, so the next
+        // clip is already in place when a swipe lands on it.
         HorizontalPager(
             state = pager,
             modifier = Modifier
@@ -526,7 +874,7 @@ private fun VideoPlayerContent(
                 },
             key = { queue[it].id },
             beyondViewportPageCount = 1,
-            userScrollEnabled = zoom <= 1.001f && !sheetOpen && !confirmDelete
+            userScrollEnabled = zoom <= 1.001f && !sheetOpen && !confirmDelete && !locked && !tuneOpen
         ) { page ->
             val clip = queue.getOrNull(page)
             if (clip != null) {
@@ -534,20 +882,22 @@ private fun VideoPlayerContent(
                     clip = clip,
                     active = page == pager.currentPage,
                     playing = playing,
-                    loopMode = loopMode,
+                    speed = speed,
+                    holding2x = holding2x,
+                    aspect = aspect,
                     zoom = zoom,
                     panX = panX,
                     panY = panY,
                     quarterTurns = quarterTurns,
-                    boxW = boxW,
-                    boxH = boxH,
                     placeholder = avg,
                     gestureModifier = pageGestures,
-                    onPlayerReady = { exo -> player = exo },
-                    onPlayerRelease = { exo -> if (player === exo) player = null },
+                    onPlayerReady = { mp -> player = mp },
+                    onPlayerRelease = { mp -> if (player === mp) player = null },
+                    onStarted = onClipStarted,
                     onEnded = onClipEnded,
                     onError = onClipError,
-                    onVideoSize = onClipSize
+                    onVideoSize = onClipSize,
+                    onSpu = onClipSpu
                 )
             }
         }
@@ -566,7 +916,7 @@ private fun VideoPlayerContent(
         // Top chrome, as in the approved player preview: pin on the left (holds the chrome open),
         // the clip name centred between pin and the round Esc button on the right (no back arrow).
         AnimatedVisibility(
-            visible = chromeVisible && !confirmDelete,
+            visible = showTopBar,
             enter = fadeIn(FluidMotion.standard<Float>()),
             exit = fadeOut(FluidMotion.standard<Float>()),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -645,9 +995,29 @@ private fun VideoPlayerContent(
             }
         }
 
-        // Zoom readout: the same small glass pill as the photo viewer, shown while zoomed past 1x.
+        // Tune chips (Speed / Aspect / Subtitles): the same glass strip the gallery uses for sort
+        // and filter, sliding into the top bar's slot while the sliders button is active.
+        TopChipSheet(
+            visible = tuneOpen && chromeVisible && !confirmDelete && !locked && !inPip,
+            chips = tuneChips,
+            spec = spec,
+            backdrop = backdrop,
+            contentAverage = avg,
+            onClose = {
+                tuneOpen = false
+                poke()
+            },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+
+        // Momentary readout pill: zoom factor, the 2x hold, brightness or volume.
+        val pillText = when {
+            hud != null -> hud
+            zoom > 1.02f -> zoomLabel(zoom)
+            else -> null
+        }
         AnimatedVisibility(
-            visible = zoom > 1.02f,
+            visible = pillText != null && !locked && !inPip,
             enter = fadeIn(FluidMotion.standard<Float>()),
             exit = fadeOut(FluidMotion.standard<Float>()),
             modifier = Modifier
@@ -666,7 +1036,7 @@ private fun VideoPlayerContent(
             ) {
                 Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = zoomLabel(zoom),
+                        text = pillText ?: "",
                         color = colors.ink,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -677,12 +1047,12 @@ private fun VideoPlayerContent(
             }
         }
 
-        // Player chrome, in the order of the approved player preview: controls live on a right
-        // rail - rotate on top, the prev / play-pause / next transport capsule centred, the loop
-        // toggle under it - and trash at the bottom just above the full-width scrub line, which
-        // owns the bottom edge (elapsed time, played fill, draggable knob, clip length).
+        // Player chrome: controls live on a right rail - rotate, tune, the transport capsule
+        // (prev / -10s / play-pause / +10s / next), loop and lock - and trash at the bottom just
+        // above the full-width scrub line, which owns the bottom edge (elapsed time, played fill,
+        // draggable knob, clip length).
         AnimatedVisibility(
-            visible = chromeVisible && !confirmDelete,
+            visible = showControls,
             enter = fadeIn(FluidMotion.standard<Float>()),
             exit = fadeOut(FluidMotion.standard<Float>()),
             modifier = Modifier.fillMaxSize()
@@ -701,14 +1071,14 @@ private fun VideoPlayerContent(
                     Spacer(Modifier.size(43.dp))
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         // Rotate: turns the clip a further 90 degrees (tap action, stays light).
                         RoundGlyphButton(
                             spec = spec,
                             backdrop = backdrop,
                             contentAverage = avg,
-                            size = 43.dp,
+                            size = 40.dp,
                             label = "Rotate 90 degrees",
                             glyph = { tint, sw -> drawRotateGlyph(tint, sw) },
                             onClick = {
@@ -716,14 +1086,31 @@ private fun VideoPlayerContent(
                                 quarterTurns = (quarterTurns + 1) % 4
                             }
                         )
-                        // Transport capsule: prev / play-pause / next grouped as one glass unit.
+                        // Tune: opens the Speed / Aspect / Subtitles chips at the top of the screen.
+                        RoundGlyphButton(
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = avg,
+                            size = 40.dp,
+                            active = tuneOpen,
+                            label = "Playback settings",
+                            glyph = { tint, sw -> drawSlidersGlyph(tint, sw) },
+                            onClick = {
+                                poke()
+                                tuneOpen = !tuneOpen
+                                if (tuneOpen) sheetOpen = false
+                            }
+                        )
+                        // Transport capsule: prev / -10s / play-pause / +10s / next as one glass unit.
                         TransportCapsule(
                             spec = spec,
                             backdrop = backdrop,
                             contentAverage = avg,
                             playing = playing,
                             onPrev = { goTo(-1) },
+                            onSkipBack = { skipBy(-10_000L) },
                             onPlay = togglePlay,
+                            onSkipForward = { skipBy(10_000L) },
                             onNext = { goTo(1) }
                         )
                         // Loop: off -> all -> one.
@@ -731,13 +1118,27 @@ private fun VideoPlayerContent(
                             spec = spec,
                             backdrop = backdrop,
                             contentAverage = avg,
-                            size = 43.dp,
+                            size = 40.dp,
                             active = loopMode != LoopMode.OFF,
                             label = "Loop",
                             glyph = { tint, sw -> drawLoopGlyph(tint, sw, one = loopMode == LoopMode.ONE) },
                             onClick = {
                                 poke()
                                 loopMode = loopMode.next()
+                            }
+                        )
+                        // Lock: hides every control and ignores touches until unlocked again.
+                        RoundGlyphButton(
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = avg,
+                            size = 40.dp,
+                            label = "Lock screen",
+                            glyph = { tint, sw -> drawLockGlyph(tint, sw) },
+                            onClick = {
+                                tuneOpen = false
+                                sheetOpen = false
+                                locked = true
                             }
                         )
                     }
@@ -765,6 +1166,31 @@ private fun VideoPlayerContent(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(bottom = viewerBottomInset() + 18.dp, start = 16.dp, end = 16.dp)
+                )
+            }
+        }
+
+        // Locked: the only thing left on screen is the unlock button in the top-right corner (same
+        // spot as Esc), a dark disc so it reads as "on" at a glance. Back unlocks too.
+        if (locked && !inPip) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .viewerTopChrome()
+                    .padding(end = 12.dp, top = 1.dp)
+            ) {
+                RoundGlyphButton(
+                    spec = spec,
+                    backdrop = backdrop,
+                    contentAverage = avg,
+                    size = 43.dp,
+                    active = true,
+                    label = "Unlock controls",
+                    glyph = { tint, sw -> drawLockGlyph(tint, sw) },
+                    onClick = {
+                        locked = false
+                        poke()
+                    }
                 )
             }
         }
@@ -803,6 +1229,7 @@ private fun VideoPlayerContent(
                 confirmDelete = false
                 runCatching { player?.pause() }
                 playing = false
+                Prefs.setResumePosition(context, clip.uri.toString(), 0L)
                 onTrash(listOf(clip.toFile()))
                 queue.removeAll { it.id == clip.id }
                 if (queue.isEmpty()) {
@@ -828,30 +1255,33 @@ private fun VideoPlayerContent(
 
 /**
  * One page of the video carousel. Inactive pages (and the brief moment before a new page turns
- * active) show the clip's poster frame. The active page creates its own Media3 ExoPlayer, feeds
- * it into a TextureView and releases both when the page scrolls away or the player closes; the
- * callbacks are read through rememberUpdatedState so the long-lived player listener always calls
- * the latest parent lambdas.
+ * active) show the clip's poster frame. The active page creates its own libVLC instance and
+ * player, feeds the player into a VLCVideoLayout (TextureView output, so the same pinch zoom and
+ * quarter-turn wrapper work as before) and releases everything when the page scrolls away or the
+ * player closes; the callbacks are read through rememberUpdatedState so the long-lived player
+ * listener always calls the latest parent lambdas.
  */
 @Composable
 private fun VideoPage(
     clip: GalleryVideo,
     active: Boolean,
     playing: Boolean,
-    loopMode: LoopMode,
+    speed: Float,
+    holding2x: Boolean,
+    aspect: VideoAspect,
     zoom: Float,
     panX: Float,
     panY: Float,
     quarterTurns: Int,
-    boxW: Int,
-    boxH: Int,
     placeholder: Color,
     gestureModifier: Modifier,
-    onPlayerReady: (ExoPlayer) -> Unit,
-    onPlayerRelease: (ExoPlayer) -> Unit,
+    onPlayerReady: (MediaPlayer) -> Unit,
+    onPlayerRelease: (MediaPlayer) -> Unit,
+    onStarted: (Long) -> Unit,
     onEnded: (Long) -> Unit,
     onError: (Long) -> Unit,
-    onVideoSize: (Long, Int, Int) -> Unit
+    onVideoSize: (Long, Int, Int) -> Unit,
+    onSpu: (Long, List<SubtitleChoice>, Int) -> Unit
 ) {
     if (!active) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -861,132 +1291,139 @@ private fun VideoPage(
                 modifier = Modifier.fillMaxSize(),
                 placeholder = placeholder,
                 // Full-screen neighbour preview: a larger system thumbnail than grid tiles,
-                // still far cheaper than decoding every neighbour with MediaMetadataRetriever.
+                // still far cheaper than decoding every neighbour.
                 thumbPx = 720
             )
         }
         return
     }
     val context = LocalContext.current
-    val playingNow by rememberUpdatedState(playing)
-    val loopNow by rememberUpdatedState(loopMode)
     val readyNow by rememberUpdatedState(onPlayerReady)
     val releaseNow by rememberUpdatedState(onPlayerRelease)
+    val startedNow by rememberUpdatedState(onStarted)
     val endedNow by rememberUpdatedState(onEnded)
     val errorNow by rememberUpdatedState(onError)
-    val sizeNow by rememberUpdatedState(onVideoSize)
+    val spuNow by rememberUpdatedState(onSpu)
 
-    // One ExoPlayer per page: hardware decoders first, automatic software fallback, playback
-    // starting as soon as the page is the active one. It is prepared only once the TextureView
-    // already has the clip's correct scaling (see below), so the decoder starts straight on the
-    // real surface: no placeholder surface, no second setup and no waiting before playback.
-    val exo = remember(clip.uri) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(clip.uri))
-            repeatMode = if (loopNow == LoopMode.ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-            playWhenReady = playingNow
-        }
+    // One libVLC instance and one MediaPlayer per active page, both released together when the
+    // page goes away. libVLC is created with the application context; the title overlay VLC
+    // normally draws over the picture on start is switched off.
+    val lib = remember(clip.uri) {
+        runCatching { LibVLC(context.applicationContext, listOf("--no-video-title-show")) }.getOrNull()
     }
-    // TextureView renders the video inside the normal view hierarchy, so the surface can be
-    // scaled to cover the screen edge to edge and transformed by the pinch zoom. A plain
-    // SurfaceView cannot be scaled or centre-cropped reliably.
-    val textureView = remember(context) { TextureView(context) }
-    // The clip's display size, read from its own header before playback starts. This is what
-    // prevents the stretch at its source: a TextureView without a transform stretches whatever
-    // the decoder outputs over the whole view, and the player delivers its first frame before
-    // any app callback can react to it. With the size known up front, the cover-crop matrix is
-    // on the TextureView BEFORE the surface is attached and before prepare(), so the very first
-    // frame is already scaled correctly and playback starts immediately. While the TextureView
-    // has no frame yet it is transparent, so the still poster underneath shows through.
-    var metaW by remember(clip.id) { mutableIntStateOf(0) }
-    var metaH by remember(clip.id) { mutableIntStateOf(0) }
-    var metaDone by remember(clip.id) { mutableStateOf(false) }
-    var started by remember(clip.id) { mutableStateOf(false) }
-    LaunchedEffect(exo, clip.id) {
-        val size = withContext(Dispatchers.IO) { videoDisplaySize(context, clip.uri) }
-        if (size != null) {
-            metaW = size.first
-            metaH = size.second
-        }
-        metaDone = true
+    val mp = remember(lib) {
+        lib?.let { l -> runCatching { MediaPlayer(l) }.getOrNull() }
     }
-    // Authoritative size from the player itself, used to refine the matrix (for example
-    // non-square pixels) once decoding is under way.
-    var frameW by remember(clip.id) { mutableIntStateOf(0) }
-    var frameH by remember(clip.id) { mutableIntStateOf(0) }
-    var frameRatio by remember(clip.id) { mutableFloatStateOf(1f) }
-    val boxWNow by rememberUpdatedState(boxW)
-    val boxHNow by rememberUpdatedState(boxH)
-    val turnsNow by rememberUpdatedState(quarterTurns)
-    val applyTransform: (Int, Int, Float) -> Unit = remember(textureView) {
-        { w, h, ratio ->
-            val bw = boxWNow
-            val bh = boxHNow
-            if (w > 0 && h > 0 && bw > 0 && bh > 0) {
-                // Cover the whole screen: keep the display aspect ratio (decoder size times the
-                // pixel aspect ratio), scale to fill and centre-crop. A quarter turn swaps the
-                // view's width and height (its layout box is rotated).
-                val m = Matrix()
-                val turned = turnsNow % 2 == 1
-                val tw = if (turned) bh else bw
-                val th = if (turned) bw else bh
-                val vw = w * (if (ratio > 0f) ratio else 1f)
-                val cover = max(tw.toFloat() / vw, th.toFloat() / h)
-                m.setScale(vw * cover / tw, h * cover / th, tw / 2f, th / 2f)
-                textureView.setTransform(m)
-            }
+
+    if (lib == null || mp == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            VideoPoster(
+                video = clip,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                placeholder = placeholder,
+                thumbPx = 720
+            )
         }
+        return
     }
-    DisposableEffect(exo, clip.id) {
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) endedNow(clip.id)
-            }
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                if (videoSize.width > 0 && videoSize.height > 0) {
-                    val ratio = videoSize.pixelWidthHeightRatio
-                    frameW = videoSize.width
-                    frameH = videoSize.height
-                    frameRatio = ratio
-                    // Correct the matrix the instant the player reports its own size.
-                    applyTransform(videoSize.width, videoSize.height, ratio)
-                    sizeNow(clip.id, videoSize.width, videoSize.height)
+
+    DisposableEffect(mp, clip.id) {
+        var subsAdded = false
+
+        fun reportSpu() {
+            val choices = ArrayList<SubtitleChoice>()
+            runCatching {
+                mp.getSpuTracks()?.forEach { t ->
+                    if (t != null && t.id >= 0) {
+                        val nm = t.name
+                        if (!nm.isNullOrBlank() && !nm.equals("Disable", ignoreCase = true)) {
+                            choices += SubtitleChoice(t.id, nm)
+                        }
+                    }
                 }
             }
-            override fun onPlayerError(error: PlaybackException) {
-                errorNow(clip.id)
+            val selected = runCatching { mp.getSpuTrack() }.getOrDefault(-1)
+            spuNow(clip.id, choices, selected)
+        }
+
+        val listener = object : MediaPlayer.EventListener {
+            override fun onEvent(event: MediaPlayer.Event) {
+                when (event.type) {
+                    MediaPlayer.Event.Playing -> {
+                        if (!subsAdded) {
+                            subsAdded = true
+                            // Same-name subtitle files next to the clip load automatically; the
+                            // first one found is selected, the rest stay available in the chips.
+                            val subs = externalSubtitleFiles(clip)
+                            subs.forEachIndexed { index, f ->
+                                runCatching {
+                                    mp.addSlave(
+                                        IMedia.Slave.Type.Subtitle,
+                                        android.net.Uri.fromFile(f),
+                                        index == 0
+                                    )
+                                }
+                            }
+                        }
+                        startedNow(clip.id)
+                        reportSpu()
+                    }
+                    MediaPlayer.Event.EndReached -> endedNow(clip.id)
+                    MediaPlayer.Event.EncounteredError -> errorNow(clip.id)
+                    MediaPlayer.Event.ESAdded,
+                    MediaPlayer.Event.ESDeleted,
+                    MediaPlayer.Event.ESSelected -> reportSpu()
+                }
             }
         }
-        exo.addListener(listener)
-        readyNow(exo)
+        mp.setEventListener(listener)
+        // Hand the media to the player. VLC keeps its own reference, so our handle is released
+        // straight away; hardware decoding is requested with software fallback.
+        runCatching {
+            val media = Media(lib, clip.uri)
+            runCatching { media.setHWDecoderEnabled(true, false) }
+            mp.setMedia(media)
+            media.release()
+        }
+        readyNow(mp)
+
         onDispose {
-            exo.removeListener(listener)
-            runCatching { exo.clearVideoTextureView(textureView) }
-            releaseNow(exo)
-            runCatching { exo.release() }
+            // Remember where this clip was left before tearing the player down.
+            runCatching {
+                val t = mp.getTime()
+                val len = mp.getLength()
+                if (t > 0L) Prefs.setResumePosition(context, clip.uri.toString(), t, len)
+            }
+            runCatching { mp.setEventListener(null) }
+            releaseNow(mp)
+            runCatching { if (mp.isPlaying) mp.stop() }
+            runCatching { mp.detachViews() }
+            runCatching { mp.release() }
+            runCatching { lib.release() }
         }
     }
-    LaunchedEffect(exo, playing) { exo.playWhenReady = playing }
-    LaunchedEffect(exo, loopMode) {
-        exo.repeatMode = if (loopMode == LoopMode.ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-    }
-    // Fit the video whenever the box, rotation or size changes. The first time the clip size and
-    // the measured box are both known, the scaling goes on the TextureView FIRST and only then
-    // is the surface attached and the player prepared, so the very first frame is already right.
-    // If the header could not be read, the player still starts and the authoritatively reported
-    // size corrects the matrix as soon as it arrives.
-    LaunchedEffect(frameW, frameH, frameRatio, metaW, metaH, metaDone, boxW, boxH, quarterTurns, textureView) {
-        if (frameW > 0 && frameH > 0) {
-            applyTransform(frameW, frameH, frameRatio)
-        } else if (metaW > 0 && metaH > 0) {
-            applyTransform(metaW, metaH, 1f)
-        }
-        if (!started && boxW > 0 && boxH > 0 && (metaW > 0 || metaDone)) {
-            started = true
-            runCatching { exo.setVideoTextureView(textureView) }
-            runCatching { exo.prepare() }
+    // Play / pause follows the parent state. A player that has not started yet is never paused;
+    // it simply starts on the next play().
+    LaunchedEffect(mp, playing) {
+        runCatching {
+            if (playing) mp.play() else if (mp.isPlaying) mp.pause()
         }
     }
+    // Speed: the tune sheet choice, or 2x while the hold gesture is running.
+    LaunchedEffect(mp, speed, holding2x) {
+        runCatching { mp.setRate(if (holding2x) 2f else speed) }
+    }
+    // Aspect ratio: Fill (edge-to-edge crop, the default look), Fit (whole picture), 16:9, 4:3
+    // or Original (no scaling).
+    LaunchedEffect(mp, aspect) {
+        runCatching { mp.setVideoScale(aspect.scaleType) }
+    }
+    LaunchedEffect(mp) {
+        // VLC reports the track size once the clip is parsed; the parent polls it while playing.
+        runCatching { mp.setVideoScale(VideoAspect.FILL.scaleType) }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -994,10 +1431,9 @@ private fun VideoPage(
         contentAlignment = Alignment.Center
     ) {
         // Poster UNDERNEATH the video. It is the same 720px thumbnail the page showed while it
-        // was a quiet neighbour (so it is already in memory): it stays visible while the new
-        // decoder prepares its first frame, and the instant this page turns back into a
-        // neighbour the live video is swapped for the very same picture. No placeholder colour
-        // flash, no black frame - that was the "blink" while swiping from clip to clip.
+        // was a quiet neighbour (so it is already in memory): it stays visible while the player
+        // opens the clip and the VLC surface is still transparent, so there is no black frame
+        // flash between clips.
         VideoPoster(
             video = clip,
             contentDescription = null,
@@ -1017,18 +1453,31 @@ private fun VideoPage(
             contentAlignment = Alignment.Center
         ) {
             val turned = quarterTurns % 2 == 1
-            AndroidView(
-                factory = { textureView },
-                modifier = (if (turned) Modifier.requiredWidth(maxHeight).requiredHeight(maxWidth) else Modifier.fillMaxSize())
-                    .graphicsLayer {
-                        rotationZ = 90f * quarterTurns
-                    }
-            )
+            key(mp) {
+                AndroidView(
+                    factory = { ctx ->
+                        VLCVideoLayout(ctx).also { layout ->
+                            runCatching { mp.attachViews(layout, null, true, true) }
+                            // VLCVideoLayout paints itself black when it attaches. The video is
+                            // drawn by its TextureView, so the frame can stay transparent and let
+                            // the poster underneath show until the first frame arrives.
+                            layout.post { runCatching { layout.setBackgroundColor(0x00000000) } }
+                        }
+                    },
+                    modifier = (if (turned) Modifier.requiredWidth(maxHeight).requiredHeight(maxWidth) else Modifier.fillMaxSize())
+                        .graphicsLayer {
+                            rotationZ = 90f * quarterTurns
+                        }
+                )
+            }
         }
     }
 }
 
-/** Transport capsule: previous, play / pause and next grouped as one vertical glass pill. */
+/**
+ * Transport capsule: previous, skip back 10 seconds, play / pause, skip forward 10 seconds and
+ * next grouped as one vertical glass pill.
+ */
 @Composable
 private fun TransportCapsule(
     spec: GlassSpec,
@@ -1036,33 +1485,37 @@ private fun TransportCapsule(
     contentAverage: Color,
     playing: Boolean,
     onPrev: () -> Unit,
+    onSkipBack: () -> Unit,
     onPlay: () -> Unit,
+    onSkipForward: () -> Unit,
     onNext: () -> Unit
 ) {
     LiquidSurface(
-        modifier = Modifier.width(64.dp),
-        radius = 32.dp,
+        modifier = Modifier.width(54.dp),
+        radius = 27.dp,
         spec = spec,
         backdrop = backdrop,
         contentAverage = contentAverage,
-        contentPadding = PaddingValues(5.dp)
+        contentPadding = PaddingValues(4.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            CapsuleGlyphButton(glyph = { tint, sw -> drawBackGlyph(tint, sw) }, onClick = onPrev)
+            CapsuleGlyphButton(glyph = { tint, sw -> drawBackGlyph(tint, sw) }, onClick = onPrev, label = "Previous clip")
+            CapsuleGlyphButton(glyph = { tint, sw -> drawSkipBack10Glyph(tint, sw) }, onClick = onSkipBack, label = "Back 10 seconds")
             RoundGlyphButton(
                 spec = spec,
                 backdrop = backdrop,
                 contentAverage = contentAverage,
-                size = 50.dp,
+                size = 44.dp,
                 label = if (playing) "Pause" else "Play",
                 glyph = { tint, sw -> if (playing) drawPauseGlyph(tint, sw) else drawPlayGlyph(tint, sw) },
                 onClick = onPlay
             )
-            CapsuleGlyphButton(glyph = { tint, sw -> drawForwardGlyph(tint, sw) }, onClick = onNext)
+            CapsuleGlyphButton(glyph = { tint, sw -> drawSkipForward10Glyph(tint, sw) }, onClick = onSkipForward, label = "Forward 10 seconds")
+            CapsuleGlyphButton(glyph = { tint, sw -> drawForwardGlyph(tint, sw) }, onClick = onNext, label = "Next clip")
         }
     }
 }
@@ -1071,14 +1524,17 @@ private fun TransportCapsule(
 @Composable
 private fun CapsuleGlyphButton(
     glyph: DrawScope.(Color, Float) -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    label: String,
+    size: Dp = 40.dp
 ) {
     val colors = LocalFluidColors.current
     val pop = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     Box(
         modifier = Modifier
-            .size(46.dp)
+            .size(size)
+            .semantics { contentDescription = label }
             .pointerInput(Unit) {
                 detectTapGestures {
                     onClick()
@@ -1092,7 +1548,7 @@ private fun CapsuleGlyphButton(
     ) {
         Canvas(
             Modifier
-                .size(46.dp * 0.44f)
+                .size(size * 0.46f)
                 .graphicsLayer {
                     scaleX = pop.value
                     scaleY = pop.value
@@ -1187,27 +1643,5 @@ private fun ScrubBar(
             drawCircle(color = Color(0xFFF3EDE4), radius = kr * 0.86f, center = Offset(x, cy))
         }
         Text(text = durText, maxLines = 1, softWrap = false, textAlign = TextAlign.End, style = labelStyle)
-    }
-}
-
-/**
- * The clip's display size (width, height in the orientation it should be shown) read from the
- * file header. Used to put the cover-crop matrix on the video view before playback starts.
- */
-private fun videoDisplaySize(context: Context, uri: Uri): Pair<Int, Int>? {
-    val retriever = MediaMetadataRetriever()
-    return try {
-        retriever.setDataSource(context, uri)
-        val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-        val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-        val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-        if (w > 0 && h > 0) {
-            val deg = ((rot % 360) + 360) % 360
-            if (deg == 90 || deg == 270) Pair(h, w) else Pair(w, h)
-        } else null
-    } catch (_: Exception) {
-        null
-    } finally {
-        runCatching { retriever.release() }
     }
 }

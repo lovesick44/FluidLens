@@ -6,3 +6,9 @@
 #
 # Keep the AGSL shader source strings intact (they are plain string constants, but never let a
 # future optimisation fold or strip them) and nothing else needs special treatment.
+
+# libVLC: the Java API is called from the native library through JNI (method and field names
+# are looked up at runtime), so the whole org.videolan package must survive R8 untouched.
+-keep class org.videolan.** { *; }
+-keep interface org.videolan.** { *; }
+-dontwarn org.videolan.**

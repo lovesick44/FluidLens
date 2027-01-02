@@ -1,8 +1,11 @@
 package com.lovesick44.fluidlens
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -76,6 +79,7 @@ import com.lovesick44.fluidlens.ui.glass.DropletDock
 import com.lovesick44.fluidlens.ui.glass.dialed
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.kit.AllFilesPrompt
+import com.lovesick44.fluidlens.feature.videos.VideoPip
 import com.lovesick44.fluidlens.ui.kit.GalleryGate
 import com.lovesick44.fluidlens.ui.kit.TransferMode
 import com.lovesick44.fluidlens.ui.kit.openAppSettings
@@ -102,6 +106,43 @@ class MainActivity : ComponentActivity() {
         setContent {
             FluidLensApp(launchScreen = launchScreen)
         }
+    }
+
+    /**
+     * Pressing Home while the video player is open shrinks it into a floating picture-in-picture
+     * window instead of leaving the app: the clip keeps playing above the Home screen with the
+     * system's own play / pause / expand controls. Every other screen leaves normally.
+     */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (VideoPip.open && !VideoPip.inPip) {
+            val w = VideoPip.aspectW.coerceAtLeast(1)
+            val h = VideoPip.aspectH.coerceAtLeast(1)
+            // Android only accepts floating windows between roughly 1:2.39 and 2.39:1; an
+            // extreme aspect ratio is clamped instead of letting the request fail.
+            val ratio = w.toFloat() / h.toFloat()
+            val rational = when {
+                ratio < 0.42f -> Rational(42, 100)
+                ratio > 2.39f -> Rational(239, 100)
+                else -> Rational(w, h)
+            }
+            runCatching {
+                enterPictureInPictureMode(
+                    PictureInPictureParams.Builder()
+                        .setAspectRatio(rational)
+                        .build()
+                )
+            }
+        }
+    }
+
+    /** The player watches this through [VideoPip.inPip] to hide its chrome while floating. */
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        VideoPip.inPip = isInPictureInPictureMode
     }
 }
 
