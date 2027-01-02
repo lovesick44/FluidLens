@@ -547,25 +547,38 @@ private fun VideoPlayerContent(
     }
     val startIndex = remember { queue.indexOfFirst { it.id == video.id }.coerceAtLeast(0) }
     val pager = rememberPagerState(initialPage = startIndex) { queue.size }
-    val safeIndex = pager.currentPage.coerceIn(0, queue.lastIndex)
+    // Which clip this screen is on: the page the pager has come to rest on, never the page
+    // that happens to sit closest to the middle of a drag. PagerState.currentPage flips at
+    // 50 % of a drag or mid-animation, while the outgoing and incoming clips still share the
+    // screen; PagerState.settledPage stays on the page the scroll started from for the whole
+    // drag, fling, animateScrollToPage or scrollToPage jump and changes only once the pager
+    // is at rest with the old page fully off screen. The player session, the active page,
+    // play / pause, speed, aspect, subtitles, counter and title are all tied to that settled
+    // page, so the picture on screen and the controls always describe the same clip.
+    val safeIndex = pager.settledPage.coerceIn(0, queue.lastIndex)
     val current = queue[safeIndex]
 
-    var playing by remember { mutableStateOf(true) }
-    var positionMs by remember { mutableLongStateOf(0L) }
-    var durationMs by remember { mutableLongStateOf(current.durationSec * 1000L) }
+    // Per-clip state: every remember(safeIndex) below belongs to the clip of the settled page
+    // and is rebuilt in the same composition where safeIndex changes, so nothing from the
+    // previous clip (zoom, aspect, speed, pause, sheet, readouts) can ever be drawn on the new
+    // clip for even one frame while its page is arriving on screen. The new page's player
+    // starts the clip; the clip takes over from here.
+    var playing by remember(safeIndex) { mutableStateOf(true) }
+    var positionMs by remember(safeIndex) { mutableLongStateOf(0L) }
+    var durationMs by remember(safeIndex) { mutableLongStateOf(current.durationSec * 1000L) }
     var loopMode by remember {
         mutableStateOf(LoopMode.entries.getOrElse(initialLoop) { LoopMode.OFF })
     }
     var autoNext by remember { mutableStateOf(initialAutoNext) }
-    // The ExoPlayer session of the clip on screen. Each active page owns its own session and
-    // releases it when it scrolls away; this reference lets seek / pause / speed / subtitles /
-    // polling talk to the current clip.
+    // The ExoPlayer session of the clip on screen (the settled page, see safeIndex above). Each
+    // active page owns its own session and releases it when it scrolls away; this reference
+    // lets seek / pause / speed / subtitles / polling talk to the current clip.
     var player by remember { mutableStateOf<VideoSession?>(null) }
-    var videoW by remember { mutableIntStateOf(0) }
-    var videoH by remember { mutableIntStateOf(0) }
+    var videoW by remember(safeIndex) { mutableIntStateOf(0) }
+    var videoH by remember(safeIndex) { mutableIntStateOf(0) }
     var confirmDelete by remember { mutableStateOf(false) }
     // Unreadable / undecodable clip: a quiet note instead of a silent black screen.
-    var playError by remember { mutableStateOf(false) }
+    var playError by remember(safeIndex) { mutableStateOf(false) }
     // Player chrome auto-hides after a moment; tapping the video toggles it back on. The pin
     // button keeps the chrome pinned open (no auto-hide) and a tap no longer hides it, which is
     // handy while working through a run of clips to trash.
@@ -576,8 +589,8 @@ private fun VideoPlayerContent(
     var quarterTurns by remember { mutableIntStateOf(0) }
     // Info sheet: swipe up on the video opens the floating media info card; swipe down on the
     // card, swipe down on the video or Back closes it before the player itself is dismissed.
-    var sheetOpen by remember { mutableStateOf(false) }
-    var sheetDrag by remember { mutableFloatStateOf(0f) }
+    var sheetOpen by remember(safeIndex) { mutableStateOf(false) }
+    var sheetDrag by remember(safeIndex) { mutableFloatStateOf(0f) }
     val sheetProgress by animateFloatAsState(
         targetValue = if (sheetOpen) 1f else 0f,
         animationSpec = FluidMotion.pour(),
@@ -585,16 +598,16 @@ private fun VideoPlayerContent(
     )
 
     // Tune sheet (Speed / Aspect / Subtitles), touch lock and hold-for-2x.
-    var tuneOpen by remember { mutableStateOf(false) }
+    var tuneOpen by remember(safeIndex) { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
-    var speed by remember { mutableFloatStateOf(1f) }
-    var holding2x by remember { mutableStateOf(false) }
+    var speed by remember(safeIndex) { mutableFloatStateOf(1f) }
+    var holding2x by remember(safeIndex) { mutableStateOf(false) }
     // Like the rest of the gallery, a clip opens with the whole picture visible (Fit), centred
     // with the dark backdrop around it; Fill and the other shapes are one tap away in the tune
-    // sheet.
-    var aspect by remember { mutableStateOf(VideoAspect.FIT) }
-    var spuChoices by remember { mutableStateOf<List<SubtitleChoice>>(emptyList()) }
-    var spuTrackId by remember { mutableIntStateOf(-1) }
+    // sheet. Remembered per settled clip, so every clip opens in Fit.
+    var aspect by remember(safeIndex) { mutableStateOf(VideoAspect.FIT) }
+    var spuChoices by remember(safeIndex) { mutableStateOf<List<SubtitleChoice>>(emptyList()) }
+    var spuTrackId by remember(safeIndex) { mutableIntStateOf(-1) }
     // Small glass pill for the momentary readouts (2x speed, brightness, volume).
     var hudText by remember { mutableStateOf<String?>(null) }
     var hudTick by remember { mutableIntStateOf(0) }
@@ -682,38 +695,15 @@ private fun VideoPlayerContent(
         }
     }
 
-    // Zoom: pinch with two fingers, double-tap toggles 1x / 2x, drag to pan while zoomed.
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var panX by remember { mutableFloatStateOf(0f) }
-    var panY by remember { mutableFloatStateOf(0f) }
+    // Zoom: pinch with two fingers, double-tap toggles 1x / 2x, drag to pan while zoomed. Per
+    // settled clip like the rest of the clip state, so a new clip always arrives unzoomed.
+    var zoom by remember(safeIndex) { mutableFloatStateOf(1f) }
+    var panX by remember(safeIndex) { mutableFloatStateOf(0f) }
+    var panY by remember(safeIndex) { mutableFloatStateOf(0f) }
     var boxW by remember { mutableIntStateOf(0) }
     var boxH by remember { mutableIntStateOf(0) }
     var lastTapMs by remember { mutableLongStateOf(0L) }
     val scope = rememberCoroutineScope()
-
-    // New clip on screen: fresh zoom, playback, tune and sheet state. The new page's player
-    // starts the clip; the clip takes over from here.
-    LaunchedEffect(current.id) {
-        zoom = 1f
-        panX = 0f
-        panY = 0f
-        playing = true
-        playError = false
-        positionMs = 0L
-        durationMs = current.durationSec * 1000L
-        // For the info sheet only: the page's own player keeps its last track size until the new
-        // clip reports its own, so the video never draws stretched.
-        videoW = 0
-        videoH = 0
-        sheetOpen = false
-        sheetDrag = 0f
-        tuneOpen = false
-        holding2x = false
-        speed = 1f
-        aspect = VideoAspect.FIT
-        spuChoices = emptyList()
-        spuTrackId = -1
-    }
 
     // Move the pager by [step] pages (+1 next, -1 previous), wrapping past either end. A step of
     // one animates exactly like a finger swipe; a wrap from the last clip to the first (or back)
@@ -1172,9 +1162,13 @@ private fun VideoPlayerContent(
             .fillMaxSize()
             .background(colors.videoBackdrop)
     ) {
-        // The carousel: one Compose pager page per clip. Only the page on screen holds an
-        // ExoPlayer session; the neighbours one page away sit ready with their poster frame, so
-        // the next clip is already in place when a swipe lands on it.
+        // The carousel: one Compose pager page per clip. Only the page the pager has settled on
+        // (pager.settledPage) holds an ExoPlayer session and counts as active; the neighbours
+        // one page away sit ready with their poster frame. During a drag, fling or next / prev
+        // slide the outgoing page keeps its live session and slides out with its video still
+        // playing, while the incoming page slides in as a poster neighbour; ownership moves
+        // only when the pager has come to rest, when the old page is fully off screen. So a
+        // swipe never creates, releases or swaps anything while both pages share the screen.
         HorizontalPager(
             state = pager,
             modifier = Modifier
@@ -1191,7 +1185,7 @@ private fun VideoPlayerContent(
             if (clip != null) {
                 VideoPage(
                     clip = clip,
-                    active = page == pager.currentPage,
+                    active = page == pager.settledPage,
                     playing = playing,
                     speed = speed,
                     holding2x = holding2x,
@@ -1618,13 +1612,22 @@ private val VideoAspect.contentScale: ContentScale
  *    Compose player view ([ContentFrame], same library family as ExoPlayer itself), which
  *    attaches the player surface to the player, sizes the picture to the clip's real shape
  *    with the aspect mode's [ContentScale] and keeps a poster shutter over it until the first
- *    frame has been drawn; the session and the player view are released with the page when it
- *    scrolls away or the player closes.
+ *    frame has been drawn; the session and the player view are released with the page when
+ *    the pager settles on another page or the player closes.
+ *
+ * "Active" is the page the pager has settled on (PagerState.settledPage), not the page
+ * closest to the middle of a drag. While a swipe, fling or next / prev slide is running the
+ * outgoing page keeps its live session and slides out with its video still playing, and the
+ * incoming page slides in as a poster neighbour; ownership moves only when the pager has come
+ * to rest, when the old page is fully off screen and its session is released, and the new
+ * page builds its session and starts with the same cached poster as its shutter. The parent
+ * screen ties its current clip to the same settled page, so the controls always describe the
+ * clip whose player is live.
  *
  * [VideoPoster] draws a poster whose thumbnail is already in Coil's memory cache in the very
  * first frame it is composed - the live page's shutter and the neighbour's poster ask for the
- * same 720px thumbnail - so flipping a page between live video and neighbour poster shows the
- * same picture without an empty frame or a placeholder colour flash.
+ * same 720px thumbnail - so the new page shows its poster from its very first frame while its
+ * player starts, with no empty frame or placeholder colour flash.
  *
  * Scaling: the picture is never stretched. Fill / 16:9 / 4:3 cover their frame edge to edge and
  * are cut off evenly at the sides, Fit shows the whole picture against the dark backdrop (or its
@@ -1680,9 +1683,11 @@ private fun VideoPage(
         }
         return
     }
-    // Everything below lives and dies with the page being the active one: when the page turns
-    // back into a neighbour it leaves the composition, and the session, the player view and the
-    // state are released with it. Becoming active again builds them all fresh.
+    // Everything below lives and dies with the page being the active one: when the pager
+    // settles on another page this one turns back into a neighbour, leaves the composition,
+    // and the session, the player view and the state are released with it - off screen, since
+    // settledPage only moves once the pager is at rest. Becoming active again builds them all
+    // fresh while the page is already showing its cached poster.
     val context = LocalContext.current
     val density = LocalDensity.current
     val readyNow by rememberUpdatedState(onPlayerReady)
