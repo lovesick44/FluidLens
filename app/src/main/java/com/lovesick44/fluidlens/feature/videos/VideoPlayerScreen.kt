@@ -7,10 +7,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.provider.Settings
-import android.system.Os
-import android.system.OsConstants
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -91,6 +88,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes as Media3AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.CueGroup
+import androidx.media3.exoplayer.ExoPlayer
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryVideo
 import com.lovesick44.fluidlens.data.Prefs
@@ -135,20 +143,13 @@ import com.lovesick44.fluidlens.ui.kit.VideoExtras
 import com.lovesick44.fluidlens.ui.kit.buildVideoInfo
 import com.lovesick44.fluidlens.ui.kit.readVideoExtras
 import java.io.File
-import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.roundToInt
-import org.videolan.libvlc.LibVLC
-import org.videolan.libvlc.Media
-import org.videolan.libvlc.MediaPlayer
-import org.videolan.libvlc.interfaces.IMedia
-import org.videolan.libvlc.interfaces.IVLCVout
 
 /** Loop behaviour of the video playlist: play once, loop the whole playlist, or loop one clip. */
 private enum class LoopMode {
@@ -226,202 +227,242 @@ private fun applyWindowBrightness(context: Context, value: Float) {
 }
 
 /**
- * One app-wide libVLC engine, created the first time a clip is opened and kept for the whole
- * process (the reference gallery does the same). VLC holds its decoder threads and audio output
- * inside the engine; building a fresh one per clip and releasing it on every swipe froze the
- * screen for a moment each time.
+ * One clip loaded in ExoPlayer (Google's Media3 player), the player the whole player screen
+ * runs on. ExoPlayer opens the gallery's content:// addresses itself, runs on the phone's own
+ * hardware decoders and handles embedded subtitles plus same-name sidecar files. Every call is
+ * wrapped: a player that has already gone away never crashes the screen.
+ *
+ * ExoPlayer stretches each decoded frame over whatever bounds its TextureView has, so this class
+ * never deals in aspect ratios: the page shapes the TextureView like the picture and ExoPlayer
+ * simply fills it, which keeps the picture undistorted in every aspect mode and in PiP.
  */
-private object VlcEngine {
-    @Volatile
-    private var vlc: LibVLC? = null
-
-    fun get(context: Context): LibVLC {
-        vlc?.let { return it }
-        synchronized(this) {
-            vlc?.let { return it }
-            val created = LibVLC(context.applicationContext)
-            vlc = created
-            return created
-        }
-    }
-}
-
-/**
- * One clip loaded in VLC: the native player plus the file descriptor VLC reads the clip from.
- * VLC cannot open the gallery's content:// addresses by itself, so the clip is opened through the
- * content resolver and VLC is handed the descriptor (exactly how the reference gallery feeds
- * VLC). Every call is wrapped: a player that has already gone away never crashes the screen.
- */
-private class VlcSession(val mp: MediaPlayer, private val file: ParcelFileDescriptor) {
-    /** Position to jump to as soon as the clip reports Playing (resume, replay or restart). */
-    private var pendingSeekMs: Long = -1L
-
+private class VideoSession(context: Context, private val clip: GalleryVideo) {
     /**
      * Playback rate the screen wants right now (the tune sheet speed, or 2x while the hold
-     * gesture runs). VLC silently ignores a rate set before the clip is playing and forgets it
-     * when the clip stops and starts again, so the wish is remembered here and put back whenever
-     * the clip reports Playing.
+     * gesture runs). Remembered here and put back whenever the clip becomes ready to play, so a
+     * speed change made before the first frame is never lost.
      */
     @Volatile
     private var wantedRate: Float = 1f
 
+    /** True once the user picked a subtitle track themselves: auto-selection never overrides it. */
+    private var userPickedSubtitle: Boolean = false
+
+    /** True once the starting subtitle track was chosen for this clip (chosen once only). */
+    private var autoPickedSubtitle: Boolean = false
+
+    /** Last subtitle state handed to the screen, so an unchanged state is never reported twice. */
+    private var reportedChoices: List<SubtitleChoice>? = null
+    private var reportedSelected: Int = Int.MIN_VALUE
+
+    val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
+        .setAudioAttributes(
+            Media3AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            // The page handles audio focus itself (see the AudioFocusRequest block).
+            false
+        )
+        .build()
+
     /**
-     * Zoom the screen wants on the video output, in screen pixels per video pixel, or 0 to let
-     * VLC fit the picture inside its window by itself. Like the rate it is remembered and put
-     * back whenever the clip reports Playing, because a fresh or restarted clip comes up with
-     * VLC's defaults and the zoom is reset with the old output.
+     * Build the clip and start preparing it. Same-name subtitle files next to the clip are
+     * attached as subtitle tracks; [startMs] is where playback resumes from.
      */
-    @Volatile
-    private var wantedZoom: Float = 0f
-
-    /** Zoom last handed to the player, so an unchanged request is never sent twice. */
-    @Volatile
-    private var zoomOnPlayer: Float = Float.NaN
-
-    /** Window size last handed to the video output (VLC ignores a size that did not change). */
-    private var windowW: Int = 0
-    private var windowH: Int = 0
+    fun start(startMs: Long) {
+        val sidecars = externalSubtitleFiles(clip).mapIndexed { index, f ->
+            val mime = when (f.extension.lowercase()) {
+                "vtt" -> MimeTypes.TEXT_VTT
+                "ass", "ssa" -> MimeTypes.TEXT_SSA
+                else -> MimeTypes.APPLICATION_SUBRIP
+            }
+            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(f))
+                .setMimeType(mime)
+                // Flagged default so the starting-track rule picks sidecars first when the clip
+                // has no subtitle track of its own asking for it.
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .setId("ext:" + index)
+                .setLabel(f.name)
+                .build()
+        }
+        val item = MediaItem.Builder()
+            .setUri(clip.uri)
+            .setSubtitleConfigurations(sidecars)
+            .build()
+        player.setMediaItem(item)
+        player.prepare()
+        if (startMs > 0L) player.seekTo(startMs)
+    }
 
     fun play() {
-        runCatching { mp.play() }
+        runCatching { player.play() }
     }
 
     fun pause() {
-        runCatching { if (mp.isPlaying) mp.pause() }
+        runCatching { player.pause() }
     }
 
     fun seek(ms: Long) {
-        runCatching { mp.setTime(ms.coerceAtLeast(0L), true) }
+        runCatching { player.seekTo(ms.coerceAtLeast(0L)) }
     }
 
     /**
-     * VLC cannot seek once a clip has ended: stop, rewind the descriptor to its start (VLC reads
-     * on from wherever it was left) and play again, landing on [ms] as soon as Playing arrives.
+     * Replay (or jump) from [ms]. ExoPlayer can seek inside a finished clip and start playing
+     * again straight from there, so no stop / rewind dance is needed.
      */
     fun restart(ms: Long) {
-        pendingSeekMs = ms.coerceAtLeast(0L)
-        runCatching { mp.stop() }
-        runCatching { Os.lseek(file.fileDescriptor, 0, OsConstants.SEEK_SET) }
-        runCatching { mp.play() }
-    }
-
-    fun applyPendingSeek() {
-        val ms = pendingSeekMs
-        if (ms >= 0L) {
-            pendingSeekMs = -1L
-            runCatching { mp.setTime(ms, true) }
+        runCatching {
+            player.seekTo(ms.coerceAtLeast(0L))
+            player.play()
         }
     }
 
-    /**
-     * Ask for a playback rate. VLC is only told when its current rate actually differs, so a
-     * recomposition or a repeated call never makes VLC flush its audio and video for nothing.
-     */
+    /** Ask for a playback rate; only handed to the player when it actually differs. */
     fun setRate(rate: Float) {
         wantedRate = rate
         applyWantedRate()
     }
 
-    /**
-     * Put the wanted rate on the player. Safe to call at any time: before playback VLC simply
-     * ignores it (and the Playing listener calls this again), and a rate VLC already runs at is
-     * skipped so the picture never hiccups.
-     */
+    /** Put the wanted rate on the player (safe at any time, also before the first frame). */
     fun applyWantedRate() {
         val want = wantedRate
-        val current = runCatching { mp.getRate() }.getOrDefault(0f)
-        if (current > 0f && abs(current - want) < 0.01f) return
-        runCatching { mp.setRate(want) }
+        val current = runCatching { player.playbackParameters.speed }.getOrDefault(1f)
+        if (abs(current - want) < 0.01f) return
+        runCatching { player.setPlaybackSpeed(want) }
+    }
+
+    /** All subtitle tracks in a flat order (embedded tracks first, then sidecar files). */
+    private fun subtitleChoices(): List<SubtitleChoice> {
+        val out = ArrayList<SubtitleChoice>()
+        for (group in player.currentTracks.groups) {
+            if (group.type != C.TRACK_TYPE_TEXT) continue
+            for (i in 0 until group.length) {
+                val f = group.getTrackFormat(i)
+                val label = f.label?.takeIf { it.isNotBlank() }
+                    ?: f.language?.takeIf { it.isNotBlank() }
+                    ?: ("Track " + (out.size + 1))
+                out += SubtitleChoice(out.size, label)
+            }
+        }
+        return out
+    }
+
+    /** Flat index of the subtitle track playing right now, or -1 when subtitles are off. */
+    private fun selectedSubtitle(): Int {
+        var index = 0
+        for (group in player.currentTracks.groups) {
+            if (group.type != C.TRACK_TYPE_TEXT) continue
+            for (i in 0 until group.length) {
+                if (group.isTrackSelected(i)) return index
+                index++
+            }
+        }
+        return -1
     }
 
     /**
-     * Give VLC its two surfaces (the picture and the subtitles) and let it choose its video
-     * output. The layout listener is non-null on purpose: that is what lets the direct
-     * (hardware, SurfaceTexture) output run for clips it can show, and it is the only output
-     * that reports the picture's real shape back to us. Returns false when VLC refused (the
-     * page then never starts playback on a half-configured player).
+     * Hand the subtitle tracks (and the selected one) to [onSpu]. Called on every track or
+     * state change; only reports when something actually changed, so the chips never flicker.
      */
-    fun attach(video: TextureView, subs: TextureView, listener: IVLCVout.OnNewVideoLayoutListener): Boolean =
-        runCatching {
-            mp.vlcVout.setVideoView(video)
-            mp.vlcVout.setSubtitlesView(subs)
-            mp.vlcVout.attachViews(listener)
-            mp.setVideoTrackEnabled(true)
-            true
-        }.getOrDefault(false)
-
-    /**
-     * Ask VLC for a zoom: 0 lets it fit the picture in its window, any other value is screen
-     * pixels per video pixel (VLC keeps the picture's own proportions either way). An unchanged
-     * request is skipped so the picture never hiccups.
-     */
-    fun setZoom(zoom: Float) {
-        wantedZoom = zoom
-        if (zoom == zoomOnPlayer) return
-        zoomOnPlayer = zoom
-        runCatching { mp.setScale(zoom) }
-    }
-
-    /** Put the wanted zoom on the player (called whenever the clip reports Playing). */
-    fun applyWantedZoom() {
-        val want = wantedZoom
-        zoomOnPlayer = want
-        runCatching { mp.setScale(want) }
+    fun reportSubtitles(onSpu: (List<SubtitleChoice>, Int) -> Unit) {
+        val choices = subtitleChoices()
+        val selected = selectedSubtitle()
+        if (choices == reportedChoices && selected == reportedSelected) return
+        reportedChoices = choices
+        reportedSelected = selected
+        onSpu(choices, selected)
     }
 
     /**
-     * Tell VLC the pixel size of the window its video output draws into. VLC stores it and
-     * forwards it as soon as its native side is registered, so calling it before playback is
-     * safe; an unchanged size is skipped.
+     * Pick the subtitle track the clip starts with, once the player knows the clip's tracks: a
+     * forced track, else one flagged default (embedded first, then a sidecar file), else the
+     * first sidecar file; a clip with none of those starts with subtitles off. After this the
+     * user's own pick is the only thing that changes subtitles.
      */
-    fun setWindowSize(w: Int, h: Int) {
-        if (w <= 0 || h <= 0) return
-        if (w == windowW && h == windowH) return
-        windowW = w
-        windowH = h
-        runCatching { mp.vlcVout.setWindowSize(w, h) }
-    }
-
-    fun setSpu(id: Int) {
-        runCatching { mp.setSpuTrack(id) }
-    }
-
-    fun timeMs(): Long = runCatching { mp.getTime() }.getOrDefault(-1L)
-
-    fun lengthMs(): Long = runCatching { mp.getLength() }.getOrDefault(0L)
-
-    fun videoTrack(): IMedia.VideoTrack? = runCatching { mp.getCurrentVideoTrack() }.getOrNull()
-
-    fun spuTracks(): Array<MediaPlayer.TrackDescription>? = runCatching { mp.getSpuTracks() }.getOrNull()
-
-    fun spuTrack(): Int = runCatching { mp.getSpuTrack() }.getOrDefault(-1)
-
-    fun addSlave(uri: Uri, select: Boolean) {
-        runCatching { mp.addSlave(IMedia.Slave.Type.Subtitle, uri, select) }
+    fun autoPickSubtitle() {
+        if (autoPickedSubtitle || userPickedSubtitle) return
+        val choices = subtitleChoices()
+        if (choices.isEmpty()) return
+        autoPickedSubtitle = true
+        var forced = -1
+        var flagged = -1
+        var sidecar = -1
+        var index = 0
+        for (group in player.currentTracks.groups) {
+            if (group.type != C.TRACK_TYPE_TEXT) continue
+            for (i in 0 until group.length) {
+                val f = group.getTrackFormat(i)
+                val flags = f.selectionFlags
+                if (forced < 0 && (flags and C.SELECTION_FLAG_FORCED) != 0) forced = index
+                if (flagged < 0 && (flags and C.SELECTION_FLAG_DEFAULT) != 0) flagged = index
+                if (sidecar < 0 && f.id?.startsWith("ext:") == true) sidecar = index
+                index++
+            }
+        }
+        applySubtitle(if (forced >= 0) forced else if (flagged >= 0) flagged else sidecar)
     }
 
     /**
-     * Tear the player down off the main thread: VLC's stop() and release() wait for its decoder
-     * threads, which is what froze the screen when a clip scrolled away. The shared engine stays.
+     * Switch the text track type to subtitle track [id] (flat index), or turn subtitles off for
+     * -1. Off disables the text track type and drops any text override; on re-enables the type
+     * and overrides it with the chosen track (which replaces any previous text override).
      */
-    fun release() {
-        runCatching { mp.setEventListener(null) }
-        thread(name = "vlc-release") {
-            runCatching { mp.stop() }
-            runCatching { mp.release() }
-            runCatching { file.close() }
+    private fun applySubtitle(id: Int) {
+        val params = player.trackSelectionParameters
+        if (id < 0) {
+            player.trackSelectionParameters = params.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .build()
+            return
+        }
+        var index = 0
+        for (group in player.currentTracks.groups) {
+            if (group.type != C.TRACK_TYPE_TEXT) continue
+            for (i in 0 until group.length) {
+                if (index == id) {
+                    player.trackSelectionParameters = params.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
+                        .build()
+                    return
+                }
+                index++
+            }
         }
     }
+
+    /** The user picked a subtitle track by its chip id (-1 = subtitles off). */
+    fun setSpu(id: Int) {
+        userPickedSubtitle = true
+        autoPickedSubtitle = true
+        applySubtitle(id)
+    }
+
+    fun timeMs(): Long = runCatching { player.currentPosition }.getOrDefault(-1L)
+
+    fun lengthMs(): Long = runCatching {
+        val d = player.duration
+        if (d == C.TIME_UNSET || d < 0L) 0L else d
+    }.getOrDefault(0L)
+
+    /** Free the player and its decoders. Cheap enough to run on the main thread. */
+    fun release() {
+        runCatching { player.release() }
+    }
 }
+
 /**
- * Real video player overlay running on the VLC engine (libVLC): a Compose HorizontalPager turns
- * between clips (the finger scrolls the pager itself, so a swipe can grab a moving page mid-slide
- * and rapid swipes always land) and the clip on screen plays through libVLC, which handles
- * practically every container and codec - AVI, WMV, FLV, MKV, MP4, MPG, AC3 / DTS sound, embedded
- * subtitles - with hardware decoding where the phone supports it. Each active page draws its clip
- * through VLC into two plain TextureViews (picture and subtitles) it sizes itself so the picture
- * keeps its own proportions in every aspect mode and in the floating PiP window; the neighbouring
- * pages show their poster frame.
+ * Real video player overlay running on ExoPlayer (Google's Media3 player): a Compose
+ * HorizontalPager turns between clips (the finger scrolls the pager itself, so a swipe can grab a
+ * moving page mid-slide and rapid swipes always land) and the clip on screen plays through
+ * ExoPlayer, which uses the phone's own hardware decoders for the common gallery formats (MP4,
+ * MKV, WebM and the rest of what the phone can play), reads embedded subtitles and same-name
+ * sidecar files (.srt / .vtt / .ass / .ssa), and keeps the picture unstretched: each active page
+ * draws its clip into one plain TextureView that it sizes to the picture's own shape in every
+ * aspect mode and in the floating PiP window, while subtitles are drawn over it in Compose; the
+ * neighbouring pages show their poster frame.
  *
  * Layout is the same as before: pin / title / Esc on top, the right rail with rotate, tune,
  * prev / -10s / play-pause / +10s / next, loop and lock, trash at the bottom and the full-width
@@ -509,10 +550,10 @@ private fun VideoPlayerContent(
         mutableStateOf(LoopMode.entries.getOrElse(initialLoop) { LoopMode.OFF })
     }
     var autoNext by remember { mutableStateOf(initialAutoNext) }
-    // The VLC session of the clip on screen. Each active page owns its own player (sharing the
-    // app-wide VLC engine) and releases it off the main thread when it scrolls away; this
-    // reference lets seek / pause / speed / subtitles / polling talk to the current clip.
-    var player by remember { mutableStateOf<VlcSession?>(null) }
+    // The ExoPlayer session of the clip on screen. Each active page owns its own session and
+    // releases it when it scrolls away; this reference lets seek / pause / speed / subtitles /
+    // polling talk to the current clip.
+    var player by remember { mutableStateOf<VideoSession?>(null) }
     var videoW by remember { mutableIntStateOf(0) }
     var videoH by remember { mutableIntStateOf(0) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -552,8 +593,9 @@ private fun VideoPlayerContent(
         hudTick++
     }
 
-    // Resume is handled inside the page: when a clip's VLC session is built it asks Prefs for the
-    // saved position and starts the clip there. endedAtEnd only drives the play button's replay.
+    // Resume is handled inside the page: when a clip's ExoPlayer session is built it asks Prefs
+    // for the saved position and starts the clip there. endedAtEnd only drives the play button's
+    // replay.
     var endedAtEnd by remember(current.id) { mutableStateOf(false) }
 
     // Picture-in-picture: the activity reads this when Home is pressed, and tells us when the
@@ -771,7 +813,7 @@ private fun VideoPlayerContent(
         } else {
             val p = player
             if (endedAtEnd || (durationMs > 0L && positionMs >= durationMs - 80L)) {
-                // Replay from the start: VLC cannot seek once a clip has ended, so stop and play.
+                // Replay from the start (ExoPlayer seeks back and plays again).
                 positionMs = 0L
                 endedAtEnd = false
                 p?.restart(0L)
@@ -793,7 +835,7 @@ private fun VideoPlayerContent(
             val wasEnded = endedAtEnd
             endedAtEnd = false
             if (wasEnded) {
-                // Ended clips cannot be seeked: start again and land on the target.
+                // A finished clip restarts and lands on the target.
                 playing = true
                 p.restart(target)
             } else {
@@ -1120,9 +1162,9 @@ private fun VideoPlayerContent(
             .fillMaxSize()
             .background(colors.videoBackdrop)
     ) {
-        // The carousel: one Compose pager page per clip. Only the page on screen holds a VLC
-        // player; the neighbours one page away sit ready with their poster frame, so the next
-        // clip is already in place when a swipe lands on it.
+        // The carousel: one Compose pager page per clip. Only the page on screen holds an
+        // ExoPlayer session; the neighbours one page away sit ready with their poster frame, so
+        // the next clip is already in place when a swipe lands on it.
         HorizontalPager(
             state = pager,
             modifier = Modifier
@@ -1580,24 +1622,16 @@ private fun Modifier.pictureSize(wPx: Float, hPx: Float): Modifier = layout { me
 
 /**
  * One page of the video carousel. Inactive pages show the clip's poster frame. The active page
- * opens the clip in VLC through a content-resolver file descriptor (VLC cannot open the
- * gallery's content:// addresses by itself), hands VLC two plain TextureViews (picture and
- * subtitles) and releases the player off the main thread when the page scrolls away or the
- * player closes. The callbacks are read through rememberUpdatedState so the long-lived player
- * listener always calls the latest parent lambdas.
+ * builds an ExoPlayer session for the clip (ExoPlayer opens the gallery's content:// address
+ * itself), gives it one plain TextureView for the picture and releases the player when the page
+ * scrolls away or the player closes. The callbacks are read through rememberUpdatedState so the
+ * player listener always calls the latest parent lambdas.
  *
- * Scaling: the picture is never stretched. VLC picks one of two video outputs for a clip and
- * this page adapts to whichever it gets:
- *  - the direct output (hardware-decoded clips stored upright) drags its buffer over whatever
- *    size its view has and announces itself through the video-layout listener. From then on the
- *    page gives the picture view the clip's own shape - fitted into the frame for Fit, covering
- *    it for Fill / 16:9 / 4:3 (the frame box clips the overflow), one video pixel per screen
- *    pixel for Original - and gives the subtitles view the clip's shape fitted into the stage;
- *  - the OpenGL output (rotated or software-decoded clips) never calls the listener and instead
- *    scales the picture inside the window it is given: the picture view is the frame, the window
- *    is that view, and VLC itself fits (Fit), zooms to cover (Fill / 16:9 / 4:3) or draws 1:1
- *    (Original) with the picture's aspect always preserved.
- * VLC is never asked to force a display aspect ratio, which is what used to flatten the picture.
+ * Scaling: the picture is never stretched. ExoPlayer draws each decoded frame across whatever
+ * bounds its TextureView has, so this page shapes the view like the picture itself: the view
+ * covers the frame in Fill / 16:9 / 4:3 (the frame box clips the overflow), is fitted inside it
+ * for Fit and takes the clip's natural pixel size for Original. Subtitles are drawn over the
+ * picture in Compose, inside the frame box.
  */
 @Composable
 private fun VideoPage(
@@ -1613,8 +1647,8 @@ private fun VideoPage(
     quarterTurns: Int,
     placeholder: Color,
     gestureModifier: Modifier,
-    onPlayerReady: (VlcSession) -> Unit,
-    onPlayerRelease: (VlcSession) -> Unit,
+    onPlayerReady: (VideoSession) -> Unit,
+    onPlayerRelease: (VideoSession) -> Unit,
     onPauseRequested: (Long) -> Unit,
     onEnded: (Long) -> Unit,
     onError: (Long) -> Unit,
@@ -1644,162 +1678,84 @@ private fun VideoPage(
     val sizeNow by rememberUpdatedState(onVideoSize)
     val spuNow by rememberUpdatedState(onSpu)
 
-    // One shared engine for the whole app, loaded the first time a clip opens.
-    val lib = remember { runCatching { VlcEngine.get(context) }.getOrNull() }
-
-    // The clip loaded in VLC: the player plus the file descriptor it reads from. Built once
-    // while this page is the active one; null until then (or when the clip cannot be opened).
-    var session by remember(clip.uri) { mutableStateOf<VlcSession?>(null) }
-    var viewsAttached by remember(clip.uri) { mutableStateOf(false) }
+    // The clip loaded in ExoPlayer. Built once while this page is the active one; null until
+    // then (or when the player cannot be created).
+    var session by remember(clip.uri) { mutableStateOf<VideoSession?>(null) }
 
     // Picture geometry. [picAspect] is the upright on-screen shape of the picture (width /
     // height, pixel aspect applied); [picW] x [picH] its natural pixel size in the same terms.
-    // The video track supplies them first; once VLC's video-layout callback arrives ([directOut])
-    // they come from the direct output itself, which is exact (it includes any cropped padding)
-    // and only fires for that output - the OpenGL output never calls it.
-    var directOut by remember(clip.uri) { mutableStateOf(false) }
+    // ExoPlayer reports them already upright (it applies the clip's rotation and pixel aspect),
+    // so no orientation or pixel-aspect arithmetic is needed here.
     var picAspect by remember(clip.uri) { mutableFloatStateOf(0f) }
     var picW by remember(clip.uri) { mutableFloatStateOf(0f) }
     var picH by remember(clip.uri) { mutableFloatStateOf(0f) }
 
-    // The two surfaces handed to VLC. Both are plain TextureViews and both are set before VLC
-    // attaches its views. The subtitles view stays in place on the OpenGL output too (VLC draws
-    // subtitles into the picture there, so it just stays empty).
+    // The single plain TextureView ExoPlayer draws the picture into, and the subtitle line(s)
+    // it is currently showing (drawn in Compose over the picture).
     val videoView = remember(clip.uri) { TextureView(context) }
-    val subView = remember(clip.uri) { TextureView(context) }
-    val layoutListener = remember(clip.uri) {
-        object : IVLCVout.OnNewVideoLayoutListener {
-            override fun onNewVideoLayout(
-                vlcVout: IVLCVout?,
-                width: Int,
-                height: Int,
-                visibleWidth: Int,
-                visibleHeight: Int,
-                sarNum: Int,
-                sarDen: Int
-            ) {
-                // Dimensions are already upright (VLC applies the clip's rotation first); the
-                // visible part is what the buffer really shows once padding is cropped away.
-                val vw = if (visibleWidth > 0) visibleWidth else width
-                val vh = if (visibleHeight > 0) visibleHeight else height
-                if (vw <= 0 || vh <= 0) return
-                val sar = if (sarNum > 0 && sarDen > 0) sarNum.toFloat() / sarDen else 1f
-                directOut = true
-                picAspect = vw * sar / vh
-                picW = vw * sar
-                picH = vh.toFloat()
-                sizeNow(clip.id, (vw * sar).roundToInt(), vh)
-            }
-        }
-    }
+    val cue = remember(clip.uri) { mutableStateOf("") }
 
-    DisposableEffect(lib, clip.id) {
-        if (lib == null) {
+    DisposableEffect(clip.id) {
+        val s = runCatching { VideoSession(context, clip) }.getOrNull()
+        if (s == null) {
             errorNow(clip.id)
             return@DisposableEffect onDispose {}
         }
-        val mp = runCatching { MediaPlayer(lib) }.getOrNull()
-        // VLC cannot open the gallery's content:// address on its own: open the clip with the
-        // content resolver and hand VLC the file descriptor behind it.
-        val file = runCatching { context.contentResolver.openFileDescriptor(clip.uri, "r") }.getOrNull()
-        if (mp == null || file == null) {
-            runCatching { mp?.release() }
-            runCatching { file?.close() }
-            errorNow(clip.id)
-            return@DisposableEffect onDispose {}
-        }
+        val p = s.player
         // Resume where the clip was left last time (Prefs stores only meaningful positions).
         val startMs = Prefs.resumePosition(context, clip.uri.toString())
-        val loaded = runCatching {
-            val media = Media(lib, file.fileDescriptor)
-            // Hardware decoding when the phone has a decoder for the clip, software otherwise.
-            runCatching { media.setHWDecoderEnabled(true, false) }
-            if (startMs > 0L) media.addOption(":start-time=" + (startMs / 1000f))
-            mp.setMedia(media)
-            media.release()
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                val w = videoSize.width
+                val h = videoSize.height
+                if (w <= 0 || h <= 0) return
+                val par = if (videoSize.pixelWidthHeightRatio > 0f) videoSize.pixelWidthHeightRatio else 1f
+                val pw = w * par
+                picAspect = pw / h
+                picW = pw
+                picH = h.toFloat()
+                sizeNow(clip.id, pw.roundToInt(), h)
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                when (state) {
+                    // Ready to play (also after a buffering pause or a seek): put the speed back
+                    // and refresh the subtitle report.
+                    Player.STATE_READY -> {
+                        s.applyWantedRate()
+                        s.reportSubtitles { choices, selected -> spuNow(clip.id, choices, selected) }
+                    }
+                    Player.STATE_ENDED -> endedNow(clip.id)
+                }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                s.autoPickSubtitle()
+                s.reportSubtitles { choices, selected -> spuNow(clip.id, choices, selected) }
+            }
+
+            override fun onCues(cueGroup: CueGroup) {
+                val text = cueGroup.cues
+                    .mapNotNull { c -> c.text?.toString()?.takeIf { it.isNotBlank() } }
+                    .joinToString("\n")
+                cue.value = text
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                errorNow(clip.id)
+            }
+        }
+        val started = runCatching {
+            p.setVideoTextureView(videoView)
+            p.addListener(listener)
+            s.start(startMs)
         }.isSuccess
-        if (!loaded) {
-            runCatching { mp.release() }
-            runCatching { file.close() }
+        if (!started) {
+            runCatching { p.removeListener(listener) }
+            s.release()
             errorNow(clip.id)
             return@DisposableEffect onDispose {}
         }
-
-        var subsAdded = false
-        var currentSession: VlcSession? = null
-
-        fun reportSpu(s: VlcSession) {
-            val choices = ArrayList<SubtitleChoice>()
-            s.spuTracks()?.forEach { t ->
-                if (t != null && t.id >= 0) {
-                    val nm = t.name
-                    if (!nm.isNullOrBlank() && !nm.equals("Disable", ignoreCase = true)) {
-                        choices += SubtitleChoice(t.id, nm)
-                    }
-                }
-            }
-            spuNow(clip.id, choices, s.spuTrack())
-        }
-
-        // Picture shape and size from the video track: upright orientation (orientation 4 and
-        // up means the picture is stored sideways), visible proportions with the pixel aspect
-        // applied along the upright width. Ignored once the direct output has reported itself.
-        fun reportSize(s: VlcSession) {
-            if (directOut) return
-            val vt = s.videoTrack() ?: return
-            if (vt.width <= 0 || vt.height <= 0) return
-            val sideways = vt.orientation >= IMedia.VideoTrack.Orientation.LeftTop
-            val uw = if (sideways) vt.height else vt.width
-            val uh = if (sideways) vt.width else vt.height
-            val sarN = if (vt.sarNum > 0) vt.sarNum else 1
-            val sarD = if (vt.sarDen > 0) vt.sarDen else 1
-            val r = if (sideways) sarD.toFloat() / sarN else sarN.toFloat() / sarD
-            val w = uw * r
-            val h = uh.toFloat()
-            picAspect = w / h
-            picW = w
-            picH = h
-            sizeNow(clip.id, w.roundToInt(), uh)
-        }
-
-        val listener = object : MediaPlayer.EventListener {
-            override fun onEvent(event: MediaPlayer.Event) {
-                val s = currentSession ?: return
-                when (event.type) {
-                    MediaPlayer.Event.Playing -> {
-                        if (!subsAdded) {
-                            subsAdded = true
-                            // Same-name subtitle files next to the clip load automatically; the
-                            // first one found is selected, the rest stay available in the chips.
-                            externalSubtitleFiles(clip).forEachIndexed { index, f ->
-                                s.addSlave(Uri.fromFile(f), index == 0)
-                            }
-                        }
-                        // Jump to the resume position or the restart target, once, then put
-                        // the speed and zoom back: a fresh or restarted clip always comes up at 1x.
-                        s.applyPendingSeek()
-                        s.applyWantedRate()
-                        s.applyWantedZoom()
-                        reportSpu(s)
-                        reportSize(s)
-                    }
-                    MediaPlayer.Event.Paused -> reportSpu(s)
-                    MediaPlayer.Event.Vout -> if (event.voutCount > 0) reportSize(s)
-                    MediaPlayer.Event.EndReached -> endedNow(clip.id)
-                    MediaPlayer.Event.EncounteredError -> errorNow(clip.id)
-                    MediaPlayer.Event.ESAdded,
-                    MediaPlayer.Event.ESDeleted,
-                    MediaPlayer.Event.ESSelected -> {
-                        reportSpu(s)
-                        reportSize(s)
-                    }
-                }
-            }
-        }
-
-        val s = VlcSession(mp, file)
-        currentSession = s
-        mp.setEventListener(listener)
         session = s
         readyNow(s)
 
@@ -1809,26 +1765,16 @@ private fun VideoPage(
             val len = s.lengthMs()
             if (t > 0L) Prefs.setResumePosition(context, clip.uri.toString(), t, len)
             releaseNow(s)
-            currentSession = null
-            runCatching { mp.vlcVout.detachViews() }
-            viewsAttached = false
-            // Stopping and freeing VLC waits for its decoder threads: never on the main thread.
+            session = null
+            cue.value = ""
+            runCatching { p.removeListener(listener) }
             s.release()
         }
     }
 
-    // Hand VLC its two surfaces once the player exists. attachViews() marks the surfaces as
-    // waiting, so the first play() is held by VLC and starts the moment both TextureViews have
-    // a surface.
-    LaunchedEffect(session, videoView, subView, layoutListener) {
+    // Play / pause follows the parent state.
+    LaunchedEffect(session, playing) {
         val s = session ?: return@LaunchedEffect
-        viewsAttached = s.attach(videoView, subView, layoutListener)
-    }
-
-    // Play / pause follows the parent state, but only once the video surfaces exist.
-    LaunchedEffect(session, playing, viewsAttached) {
-        val s = session ?: return@LaunchedEffect
-        if (!viewsAttached) return@LaunchedEffect
         if (playing) s.play() else s.pause()
     }
     // Speed: the tune sheet choice, or 2x while the hold gesture is running.
@@ -1868,8 +1814,8 @@ private fun VideoPage(
     ) {
         // Poster UNDERNEATH the video. It is the same 720px thumbnail the page showed while it
         // was a quiet neighbour (so it is already in memory): it stays visible while the player
-        // opens the clip and VLC's surface is still transparent, so there is no black frame
-        // flash between clips.
+        // opens the clip and the TextureView is still empty, so there is no black frame flash
+        // between clips.
         VideoPoster(
             video = clip,
             contentDescription = null,
@@ -1909,47 +1855,15 @@ private fun VideoPage(
                 // The clip's own shape; until the player reports one, assume it matches the frame.
                 val shape = if (pictureReady) picAspect else frame.w / frame.h
 
-                // Zoom for the OpenGL output (ignored by the direct output): Fit lets VLC fit the
-                // picture inside the window by itself; Fill, 16:9 and 4:3 zoom in pixels per
-                // video pixel until the picture covers the frame (the frame clips the overflow);
-                // Original draws one video pixel per screen pixel.
-                val wantedZoom: Float = when {
-                    !pictureReady -> 0f
-                    aspect == VideoAspect.FIT -> 0f
-                    aspect == VideoAspect.ORIGINAL -> 1f
-                    else -> max(frame.w / picW, frame.h / picH)
-                }
-
-                // Picture view size and subtitles view size. Direct output: the picture view has
-                // the picture's own shape - covering the frame in the crop modes, fitted for Fit,
-                // natural pixels for Original - and the subtitle view is the picture fitted inside
-                // the stage (VLC lays subtitles out on a canvas of the picture's shape fitted
-                // into the stage). OpenGL output: the picture view is the frame itself and VLC
-                // places the picture inside it; subtitles are drawn into the picture.
-                val videoSize: RectPx
-                if (directOut && pictureReady) {
-                    videoSize = when (aspect) {
-                        VideoAspect.FILL, VideoAspect.RATIO_16_9, VideoAspect.RATIO_4_3 -> coverRect(frame.w, frame.h, shape)
-                        VideoAspect.FIT -> fitRect(frame.w, frame.h, shape)
-                        VideoAspect.ORIGINAL -> RectPx(picW, picH)
-                    }
-                } else {
-                    videoSize = frame
-                }
-                val subSize = fitRect(stageW, stageH, shape)
-
-                // Keep VLC's window and zoom in step with the layout. OpenGL: the window is the
-                // picture view and the zoom covers (or fits, or is 1:1) inside it. Direct output:
-                // zoom is off and the window is the whole stage, so subtitles are laid out
-                // against the stage and the picture view's own shape keeps the buffer unstretched.
-                LaunchedEffect(s, directOut, videoSize.w, videoSize.h, stageW, stageH, wantedZoom) {
-                    if (directOut) {
-                        s.setZoom(0f)
-                        s.setWindowSize(stageW.roundToInt(), stageH.roundToInt())
-                    } else {
-                        s.setWindowSize(videoSize.w.roundToInt(), videoSize.h.roundToInt())
-                        s.setZoom(wantedZoom)
-                    }
+                // Size of the picture view. ExoPlayer stretches each decoded frame across the
+                // view's own bounds, so a view shaped like the picture is never distorted: it
+                // covers the frame in the crop modes (the frame box clips the overflow), is
+                // fitted inside the frame for Fit and takes the natural pixel size for Original.
+                val videoSize: RectPx = when {
+                    !pictureReady -> frame
+                    aspect == VideoAspect.FIT -> fitRect(frame.w, frame.h, shape)
+                    aspect == VideoAspect.ORIGINAL -> RectPx(picW, picH)
+                    else -> coverRect(frame.w, frame.h, shape)
                 }
 
                 key(s) {
@@ -1972,19 +1886,45 @@ private fun VideoPage(
                                 factory = { videoView },
                                 modifier = Modifier.pictureSize(videoSize.w, videoSize.h)
                             )
+                            // Subtitles over the picture, inside the visible frame and never
+                            // clipped to the picture itself.
+                            SubtitleOverlay(
+                                cue = cue,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 22.dp)
+                            )
                         }
-                        // Subtitles surface for the direct output, above the frame box and never
-                        // clipped to the picture frame.
-                        AndroidView(
-                            factory = { subView },
-                            modifier = Modifier.pictureSize(subSize.w, subSize.h)
-                        )
                     }
                 }
             }
         }
     }
 }
+
+/** Subtitle line(s) drawn over the picture: white text with a soft dark shadow. */
+@Composable
+private fun SubtitleOverlay(cue: State<String>, modifier: Modifier = Modifier) {
+    val text = cue.value
+    if (text.isEmpty()) return
+    Text(
+        text = text,
+        modifier = modifier,
+        color = Color.White,
+        fontSize = 17.sp,
+        fontWeight = FontWeight.Medium,
+        lineHeight = 22.sp,
+        textAlign = TextAlign.Center,
+        style = TextStyle(
+            shadow = Shadow(
+                color = Color.Black.copy(alpha = 0.9f),
+                offset = Offset(0f, 2f),
+                blurRadius = 8f
+            )
+        )
+    )
+}
+
 /**
  * Transport capsule: previous, skip back 10 seconds, play / pause, skip forward 10 seconds and
  * next grouped as one vertical glass pill.

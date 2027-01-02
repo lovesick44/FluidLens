@@ -40,7 +40,8 @@ android {
             if (file("fluidlens-signing.jks").exists()) {
                 signingConfig = signingConfigs.getByName("fluidlens")
             }
-            // Phones are arm64; dropping the other ABIs keeps the libVLC payload to one slice.
+            // Phones are arm64; keeping only arm64-v8a trims any native libraries a dependency
+            // might ship.
             ndk {
                 abiFilters.clear()
                 abiFilters.add("arm64-v8a")
@@ -102,12 +103,12 @@ dependencies {
     // itself in ThumbFetcher (tiles, covers and the full-size viewer).
     implementation("io.coil-kt:coil-svg:2.7.0")
     implementation("com.caverock:androidsvg-aar:1.4")
-    // libVLC (VLC engine): plays practically any video and audio format, including AVI / WMV /
-    // FLV / MPG and AC3 / DTS sound the phone's own decoders cannot handle, with embedded
-    // subtitles. 3.6.5 is the newest 3.6.x line (3.7.x pulls a newer Kotlin stdlib than this
-    // project's Kotlin 2.0.21). The AAR ships every ABI; release and dev keep only arm64-v8a
-    // (see buildTypes), debug stays all-ABI so the x86_64 emulator smoke test can run.
-    implementation("org.videolan.android:libvlc-all:3.6.5")
+    // ExoPlayer (AndroidX Media3): the video player engine. Google's player, using the phone's
+    // own hardware decoders for the usual gallery formats (MP4, MKV, WebM ...) and reading
+    // embedded subtitles plus sidecar .srt / .vtt / .ass / .ssa files. No media3-ui: the player
+    // screen draws its controls and subtitles in Compose. 1.5.1 supports compileSdk 35 and
+    // minSdk 21+, so it fits this project as-is.
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.palette:palette:1.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
