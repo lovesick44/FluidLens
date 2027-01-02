@@ -901,11 +901,21 @@ fun TextPromptSheet(
     }
 }
 
-/** One option in a [TopChipSheet]: a glass pill chip tinted with [average]. */
+/**
+ * One option in a [TopChipSheet]: a glass pill chip tinted with [average]. The tap handler stays
+ * the last parameter so callers can keep passing it as a trailing lambda.
+ *
+ * [glyph] draws a small code-drawn icon inside the chip: before the label when there is one
+ * (subtitle tracks), or on its own when [label] is blank (the subtitles-off chip). [description]
+ * is the spoken name when the chip is icon-only or its label is too short to say what it does
+ * on its own (speeds, aspect ratios); when null the chip is read through its label.
+ */
 class ChipOption(
     val label: String,
     val selected: Boolean,
     val average: Color,
+    val glyph: (DrawScope.(Color, Float) -> Unit)? = null,
+    val description: String? = null,
     val onClick: () -> Unit
 )
 
@@ -913,8 +923,9 @@ class ChipOption(
  * Single-row option strip that swallows the top bar while a picker is open: the top bar hides,
  * these glass pills slide into its slot (one line only, never a second row under the bar) and
  * the round close button pinned on the right brings the bar back. Used by the sort and filter
- * pickers on Pics, Videos and Albums; the chosen chip carries a tick. The chips scroll sideways
- * when there are more than fit, the close button always stays in reach.
+ * pickers on Pics, Videos and Albums and by the player's Speed / Aspect / Subtitles strip; the
+ * chosen chip carries a tick. The chips scroll sideways when there are more than fit, the close
+ * button always stays in reach.
  */
 @Composable
 fun TopChipSheet(
@@ -952,25 +963,53 @@ fun TopChipSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 chips.forEach { chip ->
+                    val iconOnly = chip.label.isEmpty()
+                    val spoken = chip.description
                     LiquidSurface(
-                        modifier = Modifier.height(40.dp),
+                        modifier = Modifier
+                            .height(40.dp)
+                            .then(
+                                if (spoken != null) {
+                                    Modifier.semantics {
+                                        contentDescription = spoken
+                                        stateDescription = if (chip.selected) "Selected" else "Not selected"
+                                    }
+                                } else Modifier
+                            ),
                         radius = 20.dp,
                         spec = spec,
                         backdrop = backdrop,
                         contentAverage = chip.average,
                         castShadow = false,
                         onClick = chip.onClick,
-                        contentPadding = PaddingValues(horizontal = 13.dp)
+                        contentPadding = PaddingValues(horizontal = if (iconOnly) 10.dp else 12.dp)
                     ) {
-                        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = (if (chip.selected) "\u2713 " else "") + chip.label,
-                                color = colors.ink,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (chip.selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxHeight(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (chip.selected) {
+                                Canvas(Modifier.size(10.dp)) {
+                                    drawCheckGlyph(colors.ink, this.size.width * 0.16f)
+                                }
+                            }
+                            val glyph = chip.glyph
+                            if (glyph != null) {
+                                Canvas(Modifier.size(if (iconOnly) 18.dp else 15.dp)) {
+                                    glyph(colors.ink, this.size.width * (if (iconOnly) 0.085f else 0.10f))
+                                }
+                            }
+                            if (!iconOnly) {
+                                Text(
+                                    text = chip.label,
+                                    color = colors.ink,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (chip.selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }

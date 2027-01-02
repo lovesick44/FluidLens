@@ -760,3 +760,61 @@ fun DrawScope.drawSkipBack10Glyph(tint: Color, stroke: Float) {
 fun DrawScope.drawSkipForward10Glyph(tint: Color, stroke: Float) {
     drawSkipTenGlyph(tint, stroke, forward = true)
 }
+
+
+/**
+ * Subtitles: a rounded caption screen with two short caption lines inside. Drawn on the same
+ * stroke weight as the other rail glyphs; used by the subtitle chips in the player's tune strip.
+ */
+fun DrawScope.drawSubtitlesGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawRoundRect(
+        color = tint,
+        topLeft = Offset(w * 0.08f, h * 0.16f),
+        size = Size(w * 0.84f, h * 0.68f),
+        cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
+        style = sw
+    )
+    drawLine(tint, Offset(w * 0.24f, h * 0.54f), Offset(w * 0.60f, h * 0.54f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.24f, h * 0.68f), Offset(w * 0.44f, h * 0.68f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.66f, h * 0.68f), Offset(w * 0.76f, h * 0.68f), strokeWidth = stroke, cap = StrokeCap.Round)
+}
+
+/** Subtitles off: the caption screen with a slash across it (the "off" chip is icon-only). */
+fun DrawScope.drawSubtitlesOffGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawRoundRect(
+        color = tint,
+        topLeft = Offset(w * 0.08f, h * 0.16f),
+        size = Size(w * 0.84f, h * 0.68f),
+        cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
+        style = sw
+    )
+    drawLine(tint, Offset(w * 0.24f, h * 0.54f), Offset(w * 0.60f, h * 0.54f), strokeWidth = stroke, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.14f, h * 0.86f), Offset(w * 0.86f, h * 0.14f), strokeWidth = stroke, cap = StrokeCap.Round)
+}
+
+/** Picture in picture: a screen with a small filled window docked in its bottom-right corner. */
+fun DrawScope.drawPipGlyph(tint: Color, stroke: Float) {
+    val w = size.width
+    val h = size.height
+    val sw = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawRoundRect(
+        color = tint,
+        topLeft = Offset(w * 0.08f, h * 0.16f),
+        size = Size(w * 0.84f, h * 0.68f),
+        cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
+        style = sw
+    )
+    drawRoundRect(
+        color = tint,
+        topLeft = Offset(w * 0.46f, h * 0.46f),
+        size = Size(w * 0.34f, h * 0.26f),
+        cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+        style = Fill
+    )
+}

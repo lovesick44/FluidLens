@@ -109,11 +109,14 @@ import com.lovesick44.fluidlens.ui.glass.drawLockGlyph
 import com.lovesick44.fluidlens.ui.glass.drawLoopGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPinGlyph
+import com.lovesick44.fluidlens.ui.glass.drawPipGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.drawRotateGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipBack10Glyph
 import com.lovesick44.fluidlens.ui.glass.drawSkipForward10Glyph
 import com.lovesick44.fluidlens.ui.glass.drawSlidersGlyph
+import com.lovesick44.fluidlens.ui.glass.drawSubtitlesGlyph
+import com.lovesick44.fluidlens.ui.glass.drawSubtitlesOffGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.findActivity
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
@@ -172,8 +175,12 @@ private data class SubtitleChoice(val id: Int, val label: String)
 /** Speeds offered in the tune sheet, slowest first. */
 private val PLAYBACK_SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
-private fun speedLabel(v: Float): String =
-    (if (v == v.toInt().toFloat()) v.toInt().toString() else v.toString()) + "x"
+/** Speed chip text: the number alone ("0.25", "0.5", "1", "2") so the strip stays compact. */
+private fun speedNumber(v: Float): String =
+    if (v == v.toInt().toFloat()) v.toInt().toString() else v.toString()
+
+/** Spoken speed name ("Speed 1x"); the visible chip shows [speedNumber]. */
+private fun speedLabel(v: Float): String = speedNumber(v) + "x"
 
 /** Subtitles that sit next to the video file with the same name (base.srt / .vtt / .ass / .ssa). */
 private fun externalSubtitleFiles(clip: GalleryVideo): List<File> {
@@ -241,6 +248,15 @@ private class VlcSession(val mp: MediaPlayer, private val file: ParcelFileDescri
     /** Position to jump to as soon as the clip reports Playing (resume, replay or restart). */
     private var pendingSeekMs: Long = -1L
 
+    /**
+     * Playback rate the screen wants right now (the tune sheet speed, or 2x while the hold
+     * gesture runs). VLC silently ignores a rate set before the clip is playing and forgets it
+     * when the clip stops and starts again, so the wish is remembered here and put back whenever
+     * the clip reports Playing.
+     */
+    @Volatile
+    private var wantedRate: Float = 1f
+
     fun play() {
         runCatching { mp.play() }
     }
@@ -272,8 +288,25 @@ private class VlcSession(val mp: MediaPlayer, private val file: ParcelFileDescri
         }
     }
 
+    /**
+     * Ask for a playback rate. VLC is only told when its current rate actually differs, so a
+     * recomposition or a repeated call never makes VLC flush its audio and video for nothing.
+     */
     fun setRate(rate: Float) {
-        runCatching { mp.setRate(rate) }
+        wantedRate = rate
+        applyWantedRate()
+    }
+
+    /**
+     * Put the wanted rate on the player. Safe to call at any time: before playback VLC simply
+     * ignores it (and the Playing listener calls this again), and a rate VLC already runs at is
+     * skipped so the picture never hiccups.
+     */
+    fun applyWantedRate() {
+        val want = wantedRate
+        val current = runCatching { mp.getRate() }.getOrDefault(0f)
+        if (current > 0f && abs(current - want) < 0.01f) return
+        runCatching { mp.setRate(want) }
     }
 
     fun setScale(type: MediaPlayer.ScaleType) {
@@ -731,8 +764,21 @@ private fun VideoPlayerContent(
     // chrome (or closes the tune chips), a double tap toggles zoom, holding still for a moment
     // plays at 2x while the finger stays down, and a vertical drag at 1x is brightness on the
     // left third, volume on the right third and the info-sheet pull in the middle.
-    // Hold-for-2x callback read by the gesture loop below (stable state write).
+    //
+    // The 2x hold is owned by the gesture below and always handed back: its whole body runs in
+    // try / finally, so lifting the finger, moving, a second finger, locking, entering PiP or the
+    // page scrolling away all end the hold instead of leaving 2x running. The long-press wait
+    // also tolerates small finger jitter inside touch slop (and keeps waiting through it) rather
+    // than cancelling on the first tiny move.
     val onHoldChange: (Boolean) -> Unit = { on -> holding2x = on }
+
+    // Anything that takes the gesture away releases the 2x hold even if the gesture block never
+    // gets its finally (for example the gesture modifier being swapped out mid-hold).
+    LaunchedEffect(locked, inPip, tuneOpen, sheetOpen, confirmDelete) {
+        if ((locked || inPip || tuneOpen || sheetOpen || confirmDelete) && holding2x) {
+            holding2x = false
+        }
+    }
 
     val pageGestures: Modifier = Modifier.pointerInput(current.id, locked, inPip) {
         if (locked || inPip) return@pointerInput
@@ -762,121 +808,146 @@ private fun VideoPlayerContent(
                 }
             }
 
-            val canHold = zoom <= 1.001f && !tuneOpen && !sheetOpen && !confirmDelete
-            var next: PointerEvent? = if (canHold) {
-                withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { awaitPointerEvent() }
-            } else {
-                awaitPointerEvent()
-            }
-            if (canHold && next == null) {
-                // The finger stayed still for the whole long-press window: 2x speed while held.
-                holdActive = true
-                holdFired = true
-                onHoldChange(true)
-                next = awaitPointerEvent()
-            }
-            while (next != null) {
-                val event = next
-                val pressedChanges = event.changes.filter { it.pressed }
-                val pressed = pressedChanges.size
-                if (pressed >= 2) {
-                    // Pinch: zoom is the zoom at pinch start times the product of every
-                    // incremental zoom ratio since, clamped 1x..4x. Tracking the ratio
-                    // explicitly keeps slow pinches steady.
-                    endHold()
-                    if (!multi) {
-                        pinchStartZoom = zoom
-                        zoomAcc = 1f
-                    }
-                    multi = true
-                    moved = true
-                    zoomAcc *= event.calculateZoom()
-                    val z = (pinchStartZoom * zoomAcc).coerceIn(1f, 4f)
-                    zoom = z
-                    val pan = event.calculatePan()
-                    if (z > 1f) {
-                        val maxX = (boxW * (z - 1f)) / 2f
-                        val maxY = (boxH * (z - 1f)) / 2f
-                        panX = (panX + pan.x).coerceIn(-maxX, maxX)
-                        panY = (panY + pan.y).coerceIn(-maxY, maxY)
-                    } else {
-                        panX = 0f
-                        panY = 0f
-                    }
-                    event.changes.forEach { if (it.positionChanged()) it.consume() }
-                } else if (pressed == 1 && !multi) {
-                    val change = pressedChanges.first()
-                    val delta = change.positionChange()
-                    if (holdActive) {
-                        // While the 2x hold runs, real movement ends it; the movement is swallowed
-                        // so it never turns into a swipe.
-                        holdDx += delta.x
-                        holdDy += delta.y
-                        if (abs(holdDx) > viewConfiguration.touchSlop || abs(holdDy) > viewConfiguration.touchSlop) {
-                            endHold()
-                        }
-                        change.consume()
-                    } else {
-                        dx += delta.x
-                        dy += delta.y
-                        if (abs(dx) > 14f || abs(dy) > 14f) moved = true
-                        if (zoom > 1f) {
-                            moved = true
-                            val maxX = (boxW * (zoom - 1f)) / 2f
-                            val maxY = (boxH * (zoom - 1f)) / 2f
-                            panX = (panX + delta.x).coerceIn(-maxX, maxX)
-                            panY = (panY + delta.y).coerceIn(-maxY, maxY)
-                            change.consume()
-                        } else if (moved) {
-                            // Axis lock on the first clear movement, so a diagonal pull commits to
-                            // either the pager or the vertical control group, never both.
-                            if (axis == 0) axis = if (abs(dx) > abs(dy)) 1 else 2
-                            if (axis == 2) {
-                                val fracX = down.position.x / boxW.coerceAtLeast(1)
-                                val span = boxH.coerceAtLeast(1) * 0.8f
-                                if (fracX < 0.35f) {
-                                    // Left third: brightness, dragging up brighter.
-                                    if (!sideBaseSet) {
-                                        brightBase = currentBrightness(context)
-                                        sideBaseSet = true
-                                        sideZone = 1
-                                    }
-                                    if (sideZone == 1) {
-                                        val value = (brightBase - dy / span).coerceIn(0.01f, 1f)
-                                        applyWindowBrightness(context, value)
-                                        showHud("Brightness " + (value * 100f).roundToInt() + "%")
-                                    }
-                                } else if (fracX > 0.65f) {
-                                    // Right third: media volume, dragging up louder.
-                                    if (!sideBaseSet) {
-                                        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                                        volMax = runCatching { am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: 0
-                                        volBase = runCatching { am?.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: 0
-                                        sideBaseSet = true
-                                        sideZone = 2
-                                    }
-                                    if (sideZone == 2 && volMax > 0) {
-                                        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                                        val deltaSteps = (-dy / span * volMax).roundToInt()
-                                        val steps = (volBase + deltaSteps).coerceIn(0, volMax)
-                                        runCatching { am?.setStreamVolume(AudioManager.STREAM_MUSIC, steps, 0) }
-                                        showHud("Volume " + (steps * 100f / volMax).roundToInt() + "%")
-                                    }
+            try {
+                val canHold = zoom <= 1.001f && !tuneOpen && !sheetOpen && !confirmDelete
+                var next: PointerEvent? = null
+                if (canHold) {
+                    // Wait out the long-press window. Events inside touch slop keep the wait
+                    // alive; a real drag, a second finger or a lift ends the wait without firing
+                    // the hold (a lift is kept in `next` and still becomes a tap below).
+                    val still: Boolean? = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        var waiting = true
+                        while (waiting) {
+                            val ev = awaitPointerEvent()
+                            next = ev
+                            val ch = ev.changes.firstOrNull { it.id == down.id }
+                            if (ch == null || !ch.pressed || ev.changes.count { it.pressed } >= 2) {
+                                waiting = false
+                            } else {
+                                val total = ch.position - down.position
+                                if (abs(total.x) > viewConfiguration.touchSlop || abs(total.y) > viewConfiguration.touchSlop) {
+                                    waiting = false
                                 }
                             }
-                            // axis == 1 (horizontal): the change stays unconsumed so the pager's
-                            // own scroll takes the swipe, with its fling and snap physics.
-                            if (axis == 2) change.consume()
+                        }
+                        false
+                    }
+                    if (still == null) {
+                        // The finger stayed still for the whole long-press window: 2x speed while held.
+                        holdActive = true
+                        holdFired = true
+                        onHoldChange(true)
+                        next = awaitPointerEvent()
+                    }
+                } else {
+                    next = awaitPointerEvent()
+                }
+                while (true) {
+                    val event = next ?: break
+                    val pressedChanges = event.changes.filter { it.pressed }
+                    val pressed = pressedChanges.size
+                    if (pressed >= 2) {
+                        // Pinch: zoom is the zoom at pinch start times the product of every
+                        // incremental zoom ratio since, clamped 1x..4x. Tracking the ratio
+                        // explicitly keeps slow pinches steady.
+                        endHold()
+                        if (!multi) {
+                            pinchStartZoom = zoom
+                            zoomAcc = 1f
+                        }
+                        multi = true
+                        moved = true
+                        zoomAcc *= event.calculateZoom()
+                        val z = (pinchStartZoom * zoomAcc).coerceIn(1f, 4f)
+                        zoom = z
+                        val pan = event.calculatePan()
+                        if (z > 1f) {
+                            val maxX = (boxW * (z - 1f)) / 2f
+                            val maxY = (boxH * (z - 1f)) / 2f
+                            panX = (panX + pan.x).coerceIn(-maxX, maxX)
+                            panY = (panY + pan.y).coerceIn(-maxY, maxY)
+                        } else {
+                            panX = 0f
+                            panY = 0f
+                        }
+                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                    } else if (pressed == 1 && !multi) {
+                        val change = pressedChanges.first()
+                        val delta = change.positionChange()
+                        if (holdActive) {
+                            // While the 2x hold runs, real movement ends it; the movement is
+                            // swallowed so it never turns into a swipe.
+                            holdDx += delta.x
+                            holdDy += delta.y
+                            if (abs(holdDx) > viewConfiguration.touchSlop || abs(holdDy) > viewConfiguration.touchSlop) {
+                                endHold()
+                            }
+                            change.consume()
+                        } else if (holdFired) {
+                            // The hold already ended; swallow the rest of this gesture so it
+                            // cannot start a swipe, pinch or brightness change on its way out.
+                            change.consume()
+                        } else {
+                            dx += delta.x
+                            dy += delta.y
+                            if (abs(dx) > 14f || abs(dy) > 14f) moved = true
+                            if (zoom > 1f) {
+                                moved = true
+                                val maxX = (boxW * (zoom - 1f)) / 2f
+                                val maxY = (boxH * (zoom - 1f)) / 2f
+                                panX = (panX + delta.x).coerceIn(-maxX, maxX)
+                                panY = (panY + delta.y).coerceIn(-maxY, maxY)
+                                change.consume()
+                            } else if (moved) {
+                                // Axis lock on the first clear movement, so a diagonal pull commits
+                                // to either the pager or the vertical control group, never both.
+                                if (axis == 0) axis = if (abs(dx) > abs(dy)) 1 else 2
+                                if (axis == 2) {
+                                    val fracX = down.position.x / boxW.coerceAtLeast(1)
+                                    val span = boxH.coerceAtLeast(1) * 0.8f
+                                    if (fracX < 0.35f) {
+                                        // Left third: brightness, dragging up brighter.
+                                        if (!sideBaseSet) {
+                                            brightBase = currentBrightness(context)
+                                            sideBaseSet = true
+                                            sideZone = 1
+                                        }
+                                        if (sideZone == 1) {
+                                            val value = (brightBase - dy / span).coerceIn(0.01f, 1f)
+                                            applyWindowBrightness(context, value)
+                                            showHud("Brightness " + (value * 100f).roundToInt() + "%")
+                                        }
+                                    } else if (fracX > 0.65f) {
+                                        // Right third: media volume, dragging up louder.
+                                        if (!sideBaseSet) {
+                                            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                                            volMax = runCatching { am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: 0
+                                            volBase = runCatching { am?.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: 0
+                                            sideBaseSet = true
+                                            sideZone = 2
+                                        }
+                                        if (sideZone == 2 && volMax > 0) {
+                                            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                                            val deltaSteps = (-dy / span * volMax).roundToInt()
+                                            val steps = (volBase + deltaSteps).coerceIn(0, volMax)
+                                            runCatching { am?.setStreamVolume(AudioManager.STREAM_MUSIC, steps, 0) }
+                                            showHud("Volume " + (steps * 100f / volMax).roundToInt() + "%")
+                                        }
+                                    }
+                                }
+                                // axis == 1 (horizontal): the change stays unconsumed so the
+                                // pager's own scroll takes the swipe, with its fling and snap physics.
+                                if (axis == 2) change.consume()
+                            }
                         }
                     }
+                    if (!event.changes.any { it.pressed }) break
+                    next = awaitPointerEvent()
                 }
-                if (!event.changes.any { it.pressed }) {
-                    next = null
-                    break
-                }
-                next = awaitPointerEvent()
+            } finally {
+                // Finger up, drag, cancellation, lock, PiP or page change: never leave 2x on.
+                endHold()
             }
-            endHold()
             if (holdFired) return@awaitEachGesture
             if (!moved) {
                 val now = down.uptimeMillis
@@ -911,35 +982,58 @@ private fun VideoPlayerContent(
             }
         }
     }
-
-    // Tune chips: Speed, Aspect ratio, Subtitles (Off plus every track the clip offers).
+    // Tune chips, kept as short as possible so more of them fit on screen at once: speeds are
+    // bare numbers (0.25, 0.5, 1, 1.25, 2), aspect ratios drop the word "Aspect" (Fill, Fit,
+    // 16:9, 4:3, Original) and subtitles use a drawn caption icon: the off chip is icon-only
+    // (captions crossed out) and every track chip carries the caption icon in front of its name.
     val tuneChips: List<ChipOption> = buildList {
         PLAYBACK_SPEEDS.forEach { sp ->
             add(
-                ChipOption("Speed " + speedLabel(sp), speed == sp, colors.rimBase) {
-                    speed = sp
-                    poke()
-                }
+                ChipOption(
+                    label = speedNumber(sp),
+                    selected = speed == sp,
+                    average = colors.rimBase,
+                    onClick = {
+                        speed = sp
+                        poke()
+                    },
+                    description = "Speed " + speedLabel(sp)
+                )
             )
         }
         VideoAspect.entries.forEach { option ->
             add(
-                ChipOption("Aspect " + option.label, aspect == option, colors.rimBase) {
-                    aspect = option
-                    poke()
-                }
+                ChipOption(
+                    label = option.label,
+                    selected = aspect == option,
+                    average = colors.rimBase,
+                    onClick = {
+                        aspect = option
+                        poke()
+                    },
+                    description = "Aspect " + option.label
+                )
             )
         }
         add(
-            ChipOption("Subtitles off", spuTrackId < 0, colors.rimBase) {
-                selectSubtitle(-1)
-            }
+            ChipOption(
+                label = "",
+                selected = spuTrackId < 0,
+                average = colors.rimBase,
+                onClick = { selectSubtitle(-1) },
+                glyph = { tint, sw -> drawSubtitlesOffGlyph(tint, sw) },
+                description = "Subtitles off"
+            )
         )
         spuChoices.forEach { choice ->
             add(
-                ChipOption(choice.label, spuTrackId == choice.id, colors.rimBase) {
-                    selectSubtitle(choice.id)
-                }
+                ChipOption(
+                    label = choice.label,
+                    selected = spuTrackId == choice.id,
+                    average = colors.rimBase,
+                    onClick = { selectSubtitle(choice.id) },
+                    glyph = { tint, sw -> drawSubtitlesGlyph(tint, sw) }
+                )
             )
         }
     }
@@ -1143,9 +1237,9 @@ private fun VideoPlayerContent(
         }
 
         // Player chrome: controls live on a right rail - rotate, tune, the transport capsule
-        // (prev / -10s / play-pause / +10s / next), loop and lock - and trash at the bottom just
-        // above the full-width scrub line, which owns the bottom edge (elapsed time, played fill,
-        // draggable knob, clip length).
+        // (prev / -10s / play-pause / +10s / next), loop, lock and picture-in-picture - and trash
+        // at the bottom just above the full-width scrub line, which owns the bottom edge (elapsed
+        // time, played fill, draggable knob, clip length).
         AnimatedVisibility(
             visible = showControls,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -1233,7 +1327,28 @@ private fun VideoPlayerContent(
                             onClick = {
                                 tuneOpen = false
                                 sheetOpen = false
+                                holding2x = false
                                 locked = true
+                            }
+                        )
+                        // Picture in picture: shrinks the clip into the floating window right away
+                        // (the same request Home makes). The system's own window controls then
+                        // expand, pause or close it.
+                        RoundGlyphButton(
+                            spec = spec,
+                            backdrop = backdrop,
+                            contentAverage = avg,
+                            size = 40.dp,
+                            label = "Picture in picture",
+                            glyph = { tint, sw -> drawPipGlyph(tint, sw) },
+                            onClick = {
+                                tuneOpen = false
+                                sheetOpen = false
+                                holding2x = false
+                                poke()
+                                val act = context.findActivity()
+                                val entered = act != null && VideoPip.enter(act)
+                                if (!entered) showHud("Turn on picture-in-picture in phone settings")
                             }
                         )
                     }
@@ -1401,8 +1516,6 @@ private fun VideoPage(
     val errorNow by rememberUpdatedState(onError)
     val sizeNow by rememberUpdatedState(onVideoSize)
     val spuNow by rememberUpdatedState(onSpu)
-    val speedNow by rememberUpdatedState(speed)
-    val holdNow by rememberUpdatedState(holding2x)
     val aspectNow by rememberUpdatedState(aspect)
 
     // One shared engine for the whole app, loaded the first time a clip opens.
@@ -1484,9 +1597,10 @@ private fun VideoPage(
                                 s.addSlave(Uri.fromFile(f), index == 0)
                             }
                         }
-                        // Jump to the resume position or the restart target, once.
+                        // Jump to the resume position or the restart target, once, then put
+                        // the speed back: a fresh or restarted clip always comes up at 1x.
                         s.applyPendingSeek()
-                        s.setRate(if (holdNow) 2f else speedNow)
+                        s.applyWantedRate()
                         reportSpu(s)
                     }
                     MediaPlayer.Event.Paused -> reportSpu(s)
@@ -1603,7 +1717,6 @@ private fun VideoPage(
                                 layout.post { runCatching { layout.setBackgroundColor(0x00000000) } }
                                 // Settings chosen while the page was still opening.
                                 s.setScale(aspectNow.scaleType)
-                                s.setRate(if (holdNow) 2f else speedNow)
                                 viewsAttached = true
                             }
                         },
