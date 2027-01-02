@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.system.Os
 import android.system.OsConstants
+import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -40,8 +41,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeight
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
@@ -65,6 +64,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -75,6 +75,7 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -85,6 +86,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -140,12 +142,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IMedia
-import org.videolan.libvlc.util.VLCVideoLayout
+import org.videolan.libvlc.interfaces.IVLCVout
 
 /** Loop behaviour of the video playlist: play once, loop the whole playlist, or loop one clip. */
 private enum class LoopMode {
@@ -160,13 +163,18 @@ private enum class LoopMode {
     }
 }
 
-/** How the clip is fitted into the screen (the Aspect chips in the tune sheet). */
-private enum class VideoAspect(val label: String, val scaleType: MediaPlayer.ScaleType) {
-    FILL("Fill", MediaPlayer.ScaleType.SURFACE_FILL),
-    FIT("Fit", MediaPlayer.ScaleType.SURFACE_BEST_FIT),
-    RATIO_16_9("16:9", MediaPlayer.ScaleType.SURFACE_16_9),
-    RATIO_4_3("4:3", MediaPlayer.ScaleType.SURFACE_4_3),
-    ORIGINAL("Original", MediaPlayer.ScaleType.SURFACE_ORIGINAL)
+/**
+ * How the clip is placed on screen (the Aspect chips in the tune sheet). None of these stretch
+ * the picture: Fill crops it edge to edge, Fit shows all of it, 16:9 and 4:3 crop it inside a
+ * centred frame of that shape, Original draws one video pixel per screen pixel (VideoPage does
+ * the layout).
+ */
+private enum class VideoAspect(val label: String) {
+    FILL("Fill"),
+    FIT("Fit"),
+    RATIO_16_9("16:9"),
+    RATIO_4_3("4:3"),
+    ORIGINAL("Original")
 }
 
 /** One selectable subtitle track reported by the player (embedded or external). */
@@ -257,6 +265,23 @@ private class VlcSession(val mp: MediaPlayer, private val file: ParcelFileDescri
     @Volatile
     private var wantedRate: Float = 1f
 
+    /**
+     * Zoom the screen wants on the video output, in screen pixels per video pixel, or 0 to let
+     * VLC fit the picture inside its window by itself. Like the rate it is remembered and put
+     * back whenever the clip reports Playing, because a fresh or restarted clip comes up with
+     * VLC's defaults and the zoom is reset with the old output.
+     */
+    @Volatile
+    private var wantedZoom: Float = 0f
+
+    /** Zoom last handed to the player, so an unchanged request is never sent twice. */
+    @Volatile
+    private var zoomOnPlayer: Float = Float.NaN
+
+    /** Window size last handed to the video output (VLC ignores a size that did not change). */
+    private var windowW: Int = 0
+    private var windowH: Int = 0
+
     fun play() {
         runCatching { mp.play() }
     }
@@ -309,8 +334,52 @@ private class VlcSession(val mp: MediaPlayer, private val file: ParcelFileDescri
         runCatching { mp.setRate(want) }
     }
 
-    fun setScale(type: MediaPlayer.ScaleType) {
-        runCatching { mp.setVideoScale(type) }
+    /**
+     * Give VLC its two surfaces (the picture and the subtitles) and let it choose its video
+     * output. The layout listener is non-null on purpose: that is what lets the direct
+     * (hardware, SurfaceTexture) output run for clips it can show, and it is the only output
+     * that reports the picture's real shape back to us. Returns false when VLC refused (the
+     * page then never starts playback on a half-configured player).
+     */
+    fun attach(video: TextureView, subs: TextureView, listener: IVLCVout.OnNewVideoLayoutListener): Boolean =
+        runCatching {
+            mp.vlcVout.setVideoView(video)
+            mp.vlcVout.setSubtitlesView(subs)
+            mp.vlcVout.attachViews(listener)
+            mp.setVideoTrackEnabled(true)
+            true
+        }.getOrDefault(false)
+
+    /**
+     * Ask VLC for a zoom: 0 lets it fit the picture in its window, any other value is screen
+     * pixels per video pixel (VLC keeps the picture's own proportions either way). An unchanged
+     * request is skipped so the picture never hiccups.
+     */
+    fun setZoom(zoom: Float) {
+        wantedZoom = zoom
+        if (zoom == zoomOnPlayer) return
+        zoomOnPlayer = zoom
+        runCatching { mp.setScale(zoom) }
+    }
+
+    /** Put the wanted zoom on the player (called whenever the clip reports Playing). */
+    fun applyWantedZoom() {
+        val want = wantedZoom
+        zoomOnPlayer = want
+        runCatching { mp.setScale(want) }
+    }
+
+    /**
+     * Tell VLC the pixel size of the window its video output draws into. VLC stores it and
+     * forwards it as soon as its native side is registered, so calling it before playback is
+     * safe; an unchanged size is skipped.
+     */
+    fun setWindowSize(w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        if (w == windowW && h == windowH) return
+        windowW = w
+        windowH = h
+        runCatching { mp.vlcVout.setWindowSize(w, h) }
     }
 
     fun setSpu(id: Int) {
@@ -350,7 +419,8 @@ private class VlcSession(val mp: MediaPlayer, private val file: ParcelFileDescri
  * and rapid swipes always land) and the clip on screen plays through libVLC, which handles
  * practically every container and codec - AVI, WMV, FLV, MKV, MP4, MPG, AC3 / DTS sound, embedded
  * subtitles - with hardware decoding where the phone supports it. Each active page draws its clip
- * into a TextureView inside a VLCVideoLayout, scaled edge to edge by default, and the neighbouring
+ * through VLC into two plain TextureViews (picture and subtitles) it sizes itself so the picture
+ * keeps its own proportions in every aspect mode and in the floating PiP window; the neighbouring
  * pages show their poster frame.
  *
  * Layout is the same as before: pin / title / Esc on top, the right rail with rotate, tune,
@@ -1463,14 +1533,71 @@ private fun VideoPlayerContent(
     }
 }
 
+/** Width and height in pixels of a rectangle laid out inside the player page. */
+private data class RectPx(val w: Float, val h: Float)
+
+/**
+ * The picture frame for [aspect] inside a page of [pageW] x [pageH] pixels: Fill, Fit and
+ * Original use the whole page; 16:9 and 4:3 are the largest centred rectangles of that shape.
+ */
+private fun aspectFrame(aspect: VideoAspect, pageW: Float, pageH: Float): RectPx {
+    val ratio = when (aspect) {
+        VideoAspect.RATIO_16_9 -> 16f / 9f
+        VideoAspect.RATIO_4_3 -> 4f / 3f
+        else -> return RectPx(pageW, pageH)
+    }
+    return if (pageW >= pageH * ratio) RectPx(pageH * ratio, pageH) else RectPx(pageW, pageW / ratio)
+}
+
+/** Largest rectangle shaped like the picture ([picAspect] = width / height) inside [frameW] x [frameH]. */
+private fun fitRect(frameW: Float, frameH: Float, picAspect: Float): RectPx {
+    val a = if (picAspect > 0f) picAspect else frameW / frameH
+    return if (frameW >= frameH * a) RectPx(frameH * a, frameH) else RectPx(frameW, frameW / a)
+}
+
+/** Smallest rectangle shaped like the picture that covers [frameW] x [frameH] completely. */
+private fun coverRect(frameW: Float, frameH: Float, picAspect: Float): RectPx {
+    val a = if (picAspect > 0f) picAspect else frameW / frameH
+    return if (frameW <= frameH * a) RectPx(frameH * a, frameH) else RectPx(frameW, frameW / a)
+}
+
+/**
+ * Measures the element at [wPx] x [hPx] pixels even when that is larger than the space its
+ * parent offers: the reported size is clamped to the offer and the full-size content is placed
+ * centred inside it, so an oversized picture simply overflows its box evenly (the frame box
+ * clips it). Inside the offer it behaves exactly like a fixed pixel size.
+ */
+private fun Modifier.pictureSize(wPx: Float, hPx: Float): Modifier = layout { measurable, constraints ->
+    val w = wPx.roundToInt().coerceAtLeast(1)
+    val h = hPx.roundToInt().coerceAtLeast(1)
+    val placeable = measurable.measure(Constraints.fixed(w, h))
+    val outW = w.coerceIn(constraints.minWidth, constraints.maxWidth)
+    val outH = h.coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(outW, outH) {
+        placeable.placeRelative((outW - w) / 2, (outH - h) / 2)
+    }
+}
+
 /**
  * One page of the video carousel. Inactive pages show the clip's poster frame. The active page
  * opens the clip in VLC through a content-resolver file descriptor (VLC cannot open the
- * gallery's content:// addresses by itself), feeds the player into a VLCVideoLayout (TextureView
- * output, so the same pinch zoom and quarter-turn wrapper work as before) and releases the
- * player off the main thread when the page scrolls away or the player closes. The callbacks are
- * read through rememberUpdatedState so the long-lived player listener always calls the latest
- * parent lambdas.
+ * gallery's content:// addresses by itself), hands VLC two plain TextureViews (picture and
+ * subtitles) and releases the player off the main thread when the page scrolls away or the
+ * player closes. The callbacks are read through rememberUpdatedState so the long-lived player
+ * listener always calls the latest parent lambdas.
+ *
+ * Scaling: the picture is never stretched. VLC picks one of two video outputs for a clip and
+ * this page adapts to whichever it gets:
+ *  - the direct output (hardware-decoded clips stored upright) drags its buffer over whatever
+ *    size its view has and announces itself through the video-layout listener. From then on the
+ *    page gives the picture view the clip's own shape - fitted into the frame for Fit, covering
+ *    it for Fill / 16:9 / 4:3 (the frame box clips the overflow), one video pixel per screen
+ *    pixel for Original - and gives the subtitles view the clip's shape fitted into the stage;
+ *  - the OpenGL output (rotated or software-decoded clips) never calls the listener and instead
+ *    scales the picture inside the window it is given: the picture view is the frame, the window
+ *    is that view, and VLC itself fits (Fit), zooms to cover (Fill / 16:9 / 4:3) or draws 1:1
+ *    (Original) with the picture's aspect always preserved.
+ * VLC is never asked to force a display aspect ratio, which is what used to flatten the picture.
  */
 @Composable
 private fun VideoPage(
@@ -1516,7 +1643,6 @@ private fun VideoPage(
     val errorNow by rememberUpdatedState(onError)
     val sizeNow by rememberUpdatedState(onVideoSize)
     val spuNow by rememberUpdatedState(onSpu)
-    val aspectNow by rememberUpdatedState(aspect)
 
     // One shared engine for the whole app, loaded the first time a clip opens.
     val lib = remember { runCatching { VlcEngine.get(context) }.getOrNull() }
@@ -1525,6 +1651,47 @@ private fun VideoPage(
     // while this page is the active one; null until then (or when the clip cannot be opened).
     var session by remember(clip.uri) { mutableStateOf<VlcSession?>(null) }
     var viewsAttached by remember(clip.uri) { mutableStateOf(false) }
+
+    // Picture geometry. [picAspect] is the upright on-screen shape of the picture (width /
+    // height, pixel aspect applied); [picW] x [picH] its natural pixel size in the same terms.
+    // The video track supplies them first; once VLC's video-layout callback arrives ([directOut])
+    // they come from the direct output itself, which is exact (it includes any cropped padding)
+    // and only fires for that output - the OpenGL output never calls it.
+    var directOut by remember(clip.uri) { mutableStateOf(false) }
+    var picAspect by remember(clip.uri) { mutableFloatStateOf(0f) }
+    var picW by remember(clip.uri) { mutableFloatStateOf(0f) }
+    var picH by remember(clip.uri) { mutableFloatStateOf(0f) }
+
+    // The two surfaces handed to VLC. Both are plain TextureViews and both are set before VLC
+    // attaches its views. The subtitles view stays in place on the OpenGL output too (VLC draws
+    // subtitles into the picture there, so it just stays empty).
+    val videoView = remember(clip.uri) { TextureView(context) }
+    val subView = remember(clip.uri) { TextureView(context) }
+    val layoutListener = remember(clip.uri) {
+        object : IVLCVout.OnNewVideoLayoutListener {
+            override fun onNewVideoLayout(
+                vlcVout: IVLCVout?,
+                width: Int,
+                height: Int,
+                visibleWidth: Int,
+                visibleHeight: Int,
+                sarNum: Int,
+                sarDen: Int
+            ) {
+                // Dimensions are already upright (VLC applies the clip's rotation first); the
+                // visible part is what the buffer really shows once padding is cropped away.
+                val vw = if (visibleWidth > 0) visibleWidth else width
+                val vh = if (visibleHeight > 0) visibleHeight else height
+                if (vw <= 0 || vh <= 0) return
+                val sar = if (sarNum > 0 && sarDen > 0) sarNum.toFloat() / sarDen else 1f
+                directOut = true
+                picAspect = vw * sar / vh
+                picW = vw * sar
+                picH = vh.toFloat()
+                sizeNow(clip.id, (vw * sar).roundToInt(), vh)
+            }
+        }
+    }
 
     DisposableEffect(lib, clip.id) {
         if (lib == null) {
@@ -1574,14 +1741,25 @@ private fun VideoPage(
             spuNow(clip.id, choices, s.spuTrack())
         }
 
+        // Picture shape and size from the video track: upright orientation (orientation 4 and
+        // up means the picture is stored sideways), visible proportions with the pixel aspect
+        // applied along the upright width. Ignored once the direct output has reported itself.
         fun reportSize(s: VlcSession) {
+            if (directOut) return
             val vt = s.videoTrack() ?: return
             if (vt.width <= 0 || vt.height <= 0) return
-            // Orientation 4 and up (LeftTop..RightBottom) means the picture is stored sideways.
             val sideways = vt.orientation >= IMedia.VideoTrack.Orientation.LeftTop
-            val w = if (sideways) vt.height else vt.width
-            val h = if (sideways) vt.width else vt.height
-            sizeNow(clip.id, w, h)
+            val uw = if (sideways) vt.height else vt.width
+            val uh = if (sideways) vt.width else vt.height
+            val sarN = if (vt.sarNum > 0) vt.sarNum else 1
+            val sarD = if (vt.sarDen > 0) vt.sarDen else 1
+            val r = if (sideways) sarD.toFloat() / sarN else sarN.toFloat() / sarD
+            val w = uw * r
+            val h = uh.toFloat()
+            picAspect = w / h
+            picW = w
+            picH = h
+            sizeNow(clip.id, w.roundToInt(), uh)
         }
 
         val listener = object : MediaPlayer.EventListener {
@@ -1598,10 +1776,12 @@ private fun VideoPage(
                             }
                         }
                         // Jump to the resume position or the restart target, once, then put
-                        // the speed back: a fresh or restarted clip always comes up at 1x.
+                        // the speed and zoom back: a fresh or restarted clip always comes up at 1x.
                         s.applyPendingSeek()
                         s.applyWantedRate()
+                        s.applyWantedZoom()
                         reportSpu(s)
+                        reportSize(s)
                     }
                     MediaPlayer.Event.Paused -> reportSpu(s)
                     MediaPlayer.Event.Vout -> if (event.voutCount > 0) reportSize(s)
@@ -1609,7 +1789,10 @@ private fun VideoPage(
                     MediaPlayer.Event.EncounteredError -> errorNow(clip.id)
                     MediaPlayer.Event.ESAdded,
                     MediaPlayer.Event.ESDeleted,
-                    MediaPlayer.Event.ESSelected -> reportSpu(s)
+                    MediaPlayer.Event.ESSelected -> {
+                        reportSpu(s)
+                        reportSize(s)
+                    }
                 }
             }
         }
@@ -1627,16 +1810,22 @@ private fun VideoPage(
             if (t > 0L) Prefs.setResumePosition(context, clip.uri.toString(), t, len)
             releaseNow(s)
             currentSession = null
-            runCatching { mp.detachViews() }
+            runCatching { mp.vlcVout.detachViews() }
             viewsAttached = false
             // Stopping and freeing VLC waits for its decoder threads: never on the main thread.
             s.release()
         }
     }
 
-    // Play / pause follows the parent state, but only once the video surface exists: VLC throws
-    // the picture away when playback starts without one. attachViews() marks the surfaces as
-    // waiting, so the first play() is held by VLC and starts the moment the TextureView is ready.
+    // Hand VLC its two surfaces once the player exists. attachViews() marks the surfaces as
+    // waiting, so the first play() is held by VLC and starts the moment both TextureViews have
+    // a surface.
+    LaunchedEffect(session, videoView, subView, layoutListener) {
+        val s = session ?: return@LaunchedEffect
+        viewsAttached = s.attach(videoView, subView, layoutListener)
+    }
+
+    // Play / pause follows the parent state, but only once the video surfaces exist.
     LaunchedEffect(session, playing, viewsAttached) {
         val s = session ?: return@LaunchedEffect
         if (!viewsAttached) return@LaunchedEffect
@@ -1645,11 +1834,6 @@ private fun VideoPage(
     // Speed: the tune sheet choice, or 2x while the hold gesture is running.
     LaunchedEffect(session, speed, holding2x) {
         session?.setRate(if (holding2x) 2f else speed)
-    }
-    // Aspect ratio: Fill (edge-to-edge crop, the default look), Fit (whole picture), 16:9, 4:3
-    // or Original (no scaling).
-    LaunchedEffect(session, aspect) {
-        session?.setScale(aspect.scaleType)
     }
     // Audio focus: playback asks for the sound and pauses when another app takes it over.
     DisposableEffect(clip.id) {
@@ -1678,12 +1862,13 @@ private fun VideoPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .clipToBounds()
             .then(gestureModifier),
         contentAlignment = Alignment.Center
     ) {
         // Poster UNDERNEATH the video. It is the same 720px thumbnail the page showed while it
         // was a quiet neighbour (so it is already in memory): it stays visible while the player
-        // opens the clip and the VLC surface is still transparent, so there is no black frame
+        // opens the clip and VLC's surface is still transparent, so there is no black frame
         // flash between clips.
         VideoPoster(
             video = clip,
@@ -1703,28 +1888,98 @@ private fun VideoPage(
                 },
             contentAlignment = Alignment.Center
         ) {
-            val turned = quarterTurns % 2 == 1
+            val pageW = constraints.maxWidth.toFloat()
+            val pageH = constraints.maxHeight.toFloat()
             val s = session
-            if (s != null) {
+            if (s != null && pageW > 0f && pageH > 0f) {
+                // The rotate button turns the whole stage a quarter turn at a time: an odd turn
+                // lays the stage out on a page with width and height swapped and turns it back,
+                // so the clip is composed upright in stage coordinates either way.
+                val stageW: Float
+                val stageH: Float
+                if (quarterTurns % 2 != 0) {
+                    stageW = pageH
+                    stageH = pageW
+                } else {
+                    stageW = pageW
+                    stageH = pageH
+                }
+                val frame = aspectFrame(aspect, stageW, stageH)
+                val pictureReady = picAspect > 0f && picW > 0f && picH > 0f
+                // The clip's own shape; until the player reports one, assume it matches the frame.
+                val shape = if (pictureReady) picAspect else frame.w / frame.h
+
+                // Zoom for the OpenGL output (ignored by the direct output): Fit lets VLC fit the
+                // picture inside the window by itself; Fill, 16:9 and 4:3 zoom in pixels per
+                // video pixel until the picture covers the frame (the frame clips the overflow);
+                // Original draws one video pixel per screen pixel.
+                val wantedZoom: Float = when {
+                    !pictureReady -> 0f
+                    aspect == VideoAspect.FIT -> 0f
+                    aspect == VideoAspect.ORIGINAL -> 1f
+                    else -> max(frame.w / picW, frame.h / picH)
+                }
+
+                // Picture view size and subtitles view size. Direct output: the picture view has
+                // the picture's own shape - covering the frame in the crop modes, fitted for Fit,
+                // natural pixels for Original - and the subtitle view is the picture fitted inside
+                // the stage (VLC lays subtitles out on a canvas of the picture's shape fitted
+                // into the stage). OpenGL output: the picture view is the frame itself and VLC
+                // places the picture inside it; subtitles are drawn into the picture.
+                val videoSize: RectPx
+                if (directOut && pictureReady) {
+                    videoSize = when (aspect) {
+                        VideoAspect.FILL, VideoAspect.RATIO_16_9, VideoAspect.RATIO_4_3 -> coverRect(frame.w, frame.h, shape)
+                        VideoAspect.FIT -> fitRect(frame.w, frame.h, shape)
+                        VideoAspect.ORIGINAL -> RectPx(picW, picH)
+                    }
+                } else {
+                    videoSize = frame
+                }
+                val subSize = fitRect(stageW, stageH, shape)
+
+                // Keep VLC's window and zoom in step with the layout. OpenGL: the window is the
+                // picture view and the zoom covers (or fits, or is 1:1) inside it. Direct output:
+                // zoom is off and the window is the whole stage, so subtitles are laid out
+                // against the stage and the picture view's own shape keeps the buffer unstretched.
+                LaunchedEffect(s, directOut, videoSize.w, videoSize.h, stageW, stageH, wantedZoom) {
+                    if (directOut) {
+                        s.setZoom(0f)
+                        s.setWindowSize(stageW.roundToInt(), stageH.roundToInt())
+                    } else {
+                        s.setWindowSize(videoSize.w.roundToInt(), videoSize.h.roundToInt())
+                        s.setZoom(wantedZoom)
+                    }
+                }
+
                 key(s) {
-                    AndroidView(
-                        factory = { ctx ->
-                            VLCVideoLayout(ctx).also { layout ->
-                                runCatching { s.mp.attachViews(layout, null, true, true) }
-                                // VLC paints its layout black when it attaches. The picture comes
-                                // from its TextureView, so the frame stays transparent and the
-                                // poster underneath shows until the first frame arrives.
-                                layout.post { runCatching { layout.setBackgroundColor(0x00000000) } }
-                                // Settings chosen while the page was still opening.
-                                s.setScale(aspectNow.scaleType)
-                                viewsAttached = true
-                            }
-                        },
-                        modifier = (if (turned) Modifier.requiredWidth(maxHeight).requiredHeight(maxWidth) else Modifier.fillMaxSize())
-                            .graphicsLayer {
-                                rotationZ = 90f * quarterTurns
-                            }
-                    )
+                    Box(
+                        modifier = Modifier
+                            .pictureSize(stageW, stageH)
+                            .graphicsLayer { rotationZ = 90f * quarterTurns },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        // Picture frame: the whole stage for Fill, Fit and Original, the centred
+                        // 16:9 / 4:3 rectangle otherwise. Whatever the picture spills over (cover
+                        // crop, Original larger than the screen) is clipped here.
+                        Box(
+                            modifier = Modifier
+                                .pictureSize(frame.w, frame.h)
+                                .clipToBounds(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AndroidView(
+                                factory = { videoView },
+                                modifier = Modifier.pictureSize(videoSize.w, videoSize.h)
+                            )
+                        }
+                        // Subtitles surface for the direct output, above the frame box and never
+                        // clipped to the picture frame.
+                        AndroidView(
+                            factory = { subView },
+                            modifier = Modifier.pictureSize(subSize.w, subSize.h)
+                        )
+                    }
                 }
             }
         }
