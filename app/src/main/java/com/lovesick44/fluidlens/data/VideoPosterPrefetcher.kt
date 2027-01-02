@@ -2,7 +2,7 @@ package com.lovesick44.fluidlens.data
 
 import android.content.Context
 import coil.request.ImageRequest
-import coil.request.imageLoader
+import coil.imageLoader
 import com.lovesick44.fluidlens.ui.glass.TILE_THUMB_PX
 import kotlinx.coroutines.delay
 
