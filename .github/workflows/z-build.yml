@@ -1,0 +1,86 @@
+name: Z build APK
+
+# The experimental "z" branch: main plus the z.ai fixes, shipped as its own APK so it can be
+# tested on the phone next to the stable and dev builds. Every push to z rebuilds and
+# refreshes ONE rolling pre-release ("Z build", tag z-build) that carries only z-FluidLens.apk.
+# It never touches the stable release channel, the dev branch or the other workflows.
+on:
+  push:
+    branches: [z]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Same fixed key as the other build types, so the z app updates in place.
+      - name: Check persistent signing key
+        run: |
+          if [ ! -f app/fluidlens-signing.jks ]; then
+            echo "::error::app/fluidlens-signing.jks is missing on this commit - it must stay checked in so the z app updates in place"
+            exit 1
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      # Unit tests run on the debug variant (testDebugUnitTest) exactly like the main workflow;
+      # the shipped artifact is the optimised z build (non-debuggable, R8).
+      - name: Run unit tests and build the z APK
+        run: gradle :app:testDebugUnitTest :app:assembleZ --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fluidlens-z-apk
+          path: app/build/outputs/apk/z/app-z.apk
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fluidlens-z-apk
+          path: apks
+
+      # One rolling pre-release per branch (same pattern as the dev build): refreshed in place,
+      # marked pre-release so the stable release stays "Latest". Obtainium (pre-releases
+      # enabled) or a direct download picks up each z build.
+      - name: Publish rolling z pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          Z="$(find apks -name 'app-z.apk' -print -quit)"
+          if [ -z "$Z" ]; then
+            echo "::error::Expected app-z.apk in the build artifact"
+            find apks -type f || true
+            exit 1
+          fi
+          cp "$Z" z-FluidLens.apk
+          TAG="z-build"
+          NOTES="Experimental z-branch build (main + z.ai fixes, commit ${SHA}). Install alongside the stable and dev apps; it updates itself in place."
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --prerelease --title "Fluid Lens Z build" --target "$SHA" --notes "$NOTES"
+          else
+            gh release edit "$TAG" --prerelease --title "Fluid Lens Z build" --target "$SHA" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" z-FluidLens.apk --clobber
