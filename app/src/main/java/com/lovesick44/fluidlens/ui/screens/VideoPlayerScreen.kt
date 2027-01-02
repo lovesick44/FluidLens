@@ -108,10 +108,12 @@ import com.lovesick44.fluidlens.ui.glass.drawPinGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.drawRotateGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
+import com.lovesick44.fluidlens.ui.glass.ViewerInsetDiagnostics
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
-import com.lovesick44.fluidlens.ui.glass.viewerBottomInset
+import com.lovesick44.fluidlens.ui.glass.viewerBottomChromePadding
 import com.lovesick44.fluidlens.ui.glass.viewerTopChrome
+import com.lovesick44.fluidlens.ui.glass.viewerTopChromePadding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -193,8 +195,9 @@ private fun VideoPlayerContent(
 ) {
     val colors = LocalFluidColors.current
     val context = LocalContext.current
-    // Top chrome padding is one combined inset (viewerTopChrome in ui/glass/TopBar.kt), the same
-    // live systemBars inset the photo viewer and gallery-android's TopAppBar use.
+    // Top chrome padding (viewerTopChrome in ui/glass/TopBar.kt) is built from the chrome state
+    // itself: the max of the live, remembered and framework status bar heights, so the row sits
+    // below the bar even on OEM builds whose inset reporting goes stale after an immersive hide.
     val chromeBrush = remember { sceneBrush(listOf(Color(0xFF3B332B), Color(0xFF1E1A16), Color(0xFF0E0C0A))) }
     val backdrop = remember(chromeBrush) { sceneBackdrop(chromeBrush) }
     val avg = remember { Color(0xFF6A5E52) }
@@ -566,7 +569,7 @@ private fun VideoPlayerContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .viewerTopChrome()
+                    .viewerTopChrome(chromeVisible)
                     .padding(start = 12.dp, end = 12.dp, top = 1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -637,6 +640,21 @@ private fun VideoPlayerContent(
             }
         }
 
+        // TEMPORARY diagnostic readout (see ViewerInsetDiagnostics in ui/glass/TopBar.kt): a
+        // tiny white line under the top chrome while it is shown, carrying the build version
+        // and the exact inset numbers the row's padding is built from. One screenshot of this
+        // line settles what the phone really reports; remove once confirmed.
+        AnimatedVisibility(
+            visible = chromeVisible && !confirmDelete,
+            enter = fadeIn(FluidMotion.standard<Float>()),
+            exit = fadeOut(FluidMotion.standard<Float>()),
+            modifier = Modifier.align(Alignment.TopStart)
+        ) {
+            ViewerInsetDiagnostics(
+                modifier = Modifier.padding(start = 12.dp, top = viewerTopChromePadding(chromeVisible) + 52.dp)
+            )
+        }
+
         // Zoom readout: the same small glass pill as the photo viewer, shown while zoomed past 1x.
         AnimatedVisibility(
             visible = zoom > 1.02f,
@@ -644,7 +662,7 @@ private fun VideoPlayerContent(
             exit = fadeOut(FluidMotion.standard<Float>()),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .viewerTopChrome()
+                .viewerTopChrome(chromeVisible)
                 .padding(top = 52.dp)
         ) {
             LiquidSurface(
@@ -684,7 +702,7 @@ private fun VideoPlayerContent(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
-                        .viewerTopChrome()
+                        .viewerTopChrome(chromeVisible)
                         .padding(top = 64.dp, bottom = 74.dp, end = 12.dp),
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -756,7 +774,7 @@ private fun VideoPlayerContent(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(bottom = viewerBottomInset() + 18.dp, start = 16.dp, end = 16.dp)
+                        .padding(bottom = viewerBottomChromePadding(chromeVisible) + 18.dp, start = 16.dp, end = 16.dp)
                 )
             }
         }
@@ -921,7 +939,7 @@ private fun VideoPage(
                 val m = Matrix()
                 val turned = turnsNow % 2 == 1
                 val tw = if (turned) bh else bw
-                val th = if (turned) bw else bh
+                val th = if (turned) bw :w bh
                 val vw = w * (if (ratio > 0f) ratio else 1f)
                 val cover = max(tw.toFloat() / vw, th.toFloat() / h)
                 m.setScale(vw * cover / tw, h * cover / th, tw / 2f, th / 2f)
