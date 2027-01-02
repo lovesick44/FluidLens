@@ -56,6 +56,7 @@ import androidx.compose.foundation.lazy.itemsIndexed as columnItemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -116,7 +117,9 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.LocalBackdropAnchored
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
+import com.lovesick44.fluidlens.ui.glass.SquircleShape
 import com.lovesick44.fluidlens.ui.glass.SystemBarsWithChrome
 import com.lovesick44.fluidlens.ui.glass.VideoPoster
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
@@ -211,6 +214,9 @@ fun VideosScreen(
     }
 
     Box(modifier.fillMaxSize()) {
+        // Glass inside the scrolling grid samples its backdrop locally (LocalBackdropAnchored),
+        // so selection beads never re-run AGSL / blur while the grid scrolls.
+        CompositionLocalProvider(LocalBackdropAnchored provides false) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(gridCols),
             contentPadding = PaddingValues(
@@ -242,7 +248,7 @@ fun VideosScreen(
                     )
                 }
             }
-            items(shown, key = { it.id }) { video ->
+            items(shown, key = { it.id }, contentType = { if (listMode) "list" else "grid" }) { video ->
                 val tone = tones[video.key]
                 val isSelected = selected.contains(video.id)
                 val toggle = {
@@ -271,12 +277,14 @@ fun VideosScreen(
                         Modifier
                             .aspectRatio(1f)
                             .fillMaxWidth()
+                            // One layer for the selection scale and the squircle clip.
                             .graphicsLayer {
                                 val s = if (isSelected) 0.93f else 1f
                                 scaleX = s
                                 scaleY = s
+                                shape = SquircleShape(22.dp)
+                                clip = true
                             }
-                            .squircle(22.dp)
                             .combinedClickable(
                                 interactionSource = interaction,
                                 indication = null,
@@ -305,6 +313,7 @@ fun VideosScreen(
                     }
                 }
             }
+        }
         }
 
         if (selecting) {

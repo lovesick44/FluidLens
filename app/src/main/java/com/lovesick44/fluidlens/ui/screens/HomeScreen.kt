@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.DockTab
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.LocalBackdropAnchored
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.VideoPoster
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
@@ -145,6 +147,9 @@ fun HomeScreen(
     }
 
     Box(modifier.fillMaxSize()) {
+        // Glass inside the scrolling feed samples its backdrop locally (LocalBackdropAnchored),
+        // so the stat pills, month chips and hero badges never re-run AGSL / blur while scrolling.
+        CompositionLocalProvider(LocalBackdropAnchored provides false) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -179,7 +184,9 @@ fun HomeScreen(
                             model = newest.uri,
                             contentDescription = newest.title,
                             modifier = Modifier.fillMaxSize(),
-                            placeholder = newestTone.average
+                            placeholder = newestTone.average,
+                            // Large hero card: a sharper system thumbnail than the small tiles.
+                            thumbPx = 512
                         )
                         Box(
                             Modifier
@@ -421,6 +428,7 @@ fun HomeScreen(
                 }
             }
             Spacer(Modifier.height(bottomInset + 12.dp))
+        }
         }
 
         // Top bar: the app name + newest month, then bin / search / gear - the only place those live.

@@ -1,5 +1,6 @@
 package com.lovesick44.fluidlens.ui.glass
 
+import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -17,14 +18,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import coil.request.videoFramePercent
 import com.lovesick44.fluidlens.data.GalleryVideo
+import com.lovesick44.fluidlens.data.MediaThumb
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 
+/** Edge in pixels of the small system thumbnails used by grids, rows and strips. */
+const val TILE_THUMB_PX: Int = 256
+
 /**
- * A real photo or video frame loaded through Coil from a MediaStore content URI. The placeholder
- * colour is the photo's palette average, so a tile is tinted by its own picture even before the
- * bitmap arrives. A file that cannot be decoded shows a small cross badge instead of an empty tile.
+ * A real photo loaded through Coil from a MediaStore content URI. By default it asks Android's
+ * thumbnail service for a small bitmap ([TILE_THUMB_PX] px) through [MediaThumb], which is what
+ * makes grids and rows scroll smoothly; the full-screen viewer passes [thumbPx] = null to decode
+ * the photo itself at up to 3072 px for zooming. The placeholder colour is the photo's palette
+ * average, so a tile is tinted by its own picture even before the bitmap arrives. A file that
+ * cannot be decoded shows a small cross badge instead of an empty tile.
  */
 @Composable
 fun GalleryImage(
@@ -32,13 +39,24 @@ fun GalleryImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    placeholder: Color = Color(0xFFDCD4C8)
+    placeholder: Color = Color(0xFFDCD4C8),
+    /** Thumbnail edge in px, or null to load the full-size photo (the zoomable viewer). */
+    thumbPx: Int? = TILE_THUMB_PX,
+    /** Optional explicit memory-cache key for full-size loads. */
+    memoryKey: String? = null
 ) {
     val context = LocalContext.current
-    var failed by remember(model) { mutableStateOf(false) }
-    val request = remember(model, context) {
+    var failed by remember(model, thumbPx, memoryKey) { mutableStateOf(false) }
+    val request = remember(model, context, thumbPx, memoryKey) {
         ImageRequest.Builder(context)
-            .data(model)
+            .data(
+                if (thumbPx != null && model is Uri) MediaThumb(model, thumbPx, video = false)
+                else model
+            )
+            .apply {
+                if (thumbPx == null) size(3072)
+                if (memoryKey != null) memoryCacheKey(memoryKey)
+            }
             .crossfade(false)
             .build()
     }
@@ -54,20 +72,24 @@ fun GalleryImage(
     }
 }
 
-/** Poster frame for a real device video (Coil + VideoFrameDecoder, frame at 25% of the clip). */
+/**
+ * Fast poster frame for a real device video: the same system thumbnail service as photo tiles
+ * (no per-tile MediaMetadataRetriever decode), falling back to a video frame only when the
+ * thumbnail service has nothing. [thumbPx] lets the full-screen player ask for a larger poster.
+ */
 @Composable
 fun VideoPoster(
     video: GalleryVideo,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    placeholder: Color = Color(0xFFDCD4C8)
+    placeholder: Color = Color(0xFFDCD4C8),
+    thumbPx: Int = TILE_THUMB_PX
 ) {
     val context = LocalContext.current
-    var failed by remember(video.id) { mutableStateOf(false) }
-    val request = remember(video.id, context) {
+    var failed by remember(video.id, thumbPx) { mutableStateOf(false) }
+    val request = remember(video.id, video.uri, context, thumbPx) {
         ImageRequest.Builder(context)
-            .data(video.uri)
-            .videoFramePercent(0.25)
+            .data(MediaThumb(video.uri, thumbPx, video = true))
             .crossfade(false)
             .build()
     }

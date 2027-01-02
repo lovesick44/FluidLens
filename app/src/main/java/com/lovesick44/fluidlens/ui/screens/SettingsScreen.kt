@@ -28,6 +28,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,12 +52,14 @@ import androidx.compose.ui.unit.sp
 import com.lovesick44.fluidlens.data.Prefs
 import com.lovesick44.fluidlens.data.TrashStore
 import com.lovesick44.fluidlens.data.sceneBrush
+import com.lovesick44.fluidlens.BuildConfig
 import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassQuality
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.LocalBackdropAnchored
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
@@ -132,6 +135,9 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(colors.backdrop, colors.backdropDeep)))
     ) {
+        // Glass settings cards inside the scrolling column sample their backdrop locally
+        // (LocalBackdropAnchored), so scrolling never re-runs AGSL / blur on every card.
+        CompositionLocalProvider(LocalBackdropAnchored provides false) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -325,12 +331,15 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Fluid Lens 0.6.9 - reads your device gallery, debug build",
+                // Real version from the build, so the footer never goes stale again.
+                text = "Fluid Lens " + BuildConfig.VERSION_NAME + " - reads your device gallery, " +
+                    (if (BuildConfig.DEBUG) "debug build" else "release build"),
                 color = colors.inkSoft,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
+        }
         }
 
         // Header: "Settings" capsule on the left, round Esc button on the RIGHT.

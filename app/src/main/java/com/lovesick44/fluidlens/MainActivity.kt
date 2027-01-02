@@ -346,22 +346,6 @@ private fun AppScaffold(
             GalleryOps.mergeFolders(context, sources, name)
         }
     }
-    // Detail prev / next: walk the whole gallery (wrapping), used by the slideshow and arrows.
-    val onDetailNext: () -> Unit = {
-        val cur = opened
-        if (cur != null && photos.isNotEmpty()) {
-            val i = photos.indexOfFirst { it.id == cur.id }
-            if (i >= 0) opened = photos[(i + 1) % photos.size]
-        }
-    }
-    val onDetailPrev: () -> Unit = {
-        val cur = opened
-        if (cur != null && photos.isNotEmpty()) {
-            val i = photos.indexOfFirst { it.id == cur.id }
-            if (i >= 0) opened = photos[(i - 1 + photos.size) % photos.size]
-        }
-    }
-
     val dockTonesVersion = tones.version
     val dockColors = remember(photos, dockTonesVersion) { photos.take(12).map { tones[it.key].average } }
     val dockBackdrop = remember(dockColors) { sceneBackdrop(sceneBrush(dockColors)) }
@@ -637,21 +621,15 @@ private fun AppScaffold(
             label = "detailOverlay"
         ) { current ->
             if (current != null) {
-                // Wrapping neighbours for the carousel peek and the page-turn animation in the viewer.
-                val currentIndex = photos.indexOfFirst { it.id == current.id }
-                val detailNext = if (currentIndex < 0 || photos.size < 2) null
-                    else photos[(currentIndex + 1) % photos.size]
-                val detailPrev = if (currentIndex < 0 || photos.size < 2) null
-                    else photos[(currentIndex - 1 + photos.size) % photos.size]
+                // The tapped photo is the starting page; the viewer snapshots the whole photo
+                // list as its own pager queue, so swiping, arrows and the slideshow never change
+                // `opened` (and never recompose this scaffold or reset the viewer).
                 PhotoDetailScreen(
                     photo = current,
+                    playlist = photos,
                     tones = tones,
                     spec = spec,
                     onDismiss = { opened = null; slideshowStart = false },
-                    onNext = onDetailNext,
-                    onPrev = onDetailPrev,
-                    nextPhoto = detailNext,
-                    prevPhoto = detailPrev,
                     modifier = Modifier.fillMaxSize(),
                     allFilesGranted = allFilesGranted,
                     onRequestAllFiles = requestAllFiles,

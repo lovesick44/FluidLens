@@ -2,6 +2,7 @@
 
 package com.lovesick44.fluidlens.ui.screens
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -52,12 +53,14 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFramePercent
+import com.lovesick44.fluidlens.data.MediaThumb
 import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.GlassIconButton
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.TILE_THUMB_PX
 import com.lovesick44.fluidlens.ui.glass.squircle
 
 /**
@@ -226,10 +229,14 @@ fun MediaListRow(
     val colors = LocalFluidColors.current
     val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
+    // Gallery media (content Uris) goes through the system thumbnail pipeline via MediaThumb,
+    // so list rows never decode a whole photo or run MediaMetadataRetriever on a video. Anything
+    // else (File models from Trash) keeps the plain Coil decoders.
     val request = remember(model, isVideo, context) {
+        val thumb = if (model is Uri) MediaThumb(model, TILE_THUMB_PX, isVideo) else null
         ImageRequest.Builder(context)
-            .data(model)
-            .apply { if (isVideo) videoFramePercent(0.25) }
+            .data(thumb ?: model)
+            .apply { if (isVideo && thumb == null) videoFramePercent(0.25) }
             .crossfade(false)
             .build()
     }

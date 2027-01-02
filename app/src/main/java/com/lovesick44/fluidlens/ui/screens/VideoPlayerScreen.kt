@@ -808,7 +808,8 @@ private fun VideoPlayerContent(
                 video = current,
                 contentDescription = null,
                 modifier = it.squircle(16.dp),
-                placeholder = avg
+                placeholder = avg,
+                thumbPx = 512
             )
         }
     }
@@ -849,7 +850,10 @@ private fun VideoPage(
                 video = clip,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                placeholder = placeholder
+                placeholder = placeholder,
+                // Full-screen neighbour preview: a larger system thumbnail than grid tiles,
+                // still far cheaper than decoding every neighbour with MediaMetadataRetriever.
+                thumbPx = 720
             )
         }
         return

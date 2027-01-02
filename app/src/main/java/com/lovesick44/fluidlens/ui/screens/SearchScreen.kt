@@ -28,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,7 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.LocalBackdropAnchored
 import com.lovesick44.fluidlens.ui.glass.VideoPoster
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.drawCloseGlyph
@@ -281,6 +283,9 @@ fun SearchScreen(
                     if (albumCounts.isNotEmpty()) {
                         item(key = "albums-note") { SearchNote("ALBUMS", trailing = albumCounts.size.toString()) }
                         item(key = "albums-chips") {
+                            // Suggestion chips scroll sideways inside a lazy list: sample the backdrop
+                            // locally (LocalBackdropAnchored) so the glass is not re-run per frame.
+                            CompositionLocalProvider(LocalBackdropAnchored provides false) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -325,6 +330,7 @@ fun SearchScreen(
                                         }
                                     }
                                 }
+                            }
                             }
                         }
                     }

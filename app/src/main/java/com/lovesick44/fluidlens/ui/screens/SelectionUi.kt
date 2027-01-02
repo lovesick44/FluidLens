@@ -50,6 +50,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,6 +85,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFramePercent
 import com.lovesick44.fluidlens.data.FolderOption
+import com.lovesick44.fluidlens.data.MediaThumb
 import com.lovesick44.fluidlens.data.GalleryOps
 import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
@@ -91,6 +93,8 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.BackdropDraw
 import com.lovesick44.fluidlens.ui.glass.GlassIconButton
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.LocalBackdropAnchored
+import com.lovesick44.fluidlens.ui.glass.TILE_THUMB_PX
 import com.lovesick44.fluidlens.ui.glass.drawAlbumsGlyph
 import com.lovesick44.fluidlens.ui.glass.drawCheckGlyph
 import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
@@ -319,6 +323,9 @@ fun SelectionTopBar(
             }
         }
         Spacer(Modifier.weight(1f))
+        // The action strip scrolls sideways: keep its glass local (LocalBackdropAnchored) so the
+        // lens is not re-run per frame while scrolling it.
+        CompositionLocalProvider(LocalBackdropAnchored provides false) {
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -368,6 +375,7 @@ fun SelectionTopBar(
                     }
                 }
             }
+        }
         }
         // Esc is always pinned to the far right, same 36dp as the icon buttons.
         EscButton(
@@ -680,7 +688,10 @@ fun DestinationSheet(
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    // 3x3 folder grid by default: cover thumbnail, name, count.
+                    // 3x3 folder grid by default: cover thumbnail, name, count. Each tile is a
+                    // glass bead, so the scrolling grid samples its backdrop locally
+                    // (LocalBackdropAnchored) instead of re-running the lens per frame.
+                    CompositionLocalProvider(LocalBackdropAnchored provides false) {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(3),
                         modifier = Modifier
@@ -721,9 +732,13 @@ fun DestinationSheet(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (thumb != null && thumb.model != null) {
+                                            // Content Uris load a small system thumbnail via MediaThumb;
+                                            // File models keep the plain Coil decoders.
+                                            val m = thumb.model
+                                            val fast = if (m is Uri) MediaThumb(m, TILE_THUMB_PX, thumb.isVideo) else null
                                             val request = ImageRequest.Builder(context)
-                                                .data(thumb.model)
-                                                .apply { if (thumb.isVideo) videoFramePercent(0.25) }
+                                                .data(fast ?: m)
+                                                .apply { if (thumb.isVideo && fast == null) videoFramePercent(0.25) }
                                                 .crossfade(false)
                                                 .build()
                                             AsyncImage(
@@ -760,6 +775,7 @@ fun DestinationSheet(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -925,6 +941,8 @@ fun TopChipSheet(
                 .padding(start = 10.dp, end = 10.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Chips scroll sideways as glass beads: keep their backdrop local (LocalBackdropAnchored).
+            CompositionLocalProvider(LocalBackdropAnchored provides false) {
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -955,6 +973,7 @@ fun TopChipSheet(
                         }
                     }
                 }
+            }
             }
             Spacer(Modifier.width(6.dp))
             EscButton(

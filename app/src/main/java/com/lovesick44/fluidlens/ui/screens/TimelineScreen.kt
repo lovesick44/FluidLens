@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -79,6 +80,8 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.LocalBackdropAnchored
+import com.lovesick44.fluidlens.ui.glass.SquircleShape
 import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
@@ -186,6 +189,9 @@ fun TimelineScreen(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val areaHeight = maxHeight
+        // Glass inside the scrolling grid samples its backdrop locally (LocalBackdropAnchored),
+        // so scrolling never re-runs AGSL / blur on every moving glass bead.
+        CompositionLocalProvider(LocalBackdropAnchored provides false) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(gridCols),
             state = gridState,
@@ -220,7 +226,11 @@ fun TimelineScreen(
             }
             // No month bands here: month text lives on Home only, so the Pics grid starts right
             // under the top bar as one continuous sheet of photos.
-            itemsIndexed(filtered) { photoIndex, photo ->
+            itemsIndexed(
+                items = filtered,
+                key = { _, photo -> photo.id },
+                contentType = { _, _ -> if (listMode) "list" else "grid" }
+            ) { photoIndex, photo ->
                 if (listMode) {
                     // List mode: real rows, laid out in gridCols columns (1 = classic single column).
                     val tone = tones[photo.key]
@@ -254,12 +264,15 @@ fun TimelineScreen(
                         Modifier
                             .aspectRatio(1f)
                             .fillMaxWidth()
+                            // One layer for the selection scale and the squircle clip (two
+                            // graphicsLayers per tile made every grid scroll frame dearer).
                             .graphicsLayer {
                                 val s = if (isSelected) 0.93f else 1f
                                 scaleX = s
                                 scaleY = s
+                                shape = SquircleShape(19.dp)
+                                clip = true
                             }
-                            .squircle(19.dp)
                             .combinedClickable(
                                 interactionSource = interaction,
                                 indication = null,
@@ -294,6 +307,7 @@ fun TimelineScreen(
                     }
                 }
             }
+        }
         }
 
         // Top bar: month title pill + filter / search / gear icon pills. While selecting, the

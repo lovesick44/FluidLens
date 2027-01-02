@@ -27,11 +27,12 @@ private const val OFF_SCREEN_X = 1 shl 20
  * time a tab is shown it composes from scratch; after that its composition STAYS ALIVE, parked
  * off screen, so switching back to a visited tab is instant instead of re-building (and
  * re-measuring, and re-loading) a whole glass-heavy screen on every dock tap. The incoming
- * tab still pours in: it fades in and drifts up a small distance ([slideDistance], ~2% of the
- * height) on the standard spring while the tab being left fades and drifts the other way.
- * Deliberately light — no scale, no full-height slide: scaling or sliding two glass-heavy
- * full-screen tabs resamples the whole screen every frame, which is what made tab switching
- * feel slow.
+ * tab still pours in: it drifts up a small distance ([slideDistance], ~2% of the height) on the
+ * standard spring, fully opaque, over the tab being left, which stays put and opaque behind it.
+ * Deliberately light — no alpha cross-fade, no scale, no full-height slide: a fading tab needs a
+ * full-screen offscreen buffer and both glass-heavy tabs were being resampled with alpha every
+ * frame, which is what made tab switching feel slow. With opaque layers the surface underneath
+ * simply waits until the incoming tab has covered it.
  *
  * The pour progress and the hidden-tab parking are read only inside [Modifier.graphicsLayer] /
  * [Modifier.offset] lambdas, so a running pour animates in the draw / placement phase with zero
@@ -84,16 +85,19 @@ fun <S> PourAnimatedContent(
                         // hit-tested.
                         .offset { IntOffset(if (state == current || state == leaving) 0 else OFF_SCREEN_X, 0) }
                         .graphicsLayer {
-                            val p = progress.value
-                            val slide = slideDistance(size.height.toInt())
+                            // Only two layers: the opaque incoming tab sliding up (a pure
+                            // translation, no offscreen alpha buffer) and the opaque tab it
+                            // covers. Hidden tabs get alpha 0 (they are parked off screen
+                            // anyway). No animated alpha on the two visible tabs: an alpha
+                            // layer over AGSL / blur glass was the tab-switch cost.
                             when (state) {
                                 current -> {
-                                    alpha = p
-                                    translationY = (1f - p) * slide
+                                    alpha = 1f
+                                    translationY = (1f - progress.value) * slideDistance(size.height.toInt())
                                 }
                                 leaving -> {
-                                    alpha = 1f - p
-                                    translationY = -p * slide / 2f
+                                    alpha = 1f
+                                    translationY = 0f
                                 }
                                 else -> alpha = 0f
                             }

@@ -19,10 +19,8 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,18 +28,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,11 +52,9 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,52 +85,37 @@ import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.viewerBottomInset
 import com.lovesick44.fluidlens.ui.glass.viewerTopChrome
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.roundToInt
-
-/** Snapshot of the photo that slides away while a swipe, arrow or slideshow advances. */
-private data class OutgoingPhoto(
-    val uri: Uri,
-    val title: String,
-    val average: Color,
-    val quarterTurns: Int
-)
 
 /**
  * Full-screen Photo Detail for a real gallery photo. The image fills the screen edge to edge in
- * immersive mode (system bars hidden while open, restored on the way out); the chrome is an
- * auto-hiding single row of floating glass circles top and bottom. Swipe left / right to move to
- * the next / previous photo, swipe up for the glass info sheet (fully hidden until pulled up),
- * swipe down to close it (or dismiss when it is already closed). A tap toggles the chrome; the pin
- * circle keeps the chrome open while working through a run of photos, and the trash circle asks
- * before moving the photo into FluidLens Trash.
+ * immersive mode (phone bars follow the auto-hiding chrome); the chrome is a single row of
+ * floating glass circles top and bottom. Swipe left / right to move to the next / previous photo,
+ * swipe up for the glass info sheet (fully hidden until pulled up), swipe down to close it (or
+ * dismiss when it is already closed). A tap toggles the chrome; the pin circle keeps the chrome
+ * open while working through a run of photos, and the trash circle asks before moving the photo
+ * into FluidLens Trash.
  *
- * Swipe and next / previous both use one pager animation: the photo follows the finger 1:1 with
- * its neighbours peeking in from the screen edges (scaled slightly at rest for depth), a commit
- * is decided by distance (a fifth of the screen) or fling velocity, and the outgoing photo then
- * slides out behind the incoming one as a single glued, spring-driven page turn.
- *
- * [nextPhoto] / [prevPhoto] are the wrapping neighbours from the gallery queue: they feed the
- * peeking layers while dragging and tell the viewer whether an animated step is possible.
+ * Rebuilt on the same model as the video player (and the MIT gallery-android viewer): a Compose
+ * HorizontalPager turns between photos, so the finger scrolls the pager itself - it can grab a
+ * moving page mid-slide, rapid swipes always land, and the neighbours one page away are already
+ * composed (and loading their full image) before they slide in. The playlist is every photo of
+ * the current scope, snapshotted when the viewer opens; the tapped photo is the starting page.
+ * Prev / next arrows and the slideshow wrap around, and trashing a photo removes it from the
+ * running queue so the next photo takes its slot.
  */
 @Composable
 fun PhotoDetailScreen(
     photo: GalleryPhoto,
+    playlist: List<GalleryPhoto>,
     tones: ToneStore,
     spec: GlassSpec,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    onNext: () -> Unit = {},
-    onPrev: () -> Unit = {},
-    nextPhoto: GalleryPhoto? = null,
-    prevPhoto: GalleryPhoto? = null,
     allFilesGranted: Boolean = false,
     onRequestAllFiles: () -> Unit = {},
     onTrash: (List<GalleryFile>) -> Unit = {},
@@ -140,133 +123,99 @@ fun PhotoDetailScreen(
     hideSec: Int = 5,
     startSlideshow: Boolean = false
 ) {
+    // A new opening photo starts a brand-new viewer: pager position, zoom, chrome, slideshow and
+    // sheet state all reset together. Swiping inside the pager does NOT change photo.id here, so
+    // the overlay is never rebuilt per swipe.
+    key(photo.id) {
+        PhotoViewerContent(
+            photo = photo,
+            playlist = playlist,
+            tones = tones,
+            spec = spec,
+            onDismiss = onDismiss,
+            modifier = modifier,
+            allFilesGranted = allFilesGranted,
+            onRequestAllFiles = onRequestAllFiles,
+            onTrash = onTrash,
+            slideshowSec = slideshowSec,
+            hideSec = hideSec,
+            startSlideshow = startSlideshow
+        )
+    }
+}
+
+@Composable
+private fun PhotoViewerContent(
+    photo: GalleryPhoto,
+    playlist: List<GalleryPhoto>,
+    tones: ToneStore,
+    spec: GlassSpec,
+    onDismiss: () -> Unit,
+    modifier: Modifier,
+    allFilesGranted: Boolean,
+    onRequestAllFiles: () -> Unit,
+    onTrash: (List<GalleryFile>) -> Unit,
+    slideshowSec: Int,
+    hideSec: Int,
+    startSlideshow: Boolean
+) {
     val colors = LocalFluidColors.current
-    val tone = tones[photo.key]
     val context = LocalContext.current
-    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    // Enter "pour" progress: 0 = thumbnail-sized, 1 = full. Runs once when the viewer opens so
-    // swiping between photos stays steady instead of re-pouring on every photo.
+    // The playlist is every photo of the current scope; the tapped photo is the starting point.
+    // It lives in a snapshot list so trashing the current photo can remove it and move on.
+    val queue = remember {
+        mutableStateListOf<GalleryPhoto>().apply {
+            addAll(if (playlist.any { it.id == photo.id }) playlist else listOf(photo))
+        }
+    }
+    if (queue.isEmpty()) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
+    val startIndex = remember { queue.indexOfFirst { it.id == photo.id }.coerceAtLeast(0) }
+    val pager = rememberPagerState(initialPage = startIndex) { queue.size }
+    val safeIndex = pager.currentPage.coerceIn(0, queue.lastIndex)
+    val current = queue[safeIndex]
+    val tone = tones[current.key]
+
+    // Enter "pour" progress: 0 = thumbnail-sized, 1 = full. Runs once when the viewer opens and
+    // is read only inside each page's graphicsLayer, so it never recomposes the viewer.
     val pour = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         pour.animateTo(1f, FluidMotion.pour())
     }
-    // pour.value is deliberately NOT read here: the open animation is read inside the photo's
-    // graphicsLayer only, so it runs in the draw phase with zero recomposition per frame.
 
     var chromeVisible by remember { mutableStateOf(true) }
     // Slideshow persists across photos (keyed to the overlay, not the photo id).
     var slideshow by remember { mutableStateOf(startSlideshow) }
     var chromeTick by remember { mutableIntStateOf(0) }
-    // Pin: holds the chrome open (no auto-hide) and a tap no longer hides it, which is handy
-    // while working through a run of photos to trash.
+    // Pin: holds the chrome open (no auto-hide) and a tap no longer hides it.
     var pinned by remember { mutableStateOf(false) }
-    // Phone status / navigation bars follow the chrome, like the system gallery: a tap reveals
-    // the chrome and the phone bars together, tapping again (or the auto-hide timer) hides
-    // both, and pin keeps both open. Leaving the viewer restores the bars.
+    // Phone status / navigation bars follow the chrome; leaving the viewer restores them.
     SystemBarsWithChrome(chromeVisible)
-    // Orientation: each tap of the rotate button turns the photo a further 90 degrees, so the
-    // photo turns inside the full-screen frame (0..3 quarter turns). Resets per photo.
-    var quarterTurns by remember(photo.id) { mutableIntStateOf(0) }
-    // Trash confirmation: the solid sheet is shown while this is true. Keyed to the photo, so if
-    // the photo changes underneath (slideshow, prev / next) the sheet closes instead of letting
-    // "Move to trash?" confirm a different photo than the one it was opened for.
-    var confirmDelete by remember(photo.id) { mutableStateOf(false) }
 
-    // Top chrome padding is one combined inset (viewerTopChrome in ui/glass/TopBar.kt):
-    // max(status bar ignoring visibility, display cutout). Never cutout padding plus bar padding
-    // - on punch-hole phones that added the same strip twice (see docs/ROADMAP.md section 1).
-
-    // --- Pager state (shared across photo swaps within this viewer) -------------------------
+    // Per-photo state. Keying to the page id resets rotation, zoom, sheet and delete confirmation
+    // the moment another photo settles, so nothing leaks from one photo to the next.
+    var quarterTurns by remember(current.id) { mutableIntStateOf(0) }
+    var confirmDelete by remember(current.id) { mutableStateOf(false) }
+    var sheetOpen by remember(current.id) { mutableStateOf(false) }
+    var dragY by remember(current.id) { mutableFloatStateOf(0f) }
+    // Zoom: pinch with two fingers, double-tap toggles 1x / 2.2x, drag to pan while zoomed.
+    var zoom by remember(current.id) { mutableFloatStateOf(1f) }
+    var panX by remember(current.id) { mutableFloatStateOf(0f) }
+    var panY by remember(current.id) { mutableFloatStateOf(0f) }
+    var lastTapMs by remember(current.id) { mutableLongStateOf(0L) }
     var boxW by remember { mutableIntStateOf(0) }
     var boxH by remember { mutableIntStateOf(0) }
-    val slideX = remember { Animatable(0f) }
-    var enterDir by remember { mutableIntStateOf(0) }
-    var transitioning by remember { mutableStateOf(false) }
-    var outgoing by remember { mutableStateOf<OutgoingPhoto?>(null) }
-
-    // Swipe offset in px (1:1 with the finger) plus a spring-back job; plain state instead of an
-    // Animatable because the gesture coroutine runs in a restricted pointer-input scope.
-    var dragX by remember(photo.id) { mutableFloatStateOf(0f) }
-    var dragSpring by remember(photo.id) { mutableStateOf<Job?>(null) }
-    var dragY by remember(photo.id) { mutableFloatStateOf(0f) }
-    var sheetOpen by remember(photo.id) { mutableStateOf(false) }
-    // Zoom: pinch with two fingers, double-tap to toggle 1x / 2.2x, drag to pan while zoomed.
-    var zoom by remember(photo.id) { mutableFloatStateOf(1f) }
-    var panX by remember(photo.id) { mutableFloatStateOf(0f) }
-    var panY by remember(photo.id) { mutableFloatStateOf(0f) }
-    var lastTapMs by remember(photo.id) { mutableLongStateOf(0L) }
 
     // Chrome auto-hides after a short moment unless pinned; a tap brings it back. Never while a
     // sheet is open, so the controls are still there when the sheet closes.
-    LaunchedEffect(chromeTick, slideshow, pinned, chromeVisible, confirmDelete, sheetOpen) {
+    LaunchedEffect(chromeVisible, chromeTick, pinned, confirmDelete, sheetOpen) {
         if (chromeVisible && !pinned && !confirmDelete && !sheetOpen) {
             delay(hideSec * 1000L)
             chromeVisible = false
-        }
-    }
-
-    // Latest neighbours and callbacks, so the long-lived gesture coroutine never holds a stale one.
-    val nextRef by rememberUpdatedState(nextPhoto)
-    val prevRef by rememberUpdatedState(prevPhoto)
-    val onNextRef by rememberUpdatedState(onNext)
-    val onPrevRef by rememberUpdatedState(onPrev)
-
-    // One page turn for swipe commits, prev / next buttons and the slideshow:
-    //  - snapshot the leaving photo into [outgoing] so it keeps sliding out behind the new one;
-    //  - the incoming photo starts exactly one screen away from where the leaving photo was
-    //    (under the finger for a swipe commit, or fully off-screen for a button press) and both
-    //    layers move on one spring (standard), carrying the fling velocity when there is one.
-    val navigate: (Int, Float, Float) -> Unit = { dir, startX, flingVx ->
-        if (!transitioning) {
-            val target = if (dir > 0) nextRef else prevRef
-            if (target == null) {
-                // No neighbour to animate towards (single photo or unknown queue): keep the old
-                // plain next / prev call.
-                if (dir > 0) onNextRef() else onPrevRef()
-            } else {
-                val w = boxW.toFloat().coerceAtLeast(1f)
-                outgoing = OutgoingPhoto(photo.uri, photo.title, tone.average, quarterTurns)
-                enterDir = dir
-                transitioning = true
-                sheetOpen = false
-                dragY = 0f
-                val clamped = startX.coerceIn(-w, w)
-                val incomingStart = dir * w + clamped
-                val speed = abs(flingVx).coerceAtMost(with(density) { 9000.dp.toPx() })
-                dragSpring?.cancel()
-                dragSpring = null
-                dragX = 0f
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    slideX.snapTo(incomingStart)
-                    slideX.animateTo(
-                        targetValue = 0f,
-                        animationSpec = FluidMotion.standard(),
-                        initialVelocity = -dir * speed
-                    )
-                    transitioning = false
-                    outgoing = null
-                }
-                if (dir > 0) onNextRef() else onPrevRef()
-            }
-        }
-    }
-    val goNext: () -> Unit = { navigate(1, 0f, 0f) }
-    val goPrev: () -> Unit = { navigate(-1, 0f, 0f) }
-
-    // Slideshow: advance to the next photo every slideshowSec seconds; the overlay wraps around.
-    // Paused while the info sheet or the trash confirmation is open (so the photo can never change
-    // under an open sheet), and retried if a manual page turn is still animating when the timer
-    // fires - the timer is never simply dropped, so the slideshow cannot stall.
-    LaunchedEffect(slideshow, photo.id, slideshowSec, confirmDelete, sheetOpen) {
-        if (slideshow && !confirmDelete && !sheetOpen) {
-            delay(slideshowSec * 1000L)
-            // A manual page turn may still be animating: wait for it to settle rather than
-            // dropping the tick (navigate() ignores calls while transitioning). Cancelled by the
-            // effect lifecycle if the photo changes or a sheet opens meanwhile.
-            while (transitioning) delay(150L)
-            goNext()
         }
     }
 
@@ -282,31 +231,33 @@ fun PhotoDetailScreen(
     // Info sheet contents: built from the photo row and its palette first so the sheet has
     // something to show immediately, then refreshed with EXIF, file size and modified time as
     // soon as the IO read of the real file lands.
-    var mediaInfo by remember(photo.id, tone) { mutableStateOf(buildPhotoInfo(photo, tone)) }
-    LaunchedEffect(photo.id) {
-        val exif = withContext(Dispatchers.IO) { readPhotoExif(context, photo.uri) }
-        val facts = withContext(Dispatchers.IO) { readFileFacts(context, photo.path, photo.uri) }
-        mediaInfo = buildPhotoInfo(photo, tone, exif, facts.first, facts.second)
+    var mediaInfo by remember(current.id, tone) { mutableStateOf(buildPhotoInfo(current, tone)) }
+    LaunchedEffect(current.id) {
+        val exif = withContext(Dispatchers.IO) { readPhotoExif(context, current.uri) }
+        val facts = withContext(Dispatchers.IO) { readFileFacts(context, current.path, current.uri) }
+        mediaInfo = buildPhotoInfo(current, tone, exif, facts.first, facts.second)
     }
 
     // EXIF erase: strips the metadata out of the real file (JPEG / PNG / WebP) on an IO thread,
     // then refreshes the sheet with the now EXIF-free info and shows the camera / exposure row
     // replaced by the quiet no-EXIF note. The erase button turns dark once the file is clean.
-    var exifBusy by remember(photo.id) { mutableStateOf(false) }
-    var exifErased by remember(photo.id) { mutableStateOf(false) }
+    var exifBusy by remember(current.id) { mutableStateOf(false) }
+    var exifErased by remember(current.id) { mutableStateOf(false) }
     val eraseExif: () -> Unit = {
         if (!exifBusy && !exifErased) {
             exifBusy = true
+            val target = current
+            val targetTone = tone
             scope.launch {
                 try {
                     val result = withContext(Dispatchers.IO) {
-                        ExifEraser.erase(context, photo.path, photo.uri, photo.fileName.ifEmpty { photo.title })
+                        ExifEraser.erase(context, target.path, target.uri, target.fileName.ifEmpty { target.title })
                     }
                     when (result) {
                         ExifEraseResult.DONE, ExifEraseResult.DONE_ROTATED, ExifEraseResult.DONE_ORIENTATION_LOST -> {
                             exifErased = true
-                            val facts = withContext(Dispatchers.IO) { readFileFacts(context, photo.path, photo.uri) }
-                            mediaInfo = buildPhotoInfo(photo, tone, PhotoExif(), facts.first, facts.second)
+                            val facts = withContext(Dispatchers.IO) { readFileFacts(context, target.path, target.uri) }
+                            mediaInfo = buildPhotoInfo(target, targetTone, PhotoExif(), facts.first, facts.second)
                             val note = when (result) {
                                 ExifEraseResult.DONE_ROTATED ->
                                     "EXIF removed. The photo's rotation was baked in and it was re-saved upright."
@@ -335,6 +286,147 @@ fun PhotoDetailScreen(
         }
     }
 
+    // Move the pager by [step] pages (+1 next, -1 previous), wrapping past either end. A step of
+    // one animates exactly like a finger swipe; a wrap from the last photo to the first (or back)
+    // jumps directly so the gallery never flashes through every photo in between. While a scroll
+    // is running the next press counts from the page the pager is heading to, so quick repeated
+    // presses (or a slideshow tick) add up instead of collapsing onto the same page.
+    val goTo: (Int) -> Unit = { step ->
+        if (queue.isNotEmpty() && step != 0) {
+            val n = queue.size
+            val from = if (pager.isScrollInProgress) pager.targetPage else pager.currentPage
+            val next = ((from + step) % n + n) % n
+            if (next != from) {
+                scope.launch {
+                    val cur = pager.currentPage
+                    if (abs(next - cur) <= 1) pager.animateScrollToPage(next) else pager.scrollToPage(next)
+                }
+            }
+        }
+    }
+    val goNext: () -> Unit = { goTo(1) }
+    val goPrev: () -> Unit = { goTo(-1) }
+
+    // Slideshow: advance to the next photo every slideshowSec seconds; the viewer wraps around.
+    // Paused while the info sheet or the trash confirmation is open (so the photo can never change
+    // under an open sheet), and retried if a manual page turn is still running when the timer
+    // fires - the timer is never simply dropped, so the slideshow cannot stall.
+    LaunchedEffect(slideshow, current.id, slideshowSec, confirmDelete, sheetOpen) {
+        if (slideshow && !confirmDelete && !sheetOpen) {
+            delay(slideshowSec * 1000L)
+            while (pager.isScrollInProgress) delay(150L)
+            goTo(1)
+        }
+    }
+
+    // Per-photo touch handling, placed on the active page like the video player and
+    // gallery-android: the finger works the page content first, and horizontal drags at 1x are
+    // left unconsumed so the pager underneath scrolls natively with its fling and snap physics.
+    // Pinch zooms 1x..5x, drag pans while zoomed, a vertical drag at 1x is the info-sheet pull
+    // (the photo follows a little), a tap toggles the chrome, a double tap toggles zoom.
+    val pageGestures: Modifier = Modifier.pointerInput(current.id) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var dx = 0f
+            var dy = 0f
+            var moved = false
+            var multi = false
+            var axis = 0
+            var pinchStartZoom = zoom
+            var zoomAcc = 1f
+            var event: PointerEvent
+            do {
+                event = awaitPointerEvent()
+                val pressedChanges = event.changes.filter { it.pressed }
+                val pressed = pressedChanges.size
+                if (pressed >= 2) {
+                    // Pinch: zoom is the zoom at pinch start times the product of every
+                    // incremental zoom ratio since, clamped 1x..5x. Tracking the ratio explicitly
+                    // keeps small slow pinches steady.
+                    if (!multi) {
+                        pinchStartZoom = zoom
+                        zoomAcc = 1f
+                    }
+                    multi = true
+                    moved = true
+                    zoomAcc *= event.calculateZoom()
+                    val z = (pinchStartZoom * zoomAcc).coerceIn(1f, 5f)
+                    zoom = z
+                    val pan = event.calculatePan()
+                    if (z > 1f) {
+                        val maxX = (boxW * (z - 1f)) / 2f
+                        val maxY = (boxH * (z - 1f)) / 2f
+                        panX = (panX + pan.x).coerceIn(-maxX, maxX)
+                        panY = (panY + pan.y).coerceIn(-maxY, maxY)
+                    } else {
+                        panX = 0f
+                        panY = 0f
+                    }
+                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                } else if (pressed == 1 && !multi) {
+                    val change = pressedChanges.first()
+                    val delta = change.positionChange()
+                    dx += delta.x
+                    dy += delta.y
+                    if (abs(dx) > 14f || abs(dy) > 14f) moved = true
+                    if (zoom > 1f) {
+                        moved = true
+                        val maxX = (boxW * (zoom - 1f)) / 2f
+                        val maxY = (boxH * (zoom - 1f)) / 2f
+                        panX = (panX + delta.x).coerceIn(-maxX, maxX)
+                        panY = (panY + delta.y).coerceIn(-maxY, maxY)
+                        change.consume()
+                    } else if (moved) {
+                        // Axis lock on the first clear movement, so a diagonal pull commits to
+                        // either the pager or the info sheet, never both.
+                        if (axis == 0) axis = if (abs(dx) > abs(dy)) 1 else 2
+                        if (axis == 2) {
+                            dragY = (dragY + delta.y).coerceIn(-420f, 260f)
+                            change.consume()
+                        }
+                        // axis == 1 (horizontal): leave the change unconsumed so the pager's
+                        // own scroll takes the swipe.
+                    }
+                }
+            } while (event.changes.any { it.pressed })
+            if (!moved) {
+                val now = down.uptimeMillis
+                if (now - lastTapMs in 0..320) {
+                    lastTapMs = 0L
+                    if (zoom > 1f) {
+                        zoom = 1f
+                        panX = 0f
+                        panY = 0f
+                    } else {
+                        zoom = 2.2f
+                        panX = 0f
+                        panY = 0f
+                    }
+                } else {
+                    lastTapMs = now
+                    if (pinned) {
+                        // Pinned chrome never hides on a tap.
+                        chromeVisible = true
+                    } else {
+                        chromeVisible = !chromeVisible
+                        if (chromeVisible) chromeTick++
+                    }
+                }
+            } else if (!multi && zoom <= 1f && axis == 2) {
+                // Vertical swipe at 1x: up opens the floating info sheet, down closes it (or
+                // dismisses the viewer when the sheet is already closed).
+                if (dragY < -110f) {
+                    sheetOpen = true
+                } else if (dragY > 110f) {
+                    if (sheetOpen) sheetOpen = false else onDismiss()
+                }
+                dragY = 0f
+            } else {
+                dragY = 0f
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -344,259 +436,43 @@ fun PhotoDetailScreen(
                 )
             )
     ) {
-        // Leaving photo: drawn behind everything while a page turn is running, glued exactly one
-        // screen behind the incoming photo (its x is slideX - dir * width), so the two layers
-        // move like a ViewPager instead of the old photo vanishing on the swap frame.
-        val leaving = outgoing
-        if (leaving != null) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val w = boxW.toFloat().coerceAtLeast(1f)
-                        val x = slideX.value - enterDir * w
-                        translationX = x
-                        val s = 1f - 0.055f * (abs(x) / w).coerceIn(0f, 1f)
-                        scaleX = s
-                        scaleY = s
-                    }
-            ) {
-                PhotoFrame(
-                    uri = leaving.uri,
-                    title = leaving.title,
-                    average = leaving.average,
-                    quarterTurns = leaving.quarterTurns
-                )
-            }
-        }
-
-        // Peeking neighbours: the next and previous photos sit exactly one screen to either side
-        // of the current one. They are composed whenever the pager could move (not mid page-turn,
-        // not zoomed in), not only once a drag has started: that lets Coil load them up front so
-        // the neighbour is already decoded when the finger moves, and dragX is read only inside
-        // each graphicsLayer, so dragging never recomposes the viewer.
-        if (!transitioning && leaving == null && zoom <= 1f && boxW > 0) {
-            val w = boxW.toFloat()
-            nextRef?.let { n ->
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val x = w + dragX
-                            translationX = x
-                            val s = 1f - 0.055f * (abs(x) / w).coerceIn(0f, 1f)
-                            scaleX = s
-                            scaleY = s
-                        }
-                ) {
-                    GalleryImage(
-                        model = n.uri,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit,
-                        placeholder = tones[n.key].average
-                    )
-                }
-            }
-            prevRef?.let { pr ->
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val x = -w + dragX
-                            translationX = x
-                            val s = 1f - 0.055f * (abs(x) / w).coerceIn(0f, 1f)
-                            scaleX = s
-                            scaleY = s
-                        }
-                ) {
-                    GalleryImage(
-                        model = pr.uri,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit,
-                        placeholder = tones[pr.key].average
-                    )
-                }
-            }
-        }
-
-        // Edge-to-edge photo with one unified gesture handler:
-        //  - pinch with two fingers to zoom (1x..5x), drag to pan while zoomed
-        //  - double-tap toggles 1x / 2.2x zoom
-        //  - single-finger swipe left / right = next / previous photo (when at 1x); the first
-        //    clear direction locks the axis so a diagonal pull never moves both axes at once
-        //  - swipe up opens the info sheet, swipe down closes it or dismisses (when at 1x)
-        //  - tap toggles the auto-hiding chrome (a no-op on hiding while pinned)
-        Box(
-            Modifier
+        // The carousel: one Compose pager page per photo. Only the page on screen takes touch
+        // input and zoom / rotation; the neighbours one page away sit ready with their full image,
+        // so the next photo is already in place when a swipe lands on it.
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier
                 .fillMaxSize()
                 .onSizeChanged {
                     boxW = it.width
                     boxH = it.height
-                }
-                .pointerInput(photo.id) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        var dx = 0f
-                        var dy = 0f
-                        var moved = false
-                        var multi = false
-                        var axis = 0
-                        var pinchStartZoom = zoom
-                        var zoomAcc = 1f
-                        val tracker = VelocityTracker()
-                        tracker.addPosition(down.uptimeMillis, down.position)
-                        var event: PointerEvent
-                        do {
-                            event = awaitPointerEvent()
-                            val pressedChanges = event.changes.filter { it.pressed }
-                            val pressed = pressedChanges.size
-                            if (pressed >= 2) {
-                                // Pinch: zoom is the zoom at pinch start times the product of every
-                                // incremental zoom ratio since, clamped 1x..5x. Tracking the ratio
-                                // explicitly keeps small slow pinches steady - a 1.2x spread lands
-                                // exactly on 1.2x instead of being lost to counting rounding.
-                                if (!multi) {
-                                    pinchStartZoom = zoom
-                                    zoomAcc = 1f
-                                    dragSpring?.cancel()
-                                    dragSpring = null
-                                    dragX = 0f
-                                }
-                                multi = true
-                                moved = true
-                                zoomAcc *= event.calculateZoom()
-                                val z = (pinchStartZoom * zoomAcc).coerceIn(1f, 5f)
-                                zoom = z
-                                val pan = event.calculatePan()
-                                if (z > 1f) {
-                                    val maxX = (boxW * (z - 1f)) / 2f
-                                    val maxY = (boxH * (z - 1f)) / 2f
-                                    panX = (panX + pan.x).coerceIn(-maxX, maxX)
-                                    panY = (panY + pan.y).coerceIn(-maxY, maxY)
-                                } else {
-                                    panX = 0f
-                                    panY = 0f
-                                }
-                                event.changes.forEach { if (it.positionChanged()) it.consume() }
-                            } else if (pressed == 1 && !multi) {
-                                val change = pressedChanges.first()
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                val delta = change.positionChange()
-                                dx += delta.x
-                                dy += delta.y
-                                if (abs(dx) > 14f || abs(dy) > 14f) moved = true
-                                if (zoom > 1f) {
-                                    moved = true
-                                    val maxX = (boxW * (zoom - 1f)) / 2f
-                                    val maxY = (boxH * (zoom - 1f)) / 2f
-                                    panX = (panX + delta.x).coerceIn(-maxX, maxX)
-                                    panY = (panY + delta.y).coerceIn(-maxY, maxY)
-                                    change.consume()
-                                } else if (moved && !transitioning) {
-                                    // Axis lock on the first clear movement.
-                                    if (axis == 0) axis = if (abs(dx) > abs(dy)) 1 else 2
-                                    if (axis == 1) {
-                                        dragSpring?.cancel()
-                                        dragSpring = null
-                                        dragX = (dragX + delta.x).coerceIn(-boxW.toFloat(), boxW.toFloat())
-                                    } else {
-                                        dragY = (dragY + delta.y).coerceIn(-420f, 260f)
-                                    }
-                                    change.consume()
-                                }
-                            }
-                        } while (event.changes.any { it.pressed })
-                        if (!moved) {
-                            val now = down.uptimeMillis
-                            if (now - lastTapMs in 0..320) {
-                                lastTapMs = 0L
-                                if (zoom > 1f) {
-                                    zoom = 1f
-                                    panX = 0f
-                                    panY = 0f
-                                } else {
-                                    zoom = 2.2f
-                                    panX = 0f
-                                    panY = 0f
-                                }
-                            } else {
-                                lastTapMs = now
-                                if (pinned) {
-                                    // Pinned chrome never hides on a tap.
-                                    chromeVisible = true
-                                } else {
-                                    chromeVisible = !chromeVisible
-                                    if (chromeVisible) chromeTick++
-                                }
-                            }
-                        } else if (!multi && zoom <= 1f && !transitioning) {
-                            val w = boxW.toFloat()
-                            val vx = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
-                            if (axis == 1) {
-                                val travelled = dragX
-                                // Commit when the photo travelled a fifth of the screen (at least
-                                // 64 dp) or was flicked faster than 600 dp/s; otherwise spring it
-                                // back to the centre under a standard spring.
-                                val commitDist = max(w * 0.20f, with(density) { 64.dp.toPx() })
-                                val commitFling = with(density) { 600.dp.toPx() }
-                                val commit = abs(travelled) > commitDist || abs(vx) > commitFling
-                                if (commit) {
-                                    val dir = if (travelled < 0f || (travelled == 0f && vx < 0f)) 1 else -1
-                                    navigate(dir, travelled, vx)
-                                } else {
-                                    // Too short and too slow: spring the photo back under a standard spring.
-                                    val start = dragX
-                                    dragSpring?.cancel()
-                                    dragSpring = scope.launch {
-                                        Animatable(start).animateTo(0f, FluidMotion.standard()) { dragX = value }
-                                    }
-                                }
-                            } else if (axis == 2) {
-                                if (dragY < -110f) {
-                                    sheetOpen = true
-                                } else if (dragY > 110f) {
-                                    if (sheetOpen) sheetOpen = false else onDismiss()
-                                }
-                                dragY = 0f
-                            }
-                        } else {
-                            dragY = 0f
-                        }
-                        if (zoom <= 1f) dragY = 0f
-                    }
-                }
-                .graphicsLayer {
-                    val w = boxW.toFloat()
-                    val baseX = if (transitioning) slideX.value else dragX
-                    val swipeScale = if (zoom > 1f || w <= 0f) 1f else 1f - 0.055f * (abs(baseX) / w).coerceIn(0f, 1f)
-                    // Enter "pour" (0 = thumbnail-sized, 1 = full) is read here, in the layer
-                    // block, so the open animation stays in the draw phase.
-                    val pv = pour.value
-                    val imageScale = 0.74f + 0.26f * pv
-                    scaleX = imageScale * zoom * swipeScale
-                    scaleY = imageScale * zoom * swipeScale
-                    translationX = if (zoom > 1f) panX else baseX
-                    translationY = 90.dp.toPx() * (1f - pv) +
-                        (if (zoom > 1f) panY else dragY * 0.25f)
-                }
-        ) {
-            // Rotate: a quarter turn swaps the layout box (height x width) and spins it 90 degrees,
-            // so the photo is re-fitted to the screen upright instead of being cropped by the spin.
-            PhotoFrame(
-                uri = photo.uri,
-                title = photo.title,
-                average = tone.average,
-                quarterTurns = quarterTurns
-            )
+                },
+            key = { queue[it].id },
+            beyondViewportPageCount = 1,
+            userScrollEnabled = zoom <= 1.001f && !sheetOpen && !confirmDelete
+        ) { page ->
+            val item = queue.getOrNull(page)
+            if (item != null) {
+                PhotoPage(
+                    photo = item,
+                    active = page == pager.currentPage,
+                    average = tones[item.key].average,
+                    fullKey = "f" + item.id + ":" + item.width + "x" + item.height,
+                    quarterTurns = if (page == pager.currentPage) quarterTurns else 0,
+                    zoom = { zoom },
+                    panX = { panX },
+                    panY = { panY },
+                    dragY = { dragY },
+                    pourValue = { pour.value },
+                    gestureModifier = pageGestures
+                )
+            }
         }
 
-        // Top chrome, as in the approved player preview: pin on the left (holds the chrome open),
-        // the title centred between pin and the round Esc button on the right (no back arrow);
-        // auto-hides. viewerTopChrome() is the row's ONE top inset: max(status bar, camera cutout),
-        // reported even while the bars are hidden - so the row sits below the status bar when it
-        // is shown and below the camera hole when it is not, never both added together.
+        // Top chrome, as in the approved preview: pin on the left (holds the chrome open), the
+        // title centred between pin and the round Esc button on the right (no back arrow);
+        // auto-hides. viewerTopChrome() reserves the status bar / cutout space all the time, so
+        // the row stays exactly where it is whether or not the phone bars are showing.
         AnimatedVisibility(
             visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -643,7 +519,7 @@ fun PhotoDetailScreen(
                     ) {
                         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = photo.title,
+                                text = current.title,
                                 color = colors.ink,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -697,10 +573,10 @@ fun PhotoDetailScreen(
             }
         }
 
-        // Bottom glass chrome, in the order of the approved player preview: rotate on the left
-        // (turns the photo 90 degrees, a tap action so it stays light), the transport controls
-        // centred (previous / slideshow play-pause / next) and trash on the right. Every control
-        // is 25% larger than the old chrome: 43dp round buttons, 58dp play / pause.
+        // Bottom glass chrome, in the order of the approved preview: rotate on the left (turns the
+        // photo 90 degrees, a tap action so it stays light), the transport controls centred
+        // (previous / slideshow play-pause / next) and trash on the right. Every control is 43dp
+        // round except the 58dp play / pause.
         AnimatedVisibility(
             visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -808,37 +684,116 @@ fun PhotoDetailScreen(
         // Trash confirmation: a solid light sheet over a dimmed scrim, never lost against the photo.
         TrashConfirmSheet(
             visible = confirmDelete,
-            title = photo.title,
-            meta = photo.album + "  \u00B7  " + photo.date.toString() + "  \u00B7  " + photo.sizeLabel,
+            title = current.title,
+            meta = current.album + "  \u00B7  " + current.date.toString() + "  \u00B7  " + current.sizeLabel,
             onCancel = { confirmDelete = false },
             onConfirm = {
+                val target = current
                 confirmDelete = false
                 slideshow = false
-                // Capture the reviewed photo: the sheet is keyed to photo.id, so this is the one
-                // the user saw when they opened the confirmation.
-                val target = photo
                 onTrash(listOf(target.toFile()))
-                goNext()
+                // The next photo takes this slot; if the last photo was removed, step back one.
+                queue.removeAll { it.id == target.id }
+                if (queue.isEmpty()) {
+                    onDismiss()
+                } else {
+                    val targetIndex = safeIndex.coerceAtMost(queue.lastIndex)
+                    scope.launch { pager.scrollToPage(targetIndex) }
+                }
             },
             modifier = Modifier.fillMaxSize()
         ) {
             GalleryImage(
-                model = photo.uri,
+                model = current.uri,
                 contentDescription = null,
                 modifier = it.squircle(16.dp),
-                placeholder = tone.average
+                placeholder = tone.average,
+                thumbPx = 512
             )
         }
     }
 }
 
-/** One photo layer (current, leaving or peeking) with the same fit and rotation geometry. */
+/**
+ * One page of the photo carousel. Inactive pages (and the moment before a new page turns active)
+ * show the photo's full image without touch handling. The active page adds the shared zoom / pan
+ * layer and the gesture handler; all transforms are read inside graphicsLayer, so pinching,
+ * panning, the sheet pull and the open pour animate in draw with no recomposition per frame.
+ */
+@Composable
+private fun PhotoPage(
+    photo: GalleryPhoto,
+    active: Boolean,
+    average: Color,
+    fullKey: String,
+    quarterTurns: Int,
+    zoom: () -> Float,
+    panX: () -> Float,
+    panY: () -> Float,
+    dragY: () -> Float,
+    pourValue: () -> Float,
+    gestureModifier: Modifier
+) {
+    if (!active) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val pv = pourValue()
+                    val s = 0.74f + 0.26f * pv
+                    scaleX = s
+                    scaleY = s
+                    translationY = 90.dp.toPx() * (1f - pv)
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            PhotoFrame(
+                uri = photo.uri,
+                title = null,
+                average = average,
+                quarterTurns = 0,
+                fullKey = fullKey
+            )
+        }
+        return
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(gestureModifier),
+        contentAlignment = Alignment.Center
+    ) {
+        PhotoFrame(
+            uri = photo.uri,
+            title = photo.title,
+            average = average,
+            quarterTurns = quarterTurns,
+            fullKey = fullKey,
+            modifier = Modifier.graphicsLayer {
+                val z = zoom()
+                val pv = pourValue()
+                val s = 0.74f + 0.26f * pv
+                scaleX = z * s
+                scaleY = z * s
+                translationX = panX()
+                translationY = panY() + (if (z <= 1f) dragY() * 0.25f else 0f) +
+                    90.dp.toPx() * (1f - pv)
+            }
+        )
+    }
+}
+
+/**
+ * One full-size photo layer: fitted inside the screen, optionally turned by quarter turns (the
+ * layout box swaps width and height so a rotated photo is re-fitted upright instead of cropped).
+ */
 @Composable
 private fun PhotoFrame(
     uri: Uri,
     title: String?,
     average: Color,
     quarterTurns: Int,
+    fullKey: String,
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -857,7 +812,9 @@ private fun PhotoFrame(
                 contentDescription = title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
-                placeholder = average
+                placeholder = average,
+                thumbPx = null,
+                memoryKey = fullKey
             )
         }
     }

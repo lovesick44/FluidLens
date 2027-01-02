@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -96,6 +97,14 @@ half4 main(float2 coord) {
 /** A backdrop is drawn in the glass element's local draw scope, given the element's root position. */
 typealias BackdropDraw = DrawScope.(rootOffset: Offset) -> Unit
 
+/**
+ * Whether glass samples its backdrop at screen (root) coordinates. Static chrome wants that so a
+ * pill refracts the scene where it actually sits. Scroll containers provide false around their
+ * content: glass that scrolls then keeps its backdrop in local coordinates, so the AGSL lens and
+ * blur are not re-run for every moving pill on every scroll frame.
+ */
+val LocalBackdropAnchored = staticCompositionLocalOf { true }
+
 /** Draws [brush] as a full-screen scene so a glass element refracts what is actually behind it. */
 fun sceneBackdrop(brush: Brush): BackdropDraw = { rootOffset ->
     translate(left = -rootOffset.x, top = -rootOffset.y) {
@@ -125,6 +134,8 @@ fun LiquidSurface(
     onLongClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = NoPadding,
     highlightTilt: Offset = Offset.Zero,
+    /** Anchor the synthetic backdrop to screen coordinates (see [LocalBackdropAnchored]). */
+    anchorToRoot: Boolean = LocalBackdropAnchored.current,
     /** Superellipse exponent for this surface's outline: 4.5 squircle (default), 2 = exact circle. */
     exponent: Float = spec.exponent,
     /** When true (default) a surface whose radius reaches half its shorter side is drawn as a true
@@ -199,9 +210,12 @@ fun LiquidSurface(
     Box(
         modifier = modifier
             .onGloballyPositioned {
+                if (!anchorToRoot) return@onGloballyPositioned
                 val p = it.positionInRoot()
                 // Only publish a moved offset: the value is read in draw, and re-assigning the
                 // same Offset on every scroll frame would invalidate every surface needlessly.
+                // Inside scroll content anchorToRoot is false, so the backdrop stays local and
+                // its AGSL lens is never re-evaluated just because the surface scrolled.
                 if (p != rootOffset) rootOffset = p
             }
             .onSizeChanged { boxSize = it }
@@ -248,7 +262,7 @@ fun LiquidSurface(
                     }
             ) {
                 Canvas(Modifier.matchParentSize()) {
-                    backdrop(rootOffset)
+                    backdrop(if (anchorToRoot) rootOffset else Offset.Zero)
                 }
             }
         }

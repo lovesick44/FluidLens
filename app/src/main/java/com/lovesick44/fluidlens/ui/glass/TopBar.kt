@@ -333,18 +333,21 @@ fun SystemBarsWithChrome(visible: Boolean) {
 
 /**
  * Top inset for the full-screen viewer chrome: the phone's status bar merged with any display
- * cutout, from the live `systemBars` insets (the same source Material3's TopAppBar uses and the
- * MIT-licensed gallery-android relies on). One padding, applied once. Do NOT add a separate
+ * cutout, reserved ALL THE TIME from `systemBarsIgnoringVisibility` (top + sides), applied once.
+ * The row therefore never moves: it sits clear of the status bar when the phone bars are shown
+ * and keeps the same reserved strip when they are hidden. The old live `systemBars` inset was 0
+ * while the bars were hidden and grew as they animated in, so on a full-screen or tall photo the
+ * pin / title / Esc row visibly dropped and re-flowed over the picture. Do NOT add a separate
  * display-cutout padding on top of it: on punch-hole phones the cutout and the status bar are
- * the same strip, and stacking both pushed the pin / title / Esc row a whole bar height too low.
+ * the same strip.
  */
 @Composable
 fun Modifier.viewerTopChrome(): Modifier =
-    // Same insets as a Material3 TopAppBar (WindowInsets.systemBars, top + sides): the live
-    // status-bar / cutout height plus the horizontal cutout/side insets, applied once. The chrome
-    // is only drawn while the phone bars are shown, exactly like gallery-android's TopAppBar.
+    // Status bar / cutout height plus the horizontal cutout/side insets, applied once, whether or
+    // not the phone bars are currently visible. SystemBarsWithChrome still shows / hides the
+    // actual bars with the chrome; only the space reserved for them stays constant.
     windowInsetsPadding(
-        WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+        WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
     )
 
 /**

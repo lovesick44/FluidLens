@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed as columnItemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -63,6 +64,7 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.LocalBackdropAnchored
 import com.lovesick44.fluidlens.ui.glass.VideoPoster
 import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMergeGlyph
@@ -180,7 +182,10 @@ fun AlbumsScreen(
     Box(modifier.fillMaxSize()) {
         // One grid for both modes: list rows fill gridCols columns too (1 = classic single
         // column), so the 1-5 column choice applies equally to Grid and List. Pinching the grid
-        // changes the column count in both modes.
+        // changes the column count in both modes. Glass inside the scrolling grid (album
+        // header strips, selection beads) samples its backdrop locally (LocalBackdropAnchored),
+        // so it never re-runs AGSL / blur per scroll frame.
+        CompositionLocalProvider(LocalBackdropAnchored provides false) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(gridCols),
             horizontalArrangement = Arrangement.spacedBy(if (listMode) 8.dp else 12.dp),
@@ -310,14 +315,17 @@ fun AlbumsScreen(
                                     model = coverPhoto.uri,
                                     contentDescription = album.name,
                                     modifier = Modifier.fillMaxSize(),
-                                    placeholder = coverTone.average
+                                    placeholder = coverTone.average,
+                                    // Large album cover card: a sharper system thumbnail.
+                                    thumbPx = 512
                                 )
                             } else if (coverVideo != null) {
                                 VideoPoster(
                                     video = coverVideo,
                                     contentDescription = album.name,
                                     modifier = Modifier.fillMaxSize(),
-                                    placeholder = coverTone.average
+                                    placeholder = coverTone.average,
+                                    thumbPx = 512
                                 )
                             }
                         }
@@ -386,6 +394,7 @@ fun AlbumsScreen(
                     }
                 }
             }
+        }
         }
 
         // Top bar: title pill + search / gear icon pills. While selecting, swaps to the

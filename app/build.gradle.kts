@@ -12,8 +12,8 @@ android {
         applicationId = "com.lovesick44.fluidlens"
         minSdk = 34
         targetSdk = 35
-        versionCode = 38
-        versionName = "0.8.5"
+        versionCode = 39
+        versionName = "0.8.6"
     }
 
     signingConfigs {
@@ -53,6 +53,8 @@ android {
     }
     buildFeatures {
         compose = true
+        // BuildConfig.VERSION_NAME so the Settings footer always shows the real version.
+        buildConfig = true
     }
     testOptions {
         // Pure-JVM unit tests: android.util.Log and friends become no-ops instead of throwing.

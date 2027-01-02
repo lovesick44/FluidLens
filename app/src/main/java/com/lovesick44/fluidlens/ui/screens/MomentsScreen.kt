@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,7 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
+import com.lovesick44.fluidlens.ui.glass.LocalBackdropAnchored
 import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.drawBackGlyph
@@ -93,6 +95,10 @@ fun MomentsScreen(
     val monthBackdrop = remember(monthBackdropColors) { sceneBackdrop(sceneBrush(monthBackdropColors)) }
 
     Box(modifier.fillMaxSize()) {
+        // Glass inside the scrolling month feed samples its backdrop locally (LocalBackdropAnchored),
+        // so month chips and album badges never re-run AGSL / blur while scrolling or scrolling the
+        // month strip.
+        CompositionLocalProvider(LocalBackdropAnchored provides false) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -314,7 +320,9 @@ fun MomentsScreen(
                                 model = cover.uri,
                                 contentDescription = cover.title,
                                 modifier = Modifier.fillMaxSize(),
-                                placeholder = coverTone.average
+                                placeholder = coverTone.average,
+                                // Full-width album cover card: a sharper system thumbnail than tiles.
+                                thumbPx = 512
                             )
                             // Bottom shade so the caption pill and cover read clearly.
                             Box(
@@ -382,6 +390,7 @@ fun MomentsScreen(
                 }
             }
             Spacer(Modifier.height(bottomInset))
+        }
         }
 
         ScreenTopBar(
