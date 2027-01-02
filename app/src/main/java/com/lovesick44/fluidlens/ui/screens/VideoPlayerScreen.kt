@@ -3,6 +3,8 @@
 package com.lovesick44.fluidlens.ui.screens
 
 import android.graphics.Matrix
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -865,42 +867,45 @@ private fun VideoPage(
     val errorNow by rememberUpdatedState(onError)
     val sizeNow by rememberUpdatedState(onVideoSize)
 
-    // One ExoPlayer per page: hardware decoders first, automatic software fallback, the media
-    // item prepared straight away and playback starting as soon as the page is the active one.
+    // One ExoPlayer per page: hardware decoders first, automatic software fallback, playback
+    // starting as soon as the page is the active one. It is prepared only once the TextureView
+    // already has the clip's correct scaling (see below), so the decoder starts straight on the
+    // real surface: no placeholder surface, no second setup and no waiting before playback.
     val exo = remember(clip.uri) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(clip.uri))
             repeatMode = if (loopNow == LoopMode.ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             playWhenReady = playingNow
-            prepare()
         }
     }
     // TextureView renders the video inside the normal view hierarchy, so the surface can be
     // scaled to cover the screen edge to edge and transformed by the pinch zoom. A plain
     // SurfaceView cannot be scaled or centre-cropped reliably.
     val textureView = remember(context) { TextureView(context) }
-    // Decoder size, kept per page and NOT cleared when the parent moves to the next clip. The
-    // TextureView fills the whole screen, and a TextureView without a transform STRETCHES the
-    // decoder buffer to fill the view - so the cover-crop matrix must be in place the moment
-    // the first frame can arrive. It is applied straight from onVideoSizeChanged (the player
-    // reports the size before it outputs frames) and again whenever the box or rotation changes,
-    // and it is never replaced by an identity matrix in between. That was the "video stretches
-    // for a second while swiping" glitch: the parent reset its size to 0 on every clip change,
-    // which re-ran this effect with an identity matrix.
+    // The clip's display size, read from its own header before playback starts. This is what
+    // prevents the stretch at its source: a TextureView without a transform stretches whatever
+    // the decoder outputs over the whole view, and the player delivers its first frame before
+    // any app callback can react to it. With the size known up front, the cover-crop matrix is
+    // on the TextureView BEFORE the surface is attached and before prepare(), so the very first
+    // frame is already scaled correctly and playback starts immediately. While the TextureView
+    // has no frame yet it is transparent, so the still poster underneath shows through.
+    var metaW by remember(clip.id) { mutableIntStateOf(0) }
+    var metaH by remember(clip.id) { mutableIntStateOf(0) }
+    var metaDone by remember(clip.id) { mutableStateOf(false) }
+    var started by remember(clip.id) { mutableStateOf(false) }
+    LaunchedEffect(exo, clip.id) {
+        val size = withContext(Dispatchers.IO) { videoDisplaySize(context, clip.uri) }
+        if (size != null) {
+            metaW = size.first
+            metaH = size.second
+        }
+        metaDone = true
+    }
+    // Authoritative size from the player itself, used to refine the matrix (for example
+    // non-square pixels) once decoding is under way.
     var frameW by remember(clip.id) { mutableIntStateOf(0) }
     var frameH by remember(clip.id) { mutableIntStateOf(0) }
     var frameRatio by remember(clip.id) { mutableFloatStateOf(1f) }
-    // Shutter. Gating the TextureView to fully transparent until the cover matrix is set AND
-    // the first frame has been rendered means a raw frame is never drawn: the poster underneath
-    // stays on screen until the video is ready.
-    var firstFrame by remember(clip.id) { mutableStateOf(false) }
-    // Whether the TextureView has been handed to the player as its display surface. It is handed
-    // over only AFTER the clip's size is known and the cover matrix is already on the view:
-    // Media3 decodes into a placeholder surface until then, so no frame can reach the
-    // TextureView before the scaling is right. Attaching early was the stretch - the renderer
-    // releases the very first frame before it reports the size, so that frame always landed on
-    // an identity transform and filled the whole screen.
-    var surfaceAttached by remember(clip.id) { mutableStateOf(false) }
     val boxWNow by rememberUpdatedState(boxW)
     val boxHNow by rememberUpdatedState(boxH)
     val turnsNow by rememberUpdatedState(quarterTurns)
@@ -923,16 +928,6 @@ private fun VideoPage(
             }
         }
     }
-    // [force] attaches even without a known size: only the fallback timer uses it, for codecs
-    // that cannot decode into a placeholder surface and so never report a size on their own.
-    val attachSurface: (Boolean) -> Unit = remember(textureView, exo) {
-        { force ->
-            if (!surfaceAttached && (force || (frameW > 0 && frameH > 0 && boxWNow > 0 && boxHNow > 0))) {
-                surfaceAttached = true
-                runCatching { exo.setVideoTextureView(textureView) }
-            }
-        }
-    }
     DisposableEffect(exo, clip.id) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -944,15 +939,10 @@ private fun VideoPage(
                     frameW = videoSize.width
                     frameH = videoSize.height
                     frameRatio = ratio
-                    // Apply the cover matrix right here, before the surface is attached and
-                    // before the next frame can be drawn.
+                    // Correct the matrix the instant the player reports its own size.
                     applyTransform(videoSize.width, videoSize.height, ratio)
                     sizeNow(clip.id, videoSize.width, videoSize.height)
-                    attachSurface(false)
                 }
-            }
-            override fun onRenderedFirstFrame() {
-                if (surfaceAttached) firstFrame = true
             }
             override fun onPlayerError(error: PlaybackException) {
                 errorNow(clip.id)
@@ -971,20 +961,22 @@ private fun VideoPage(
     LaunchedEffect(exo, loopMode) {
         exo.repeatMode = if (loopMode == LoopMode.ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
-    // Re-fit the video when the box or the rotation changes (the size callback above already
-    // applied it for the current clip), and attach the surface once both the clip size and the
-    // measured box are known.
-    LaunchedEffect(frameW, frameH, frameRatio, boxW, boxH, quarterTurns, textureView) {
-        applyTransform(frameW, frameH, frameRatio)
-        attachSurface(false)
-    }
-    // Fallback: codecs that cannot decode into ExoPlayer's placeholder surface (tunneling,
-    // secure without a secure placeholder, devices with the setOutputSurface workaround) never
-    // report a size before a surface exists. Attach after a short wait; the alpha shutter below
-    // still hides the view until the first frame arrives.
-    LaunchedEffect(exo, clip.id) {
-        delay(1500)
-        attachSurface(true)
+    // Fit the video whenever the box, rotation or size changes. The first time the clip size and
+    // the measured box are both known, the scaling goes on the TextureView FIRST and only then
+    // is the surface attached and the player prepared, so the very first frame is already right.
+    // If the header could not be read, the player still starts and the authoritatively reported
+    // size corrects the matrix as soon as it arrives.
+    LaunchedEffect(frameW, frameH, frameRatio, metaW, metaH, metaDone, boxW, boxH, quarterTurns, textureView) {
+        if (frameW > 0 && frameH > 0) {
+            applyTransform(frameW, frameH, frameRatio)
+        } else if (metaW > 0 && metaH > 0) {
+            applyTransform(metaW, metaH, 1f)
+        }
+        if (!started && boxW > 0 && boxH > 0 && (metaW > 0 || metaDone)) {
+            started = true
+            runCatching { exo.setVideoTextureView(textureView) }
+            runCatching { exo.prepare() }
+        }
     }
     Box(
         modifier = Modifier
@@ -1021,9 +1013,6 @@ private fun VideoPage(
                 modifier = (if (turned) Modifier.requiredWidth(maxHeight).requiredHeight(maxWidth) else Modifier.fillMaxSize())
                     .graphicsLayer {
                         rotationZ = 90f * quarterTurns
-                        // Shutter read in the draw phase: hidden (poster shows) until the clip
-                        // size has arrived and the first frame is ready with the cover matrix set.
-                        alpha = if (firstFrame && frameW > 0 && frameH > 0) 1f else 0f
                     }
             )
         }
@@ -1189,5 +1178,27 @@ private fun ScrubBar(
             drawCircle(color = Color(0xFFF3EDE4), radius = kr * 0.86f, center = Offset(x, cy))
         }
         Text(text = durText, maxLines = 1, softWrap = false, textAlign = TextAlign.End, style = labelStyle)
+    }
+}
+
+/**
+ * The clip's display size (width, height in the orientation it should be shown) read from the
+ * file header. Used to put the cover-crop matrix on the video view before playback starts.
+ */
+private fun videoDisplaySize(context: Context, uri: Uri): Pair<Int, Int>? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+        val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+        val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        if (w > 0 && h > 0) {
+            val deg = ((rot % 360) + 360) % 360
+            if (deg == 90 || deg == 270) Pair(h, w) else Pair(w, h)
+        } else null
+    } catch (_: Exception) {
+        null
+    } finally {
+        runCatching { retriever.release() }
     }
 }
