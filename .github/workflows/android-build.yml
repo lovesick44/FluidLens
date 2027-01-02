@@ -55,7 +55,7 @@ jobs:
             app/build/outputs/apk/dev/app-dev.apk
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/dev'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -66,7 +66,36 @@ jobs:
           name: fluidlens-release-apks
           path: apks
 
+      # Every push to `dev` refreshes one rolling pre-release ("Dev build") that carries ONLY
+      # dev-FluidLens.apk. It is marked as a pre-release so the stable release stays "Latest",
+      # nothing is merged to main, and no version tag is created. Obtainium (with pre-releases
+      # enabled) or a direct download from the Releases page picks up each dev build.
+      - name: Publish rolling dev pre-release
+        if: github.ref == 'refs/heads/dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          DEV="$(find apks -name 'app-dev.apk' -print -quit)"
+          if [ -z "$DEV" ]; then
+            echo "::error::Expected app-dev.apk in the build artifact"
+            find apks -type f || true
+            exit 1
+          fi
+          cp "$DEV" dev-FluidLens.apk
+          TAG="dev-build"
+          NOTES="Automatic development build from the `dev` branch (commit ${SHA}). Install alongside the stable app; it updates itself in place."
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --prerelease --title "Fluid Lens Dev build" --target "$SHA" --notes "$NOTES"
+          else
+            gh release edit "$TAG" --prerelease --title "Fluid Lens Dev build" --target "$SHA" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" dev-FluidLens.apk --clobber
+
       - name: Publish release APKs
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
