@@ -14,9 +14,9 @@ import coil.fetch.FetchResult
 import coil.fetch.Fetcher
 import coil.key.Keyer
 import coil.request.Options
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 
 /**
@@ -38,12 +38,7 @@ data class MediaThumb(val uri: Uri, val px: Int, val video: Boolean) {
 class ThumbFetcher(private val context: Context, private val req: MediaThumb) : Fetcher {
 
     override suspend fun fetch(): FetchResult? = withContext(Dispatchers.IO) {
-        // Video posters are much heavier to produce than photo thumbnails. When the Videos tab
-        // opens, a whole screenful of them is requested at once; letting them all run in parallel
-        // hogged the CPU long enough to stall the bottom dock's slide animation. Only two video
-        // posters are generated at a time, so the rest of the device stays responsive while they
-        // fill in one after another. Photos are not limited.
-        val bitmap = if (req.video) videoGate.withPermit { systemThumb() ?: fallback() } else systemThumb() ?: fallback()
+        val bitmap = if (req.video) videoPoster() else systemThumb() ?: fallback()
         bitmap?.let {
             DrawableResult(
                 drawable = BitmapDrawable(context.resources, it),
@@ -52,6 +47,16 @@ class ThumbFetcher(private val context: Context, private val req: MediaThumb) : 
             )
         }
     }
+
+    /**
+     * Video posters are produced one at a time, on a single dedicated lane shared with
+     * [VideoPosterPrefetcher]. Extracting a frame from a clip is far heavier than a photo
+     * thumbnail - it wakes a video decoder and encodes a bitmap - so a screenful of them running
+     * together right as the Videos tab opens starved the interface and made the dock animation
+     * stutter. Photo thumbnails are cheap and stay on the normal pool.
+     */
+    private suspend fun videoPoster(): Bitmap? =
+        withContext(VIDEO_POSTER_LANE) { systemThumb() ?: fallback() }
 
     private fun systemThumb(): Bitmap? = runCatching {
         context.contentResolver.loadThumbnail(req.uri, Size(req.px, req.px), null)
@@ -97,9 +102,10 @@ class ThumbFetcher(private val context: Context, private val req: MediaThumb) : 
             ThumbFetcher(options.context, data)
     }
 
-    private companion object {
-        /** At most two video posters are generated at the same time. */
-        val videoGate = Semaphore(2)
+    companion object {
+        /** The single lane every video poster is generated on, app-wide. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val VIDEO_POSTER_LANE: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
     }
 }
 

@@ -52,6 +52,7 @@ import com.lovesick44.fluidlens.data.Prefs
 import com.lovesick44.fluidlens.data.ToneSampling
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.TrashStore
+import com.lovesick44.fluidlens.data.VideoPosterPrefetcher
 import com.lovesick44.fluidlens.data.runTransferOp
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.theme.DefaultGlassSpec
@@ -284,6 +285,17 @@ private fun AppScaffold(
     // Remember the tab you leave (only while the setting is on).
     LaunchedEffect(tab) {
         if (Prefs.rememberTab) Prefs.setLastTab(context, tab.name)
+    }
+    // Warm the video posters in the background while another tab is showing: after the library
+    // has settled, one clip at a time, with a short pause between clips. The Videos tab then opens
+    // with its posters already cached and does no heavy thumbnail work while the dock animates.
+    // Cancelled and restarted whenever the clip list or the visible tab changes, so nothing is
+    // generated while Videos itself is on screen (the grid's own requests cover that case, through
+    // the same single lane).
+    LaunchedEffect(videos, tab) {
+        if (tab == DockTab.VIDEOS || videos.isEmpty()) return@LaunchedEffect
+        delay(1500)
+        VideoPosterPrefetcher.warm(context, videos)
     }
     var opened by remember { mutableStateOf<GalleryPhoto?>(null) }
     // True while the next open of the detail viewer should start in slideshow mode (Moments play).
