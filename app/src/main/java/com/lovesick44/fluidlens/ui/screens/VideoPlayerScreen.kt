@@ -300,6 +300,8 @@ private fun VideoPlayerContent(
         playError = false
         positionMs = 0L
         durationMs = current.durationSec * 1000L
+        // For the info sheet only: the page's own cover matrix keeps its last decoder size
+        // until the new clip reports its own, so the video never draws stretched.
         videoW = 0
         videoH = 0
         sheetOpen = false
@@ -526,8 +528,6 @@ private fun VideoPlayerContent(
                     panX = panX,
                     panY = panY,
                     quarterTurns = quarterTurns,
-                    videoW = videoW,
-                    videoH = videoH,
                     boxW = boxW,
                     boxH = boxH,
                     placeholder = avg,
@@ -832,8 +832,6 @@ private fun VideoPage(
     panX: Float,
     panY: Float,
     quarterTurns: Int,
-    videoW: Int,
-    videoH: Int,
     boxW: Int,
     boxH: Int,
     placeholder: Color,
@@ -881,6 +879,36 @@ private fun VideoPage(
     // scaled to cover the screen edge to edge and transformed by the pinch zoom. A plain
     // SurfaceView cannot be scaled or centre-cropped reliably.
     val textureView = remember(context) { TextureView(context) }
+    // Decoder size, kept per page and NOT cleared when the parent moves to the next clip. The
+    // TextureView fills the whole screen, and a TextureView without a transform STRETCHES the
+    // decoder buffer to fill the view - so the cover-crop matrix must be in place the moment
+    // the first frame can arrive. It is applied straight from onVideoSizeChanged (the player
+    // reports the size before it outputs frames) and again whenever the box or rotation changes,
+    // and it is never replaced by an identity matrix in between. That was the "video stretches
+    // for a second while swiping" glitch: the parent reset its size to 0 on every clip change,
+    // which re-ran this effect with an identity matrix.
+    var frameW by remember(clip.id) { mutableIntStateOf(0) }
+    var frameH by remember(clip.id) { mutableIntStateOf(0) }
+    val boxWNow by rememberUpdatedState(boxW)
+    val boxHNow by rememberUpdatedState(boxH)
+    val turnsNow by rememberUpdatedState(quarterTurns)
+    val applyTransform: (Int, Int) -> Unit = remember(textureView) {
+        { w, h ->
+            val bw = boxWNow
+            val bh = boxHNow
+            if (w > 0 && h > 0 && bw > 0 && bh > 0) {
+                // Cover the whole screen: keep the aspect ratio, scale to fill and centre-crop.
+                // A quarter turn swaps the view's width and height (its layout box is rotated).
+                val m = Matrix()
+                val turned = turnsNow % 2 == 1
+                val tw = if (turned) bh else bw
+                val th = if (turned) bw else bh
+                val cover = max(tw.toFloat() / w, th.toFloat() / h)
+                m.setScale(w * cover / tw, h * cover / th, tw / 2f, th / 2f)
+                textureView.setTransform(m)
+            }
+        }
+    }
     DisposableEffect(exo, clip.id) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -888,6 +916,10 @@ private fun VideoPage(
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
+                    frameW = videoSize.width
+                    frameH = videoSize.height
+                    // Apply the cover matrix right here, before the next frame is drawn.
+                    applyTransform(videoSize.width, videoSize.height)
                     sizeNow(clip.id, videoSize.width, videoSize.height)
                 }
             }
@@ -909,20 +941,10 @@ private fun VideoPage(
     LaunchedEffect(exo, loopMode) {
         exo.repeatMode = if (loopMode == LoopMode.ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
-    // Cover the whole screen: the video keeps its aspect ratio, is scaled to fill the view and
-    // is centred, cropping the excess instead of letterboxing it with black bars. A quarter turn
-    // swaps the view's width and height (the layout box is rotated 90 degrees), so the matrix
-    // works on the swapped size.
-    LaunchedEffect(videoW, videoH, boxW, boxH, quarterTurns, textureView) {
-        val m = Matrix()
-        val turned = quarterTurns % 2 == 1
-        val tw = if (turned) boxH else boxW
-        val th = if (turned) boxW else boxH
-        if (videoW > 0 && videoH > 0 && tw > 0 && th > 0) {
-            val cover = max(tw.toFloat() / videoW, th.toFloat() / videoH)
-            m.setScale(videoW * cover / tw, videoH * cover / th, tw / 2f, th / 2f)
-        }
-        textureView.setTransform(m)
+    // Re-fit the video when the box or the rotation changes (the size callback above already
+    // applied it for the current clip).
+    LaunchedEffect(frameW, frameH, boxW, boxH, quarterTurns, textureView) {
+        applyTransform(frameW, frameH)
     }
     Box(
         modifier = Modifier
@@ -930,6 +952,18 @@ private fun VideoPage(
             .then(gestureModifier),
         contentAlignment = Alignment.Center
     ) {
+        // Poster UNDERNEATH the video. It is the same 720px thumbnail the page showed while it
+        // was a quiet neighbour (so it is already in memory): it stays visible while the new
+        // decoder prepares its first frame, and the instant this page turns back into a
+        // neighbour the live video is swapped for the very same picture. No placeholder colour
+        // flash, no black frame - that was the "blink" while swiping from clip to clip.
+        VideoPoster(
+            video = clip,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            placeholder = placeholder,
+            thumbPx = 720
+        )
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
