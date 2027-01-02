@@ -17,8 +17,8 @@ android {
     }
 
     signingConfigs {
-        // Fixed key committed in the repo so every CI build shares one signature and Obtainium
-        // can update the app in place. Debug builds only.
+        // Fixed key committed in the repo so every CI build shares one signature and
+        // Obtainium can update the app in place. Debug builds only.
         create("fluidlens") {
             storeFile = file("fluidlens-signing.jks")
             storePassword = "fluidlens"
@@ -53,6 +53,15 @@ android {
             initWith(getByName("release"))
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
+        }
+        // Z build: the experimental "z" branch APK (rebuild of main with the z.ai fixes).
+        // Same optimised release-style build, own application id ".z" and "-z" version suffix,
+        // so it installs alongside BOTH the stable app and the dev build and updates itself
+        // in place from the rolling "Z build" pre-release.
+        create("z") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".z"
+            versionNameSuffix = "-z"
         }
     }
     compileOptions {

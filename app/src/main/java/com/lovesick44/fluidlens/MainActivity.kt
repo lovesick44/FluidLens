@@ -61,6 +61,7 @@ import com.lovesick44.fluidlens.theme.LightFluidColors
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.DockTab
+import com.lovesick44.fluidlens.ui.glass.TrackSystemBars
 import com.lovesick44.fluidlens.ui.glass.DropletDock
 import com.lovesick44.fluidlens.ui.glass.dialed
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
@@ -149,6 +150,10 @@ private fun AppScaffold(
     val colors = LocalFluidColors.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    // Remember the phone's real status / navigation bar heights once, so the full-screen viewers
+    // can keep their chrome below the bars even when the system forgets to re-send the insets
+    // after an immersive hide (see viewerTopChromePadding in ui/glass/TopBar.kt).
+    TrackSystemBars()
     // ---- Real gallery access: MediaStore permissions + partial (user-selected) access ----
     var imagesAccess by remember { mutableStateOf(GalleryRepository.hasImagesAccess(context)) }
     var videosAccess by remember { mutableStateOf(GalleryRepository.hasVideosAccess(context)) }
