@@ -42,11 +42,14 @@ data class GalleryPhoto(
     val width: Int,
     val height: Int,
     val path: String = "",
-    val fileName: String = ""
+    val fileName: String = "",
+    /** True for an .svg vector file listed from the Files collection (not the Images collection). */
+    val svg: Boolean = false
 ) {
     val monthKey: String get() = "%04d-%02d".format(date.year, date.monthValue)
     val monthLabel: String get() = date.month.name.lowercase().replaceFirstChar { it.uppercase() } + " " + date.year
     val key: String get() = uri.toString()
+    val isSvg: Boolean get() = svg || fileName.endsWith(".svg", ignoreCase = true)
     val sizeLabel: String get() = if (width > 0 && height > 0) width.toString() + " x " + height + " px" else "Photo"
 }
 
@@ -240,9 +243,17 @@ object GalleryRepository {
     private fun granted(context: Context, permission: String): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
-    /** Photos newest first. Returns an empty list when access is missing or the query fails. */
+    /**
+     * Photos newest first. Returns an empty list when access is missing or the query fails.
+     *
+     * Images come from the Images collection. SVG files are vector drawings Android does not
+     * list as photos and has no built-in decoder for, so when "All files access" is granted the
+     * Files collection is also searched for .svg names / image/svg+xml entries and those rows are
+     * merged into the same list (same albums, dates, search, moments and trash as any photo).
+     */
     suspend fun loadPhotos(context: Context): List<GalleryPhoto> = withContext(Dispatchers.IO) {
-        val out = ArrayList<GalleryPhoto>()
+        val found = ArrayList<Pair<Long, GalleryPhoto>>()
+        val seenPaths = HashSet<String>()
         val projection = arrayOf(
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DISPLAY_NAME,
@@ -270,21 +281,84 @@ object GalleryRepository {
                 while (c.moveToNext()) {
                     val id = c.getLong(idCol)
                     val rawName = c.getString(nameCol) ?: ""
-                    out += GalleryPhoto(
+                    val path = if (pathCol >= 0) c.getString(pathCol) ?: "" else ""
+                    val added = c.getLong(dateCol)
+                    found += added to GalleryPhoto(
                         id = id,
                         uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id),
                         title = cleanTitle(rawName),
-                        date = dateOf(c.getLong(dateCol)),
+                        date = dateOf(added),
                         album = c.getString(bucketCol) ?: "Gallery",
                         width = c.getInt(wCol),
                         height = c.getInt(hCol),
-                        path = if (pathCol >= 0) c.getString(pathCol) ?: "" else "",
+                        path = path,
                         fileName = rawName
                     )
+                    if (path.isNotEmpty()) seenPaths += path
                 }
             }
         }.onFailure { Log.w(TAG, "Photo query failed", it) }
-        out
+
+        if (GalleryOps.hasAllFilesAccess()) {
+            runCatching {
+                val filesUri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+                val svgProjection = arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.DATA,
+                    MediaStore.MediaColumns.DATE_ADDED,
+                    MediaStore.MediaColumns.MIME_TYPE
+                )
+                val selection = "(" + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? OR lower(" +
+                    MediaStore.MediaColumns.MIME_TYPE + ") = ?) AND " +
+                    MediaStore.MediaColumns.IS_PENDING + " = 0 AND " +
+                    MediaStore.MediaColumns.IS_TRASHED + " = 0"
+                context.contentResolver.query(
+                    filesUri,
+                    svgProjection,
+                    selection,
+                    arrayOf("%.svg", "image/svg+xml"),
+                    MediaStore.MediaColumns.DATE_ADDED + " DESC"
+                )?.use { c ->
+                    val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                    val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                    val dateCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+                    val pathCol = c.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    val mimeCol = c.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
+                    while (c.moveToNext()) {
+                        val rawName = c.getString(nameCol) ?: ""
+                        val mime = if (mimeCol >= 0) c.getString(mimeCol) ?: "" else ""
+                        val byName = rawName.endsWith(".svg", ignoreCase = true)
+                        if (!byName && !mime.equals("image/svg+xml", ignoreCase = true)) continue
+                        val path = if (pathCol >= 0) c.getString(pathCol) ?: "" else ""
+                        // A file the Images collection already returned (some ROMs index SVG as an
+                        // image) must not appear twice.
+                        if (path.isNotEmpty() && path in seenPaths) continue
+                        val id = c.getLong(idCol)
+                        val added = c.getLong(dateCol)
+                        val folder = path.substringBeforeLast('/', "").substringAfterLast('/')
+                        found += added to GalleryPhoto(
+                            id = id,
+                            uri = ContentUris.withAppendedId(filesUri, id),
+                            title = cleanTitle(rawName),
+                            date = dateOf(added),
+                            album = folder.ifEmpty { "Gallery" },
+                            width = 0,
+                            height = 0,
+                            path = path,
+                            fileName = rawName,
+                            svg = true
+                        )
+                        if (path.isNotEmpty()) seenPaths += path
+                    }
+                }
+            }.onFailure { Log.w(TAG, "SVG query failed", it) }
+        }
+
+        // One newest-first order across both collections; the stable sort keeps the query order
+        // for photos added in the same second.
+        found.sortByDescending { it.first }
+        found.map { it.second }
     }
 
     /** Videos newest first. Returns an empty list when access is missing or the query fails. */

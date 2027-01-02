@@ -86,6 +86,12 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-video:2.7.0")
+    // Animated GIF decoding for the photo viewer (a GIF plays instead of showing one still).
+    implementation("io.coil-kt:coil-gif:2.7.0")
+    // SVG: Coil's decoder samples palette tones for .svg files; AndroidSVG renders the picture
+    // itself in ThumbFetcher (tiles, covers and the full-size viewer).
+    implementation("io.coil-kt:coil-svg:2.7.0")
+    implementation("com.caverock:androidsvg-aar:1.4")
     // Media3 ExoPlayer: hardware-accelerated video playback with decoder fallback, the same
     // engine the MIT gallery-android uses for its viewer.
     implementation("androidx.media3:media3-exoplayer:1.5.1")

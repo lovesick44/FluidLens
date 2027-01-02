@@ -201,7 +201,8 @@ private fun AppScaffold(
     var trashOpen by remember { mutableStateOf(false) }
     var allFilesPromptDone by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(access, imagesAccess, videosAccess, refreshTick) {
+    // allFilesGranted is a key too: granting it makes the SVG files appear in Pics.
+    LaunchedEffect(access, imagesAccess, videosAccess, allFilesGranted, refreshTick) {
         if (access) {
             if (imagesAccess) photos = GalleryRepository.loadPhotos(context)
             if (videosAccess) videos = GalleryRepository.loadVideos(context)

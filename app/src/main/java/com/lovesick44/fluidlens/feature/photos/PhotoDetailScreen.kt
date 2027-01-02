@@ -722,7 +722,8 @@ private fun PhotoViewerContent(
                 contentDescription = null,
                 modifier = it.squircle(16.dp),
                 placeholder = tone.average,
-                thumbPx = 512
+                thumbPx = 512,
+                svg = current.isSvg
             )
         }
     }
@@ -766,7 +767,8 @@ private fun PhotoPage(
                 title = null,
                 average = average,
                 quarterTurns = 0,
-                fullKey = fullKey
+                fullKey = fullKey,
+                svg = photo.isSvg
             )
         }
         return
@@ -783,6 +785,7 @@ private fun PhotoPage(
             average = average,
             quarterTurns = quarterTurns,
             fullKey = fullKey,
+            svg = photo.isSvg,
             modifier = Modifier.graphicsLayer {
                 val z = zoom()
                 val pv = pourValue()
@@ -808,6 +811,7 @@ private fun PhotoFrame(
     average: Color,
     quarterTurns: Int,
     fullKey: String,
+    svg: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -828,7 +832,8 @@ private fun PhotoFrame(
                 contentScale = ContentScale.Fit,
                 placeholder = average,
                 thumbPx = null,
-                memoryKey = fullKey
+                memoryKey = fullKey,
+                svg = svg
             )
         }
     }

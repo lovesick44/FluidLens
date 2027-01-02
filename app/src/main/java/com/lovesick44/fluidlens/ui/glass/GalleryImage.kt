@@ -25,6 +25,9 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 /** Edge in pixels of the small system thumbnails used by grids, rows and strips. */
 const val TILE_THUMB_PX: Int = 256
 
+/** Longest edge in pixels an SVG is rasterised to for the full-size viewer. */
+const val SVG_FULL_PX: Int = 2048
+
 /**
  * A real photo loaded through Coil from a MediaStore content URI. By default it asks Android's
  * thumbnail service for a small bitmap ([TILE_THUMB_PX] px) through [MediaThumb], which is what
@@ -32,6 +35,10 @@ const val TILE_THUMB_PX: Int = 256
  * the photo itself at up to 3072 px for zooming. The placeholder colour is the photo's palette
  * average, so a tile is tinted by its own picture even before the bitmap arrives. A file that
  * cannot be decoded shows a small cross badge instead of an empty tile.
+ *
+ * GIFs animate in the full-size viewer (the coil-gif decoder is registered app-wide); tiles show
+ * the first frame. [svg] marks a vector file: it is rendered by [MediaThumb]'s SVG path at both
+ * tile and viewer size, because ImageDecoder cannot draw SVG.
  */
 @Composable
 fun GalleryImage(
@@ -43,18 +50,24 @@ fun GalleryImage(
     /** Thumbnail edge in px, or null to load the full-size photo (the zoomable viewer). */
     thumbPx: Int? = TILE_THUMB_PX,
     /** Optional explicit memory-cache key for full-size loads. */
-    memoryKey: String? = null
+    memoryKey: String? = null,
+    /** True for an .svg file: render it as a vector instead of passing the raw URI to Coil. */
+    svg: Boolean = false
 ) {
     val context = LocalContext.current
-    var failed by remember(model, thumbPx, memoryKey) { mutableStateOf(false) }
-    val request = remember(model, context, thumbPx, memoryKey) {
+    var failed by remember(model, thumbPx, memoryKey, svg) { mutableStateOf(false) }
+    val request = remember(model, context, thumbPx, memoryKey, svg) {
         ImageRequest.Builder(context)
             .data(
-                if (thumbPx != null && model is Uri) MediaThumb(model, thumbPx, video = false)
-                else model
+                when {
+                    model !is Uri -> model
+                    svg -> MediaThumb(model, thumbPx ?: SVG_FULL_PX, video = false, svg = true)
+                    thumbPx != null -> MediaThumb(model, thumbPx, video = false)
+                    else -> model
+                }
             )
             .apply {
-                if (thumbPx == null) size(3072)
+                if (thumbPx == null && !(model is Uri && svg)) size(3072)
                 if (memoryKey != null) memoryCacheKey(memoryKey)
             }
             .crossfade(false)

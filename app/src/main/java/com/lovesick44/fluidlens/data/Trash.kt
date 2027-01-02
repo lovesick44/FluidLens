@@ -232,7 +232,11 @@ object TrashStore {
             // Restored means the copy reached the destination, even in the rare fallback where
             // the trash copy itself could not be removed.
             if (moveFile(src, target) == MoveOutcome.FAILED) return false
-            val mime = if (t.isVideo) "video/*" else "image/*"
+            val mime = when {
+                t.isVideo -> "video/*"
+                t.name.endsWith(".svg", ignoreCase = true) -> "image/svg+xml"
+                else -> "image/*"
+            }
             runCatching {
                 MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mime), null)
             }
