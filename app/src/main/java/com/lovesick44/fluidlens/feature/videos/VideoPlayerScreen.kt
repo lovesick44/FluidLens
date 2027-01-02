@@ -371,11 +371,14 @@ private class VideoSession(context: Context, private val clip: GalleryVideo) {
     /**
      * Hand the subtitle tracks (and the selected one) to [onSpu]. Called on every track or
      * state change; only reports when something actually changed, so the chips never flicker.
+     * [force] reports the current state even when it was already reported, which is what a page
+     * does when it takes over as the settled page: the screen starts every clip with empty chip
+     * state, while this player learned its tracks earlier, when the page was still a neighbour.
      */
-    fun reportSubtitles(onSpu: (List<SubtitleChoice>, Int) -> Unit) {
+    fun reportSubtitles(force: Boolean = false, onSpu: (List<SubtitleChoice>, Int) -> Unit) {
         val choices = subtitleChoices()
         val selected = selectedSubtitle()
-        if (choices == reportedChoices && selected == reportedSelected) return
+        if (!force && choices == reportedChoices && selected == reportedSelected) return
         reportedChoices = choices
         reportedSelected = selected
         onSpu(choices, selected)
@@ -466,10 +469,11 @@ private class VideoSession(context: Context, private val clip: GalleryVideo) {
  * moving page mid-slide and rapid swipes always land) and the clip on screen plays through
  * ExoPlayer, which uses the phone's own hardware decoders for the common gallery formats (MP4,
  * MKV, WebM and the rest of what the phone can play), reads embedded subtitles and same-name
- * sidecar files (.srt / .vtt / .ass / .ssa), and keeps the picture unstretched: the active page
- * draws its clip through Media3's own Compose player view (ContentFrame), sized to the picture's
- * own shape in every aspect mode and in the floating PiP window, while subtitles are drawn over
- * it in Compose; the neighbouring pages show their poster frame.
+ * sidecar files (.srt / .vtt / .ass / .ssa), and keeps the picture unstretched: every page of
+ * the carousel draws its own clip through Media3's own Compose player view (ContentFrame),
+ * sized to the picture's own shape in every aspect mode and in the floating PiP window, while
+ * subtitles are drawn over it in Compose. The page the pager has settled on plays; its
+ * neighbours stay prepared and paused on their own picture.
  *
  * Layout is the same as before: pin / title / Esc on top, the right rail with rotate, tune,
  * prev / -10s / play-pause / +10s / next, loop and lock, trash at the bottom and the full-width
@@ -571,9 +575,10 @@ private fun VideoPlayerContent(
         mutableStateOf(LoopMode.entries.getOrElse(initialLoop) { LoopMode.OFF })
     }
     var autoNext by remember { mutableStateOf(initialAutoNext) }
-    // The ExoPlayer session of the clip on screen (the settled page, see safeIndex above). Each
-    // active page owns its own session and releases it when it scrolls away; this reference
-    // lets seek / pause / speed / subtitles / polling talk to the current clip.
+    // The ExoPlayer session of the clip on screen (the settled page, see safeIndex above). Every
+    // page of the carousel owns a session (its neighbours stay paused on their own picture);
+    // this reference is the settled page's one and lets seek / pause / speed / subtitles /
+    // polling talk to the clip on screen.
     var player by remember { mutableStateOf<VideoSession?>(null) }
     var videoW by remember(safeIndex) { mutableIntStateOf(0) }
     var videoH by remember(safeIndex) { mutableIntStateOf(0) }
@@ -1167,13 +1172,14 @@ private fun VideoPlayerContent(
             .fillMaxSize()
             .background(colors.videoBackdrop)
     ) {
-        // The carousel: one Compose pager page per clip. Only the page the pager has settled on
-        // (pager.settledPage) holds an ExoPlayer session and counts as active; the neighbours
-        // one page away sit ready with their poster frame. During a drag, fling or next / prev
-        // slide the outgoing page keeps its live session and slides out with its video still
-        // playing, while the incoming page slides in as a poster neighbour; ownership moves
-        // only when the pager has come to rest, when the old page is fully off screen. So a
-        // swipe never creates, releases or swaps anything while both pages share the screen.
+        // The carousel: one Compose pager page per clip, and every page one page away from the
+        // viewport is already composed with its own prepared ExoPlayer session showing its own
+        // picture. The page the pager has settled on (pager.settledPage) is the one that plays
+        // and owns the controls; the neighbours stay paused on their own picture. A drag, fling
+        // or next / prev slide therefore only moves pages and, when the pager comes to rest,
+        // pauses the old page and starts the new one: no page ever changes what it draws (no
+        // poster replacing a live picture, no session built or surface attached at the handover).
+        // The structure is the one the MIT-licensed Literal Gallery uses (256x/gallery).
         HorizontalPager(
             state = pager,
             modifier = Modifier
@@ -1608,37 +1614,48 @@ private val VideoAspect.contentScale: ContentScale
     }
 
 /**
- * One page of the video carousel, built the way the MIT-licensed Echoes Gallery
- * (Lwb89dev/eikon-gallery, VideoPage.kt) builds its video pages (see THIRD_PARTY_NOTICES.md):
- *  - inactive pages show the clip's 720px poster frame, scaled into the same frame shape the
- *    live page uses for the current aspect mode, so the neighbour already looks like the clip
- *    will;
- *  - the active page holds an ExoPlayer session for the clip and hands it to Media3's own
- *    Compose player view ([ContentFrame], same library family as ExoPlayer itself), which
- *    attaches the player surface to the player, sizes the picture to the clip's real shape
- *    with the aspect mode's [ContentScale] and keeps a poster shutter over it until the first
- *    frame has been drawn; the session and the player view are released with the page when
- *    the pager settles on another page or the player closes.
+ * Stores where [s] has got to in [clip], so the next session for the clip resumes there.
+ */
+private fun saveResume(context: Context, s: VideoSession, clip: GalleryVideo) {
+    val t = s.timeMs()
+    val len = s.lengthMs()
+    if (t > 0L) Prefs.setResumePosition(context, clip.uri.toString(), t, len)
+}
+
+/**
+ * One page of the video carousel: one clip, one ExoPlayer session, one Media3 player view.
  *
- * "Active" is the page the pager has settled on (PagerState.settledPage), not the page
- * closest to the middle of a drag. While a swipe, fling or next / prev slide is running the
- * outgoing page keeps its live session and slides out with its video still playing, and the
- * incoming page slides in as a poster neighbour; ownership moves only when the pager has come
- * to rest, when the old page is fully off screen and its session is released, and the new
- * page builds its session and starts with the same cached poster as its shutter. The parent
- * screen ties its current clip to the same settled page, so the controls always describe the
- * clip whose player is live.
+ * The page structure follows the MIT-licensed Literal Gallery (256x/gallery,
+ * ui/viewer/VideoPage.kt, see THIRD_PARTY_NOTICES.md), with the poster shutter of the
+ * MIT-licensed Echoes Gallery (Lwb89dev/eikon-gallery, VideoPage.kt):
+ *  - every page inside the pager's neighbour window (one page either side of the viewport)
+ *    builds its own [VideoSession] and hands it to Media3's [ContentFrame] with a texture
+ *    surface and the aspect mode's [ContentScale] for the whole time the page is composed;
+ *    the session and the player view live and die with the page, never with the handover;
+ *  - the page the pager has settled on ([active]) is the one that plays, takes the gesture
+ *    handler, the zoom / pan window and the subtitle line, and hands its session to the
+ *    screen's controls and progress poll;
+ *  - a neighbour page stays prepared and paused on its own picture (ExoPlayer renders the
+ *    first frame - or the saved resume frame - while paused), drawn through the same frame
+ *    shape, stage rotation and player view as the settled page;
+ *  - [ContentFrame]'s shutter is the clip's 720px poster ([VideoPoster]), which only shows
+ *    while the session has not drawn a frame yet: while the player is still preparing when a
+ *    page first appears, or when the clip cannot be opened at all.
  *
- * [VideoPoster] draws a poster whose thumbnail is already in Coil's memory cache in the very
- * first frame it is composed - the live page's shutter and the neighbour's poster ask for the
- * same 720px thumbnail - so the new page shows its poster from its very first frame while its
- * player starts, with no empty frame or placeholder colour flash.
+ * The logical consequence: when the pager settles on another clip, nothing about what any page
+ * draws changes. The outgoing page simply pauses on the last frame it showed and slides out;
+ * the incoming page, which already showed its own picture while it was the neighbour, simply
+ * starts playing. No poster replaces a live video, no player is built on landing, no surface
+ * is attached or detached at the handover - so there is no gap, and no frame of another clip
+ * can appear on either page. Only playback and the controls move.
  *
- * Scaling: the picture is never stretched. Fill / 16:9 / 4:3 cover their frame edge to edge and
- * are cut off evenly at the sides, Fit shows the whole picture against the dark backdrop (or its
- * 16:9 / 4:3 frame), Original draws the picture at the clip's natural pixel size; a rotated
- * stage swaps width and height for an odd quarter turn. Subtitles are drawn over the frame in
- * Compose, outside the picture's own box.
+ * Aspect: the chosen aspect belongs to the player session and is the same for every page, so
+ * neighbours and the settled page share one frame shape ([aspectBox], [VideoAspect.contentScale])
+ * and the picture is never stretched. Fill / 16:9 / 4:3 cover their frame edge to edge and are
+ * cut off evenly, Fit shows the whole picture against the dark backdrop (or inside its 16:9 /
+ * 4:3 frame), Original draws it at the clip's own pixel size once this page's player has
+ * reported it; an odd quarter turn lays the stage out with width and height swapped. Subtitles
+ * are drawn in Compose over the frame of the settled page only.
  *
  * The callbacks are read through rememberUpdatedState so the player listener always calls the
  * latest parent lambdas.
@@ -1665,36 +1682,9 @@ private fun VideoPage(
     onVideoSize: (Long, Int, Int) -> Unit,
     onSpu: (Long, List<SubtitleChoice>, Int) -> Unit
 ) {
-    if (!active) {
-        // Quiet neighbour: the poster frame, in the same frame shape the live page uses, drawn
-        // from Coil's memory cache in the first frame when the bitmap is already there. No
-        // gesture handler here: the pager owns the finger until the page turns live.
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Box(
-                modifier = Modifier.aspectBox(aspect).clipToBounds(),
-                contentAlignment = Alignment.Center
-            ) {
-                VideoPoster(
-                    video = clip,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    placeholder = null,
-                    // Full-screen neighbour preview: the same 720px thumbnail the live page's
-                    // shutter asks for, so both share one memory-cache entry.
-                    thumbPx = 720,
-                    contentScale = aspect.contentScale
-                )
-            }
-        }
-        return
-    }
-    // Everything below lives and dies with the page being the active one: when the pager
-    // settles on another page this one turns back into a neighbour, leaves the composition,
-    // and the session, the player view and the state are released with it - off screen, since
-    // settledPage only moves once the pager is at rest. Becoming active again builds them all
-    // fresh while the page is already showing its cached poster.
     val context = LocalContext.current
     val density = LocalDensity.current
+    val activeNow by rememberUpdatedState(active)
     val readyNow by rememberUpdatedState(onPlayerReady)
     val releaseNow by rememberUpdatedState(onPlayerRelease)
     val pauseNow by rememberUpdatedState(onPauseRequested)
@@ -1703,8 +1693,9 @@ private fun VideoPage(
     val sizeNow by rememberUpdatedState(onVideoSize)
     val spuNow by rememberUpdatedState(onSpu)
 
-    // The clip's ExoPlayer session, owned by this page while it is the active one. Null when the
-    // player cannot be created for the clip.
+    // This page's ExoPlayer session, owned by the page from the moment it is composed until it
+    // leaves the pager's neighbour window or the player closes. Neighbours and the settled page
+    // alike have one; null only when the player cannot be created for the clip.
     val session = remember(clip.uri) { runCatching { VideoSession(context, clip) }.getOrNull() }
 
     // Picture geometry. [picW] x [picH] is the upright on-screen size of the picture in natural
@@ -1714,13 +1705,17 @@ private fun VideoPage(
     var picW by remember(clip.uri) { mutableFloatStateOf(0f) }
     var picH by remember(clip.uri) { mutableFloatStateOf(0f) }
 
-    // The subtitle line(s) the player is currently showing (drawn in Compose over the picture).
+    // The subtitle line(s) this page's player is currently showing.
     val cue = remember(clip.uri) { mutableStateOf("") }
+
+    // True when this page's clip could not be opened or its playback failed.
+    var failed by remember(clip.uri) { mutableStateOf(false) }
 
     DisposableEffect(clip.id) {
         val s = session
         if (s == null) {
-            errorNow(clip.id)
+            failed = true
+            if (activeNow) errorNow(clip.id)
             return@DisposableEffect onDispose {}
         }
         val p = s.player
@@ -1744,7 +1739,8 @@ private fun VideoPage(
                         s.applyWantedRate()
                         s.reportSubtitles { choices, selected -> spuNow(clip.id, choices, selected) }
                     }
-                    Player.STATE_ENDED -> endedNow(clip.id)
+                    // Only the settled page plays, so only it can reach the end.
+                    Player.STATE_ENDED -> if (activeNow) endedNow(clip.id)
                 }
             }
 
@@ -1761,45 +1757,75 @@ private fun VideoPage(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                errorNow(clip.id)
+                failed = true
+                if (activeNow) errorNow(clip.id)
             }
         }
         p.addListener(listener)
-        readyNow(s)
 
         onDispose {
-            // Remember where this clip was left before tearing the player down.
-            val t = s.timeMs()
-            val len = s.lengthMs()
-            if (t > 0L) Prefs.setResumePosition(context, clip.uri.toString(), t, len)
-            releaseNow(s)
+            // Remember where this clip was left before tearing its player down.
+            saveResume(context, s, clip)
             cue.value = ""
             runCatching { p.removeListener(listener) }
             s.release()
         }
     }
 
-    // Hand the clip to the player and start it, resuming where it was left last time (Prefs
-    // stores only meaningful positions). Media3's ContentFrame attaches the player surface to
-    // the player itself, so nothing here has to wait for a view.
+    // Build the clip in this page's player and prepare it at once, whether the page is the
+    // settled one or a neighbour. Media3's ContentFrame attaches the player surface to the
+    // player itself, so nothing here has to wait for a view.
     LaunchedEffect(session) {
         val s = session ?: return@LaunchedEffect
         val startMs = Prefs.resumePosition(context, clip.uri.toString())
         val ok = runCatching { s.start(startMs) }.isSuccess
-        if (!ok) errorNow(clip.id)
+        if (!ok) {
+            failed = true
+            if (activeNow) errorNow(clip.id)
+        }
     }
 
-    // Play / pause follows the parent state.
-    LaunchedEffect(session, playing) {
+    // Playback follows ownership, nothing else: the settled page plays at the chosen speed (or
+    // stays paused when the user paused it; 2x while the hold gesture runs); a neighbour stays
+    // prepared and paused. When the pager settles elsewhere this page pauses and stores where
+    // the clip stopped, so coming back resumes there.
+    LaunchedEffect(session, active, playing, holding2x, speed) {
         val s = session ?: return@LaunchedEffect
-        if (playing) s.play() else s.pause()
+        if (active) {
+            s.setRate(if (holding2x) 2f else speed)
+            if (playing) s.play() else s.pause()
+        } else {
+            s.pause()
+            saveResume(context, s, clip)
+        }
     }
-    // Speed: the tune sheet choice, or 2x while the hold gesture is running.
-    LaunchedEffect(session, speed, holding2x) {
-        session?.setRate(if (holding2x) 2f else speed)
+
+    // The screen's controls (play / pause, seek, speed, progress, PiP shape, subtitle chips,
+    // "Can't play" note) describe the clip of the settled page. They are handed this page's
+    // session only while this page is that page, and the facts the player learned while it was
+    // still a neighbour (picture size, subtitle tracks, a start-up failure) are reported again
+    // the moment the page takes over, because the screen resets its per-clip state on landing.
+    DisposableEffect(session, active) {
+        val s = session
+        if (active && s != null) {
+            readyNow(s)
+            onDispose { releaseNow(s) }
+        } else {
+            onDispose {}
+        }
     }
-    // Audio focus: playback asks for the sound and pauses when another app takes it over.
-    DisposableEffect(clip.id) {
+    LaunchedEffect(active, session) {
+        if (!active) return@LaunchedEffect
+        if (failed) errorNow(clip.id)
+        if (picW > 0f && picH > 0f) sizeNow(clip.id, picW.roundToInt(), picH.roundToInt())
+        session?.reportSubtitles(force = true) { choices, selected -> spuNow(clip.id, choices, selected) }
+    }
+
+    // Audio focus belongs to the page that plays: a neighbour never asks for sound, and the
+    // page hands focus back the moment the pager settles elsewhere (several clients of the
+    // same app asking for focus at once would make them fight over it).
+    DisposableEffect(clip.id, active) {
+        if (!active) return@DisposableEffect onDispose {}
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val request = runCatching {
             AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -1822,20 +1848,27 @@ private fun VideoPage(
         }
     }
 
+    // A neighbour is drawn exactly like the settled page - its own player on the frame shape of
+    // the session aspect, rotated by the same quarter turns - only without the zoom / pan
+    // window, the gesture handler and the subtitles, which belong to the settled page.
+    val stageZoom = if (active) zoom else 1f
+    val stagePanX = if (active) panX else 0f
+    val stagePanY = if (active) panY else 0f
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(gestureModifier),
+            .then(if (active) gestureModifier else Modifier),
         contentAlignment = Alignment.Center
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = zoom
-                    scaleY = zoom
-                    translationX = panX
-                    translationY = panY
+                    scaleX = stageZoom
+                    scaleY = stageZoom
+                    translationX = stagePanX
+                    translationY = stagePanY
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -1858,9 +1891,10 @@ private fun VideoPage(
                 ) {
                     // Picture frame: the whole stage for Fill and Fit, the centred 16:9 / 4:3
                     // rectangle for those chips, and for Original the clip's own pixel size (one
-                    // video pixel per screen pixel) once the player has reported it. Whatever the
-                    // picture spills over (a cover crop, an Original-sized clip larger than the
-                    // screen) is cut off here; the dark backdrop shows around a smaller one.
+                    // video pixel per screen pixel) once this page's player has reported it.
+                    // Whatever the picture spills over (a cover crop, an Original-sized clip
+                    // larger than the screen) is cut off here; the dark backdrop shows around a
+                    // smaller one.
                     val frameModifier = when {
                         aspect == VideoAspect.ORIGINAL && picW > 0f && picH > 0f -> with(density) {
                             Modifier.requiredWidth(picW.toDp()).requiredHeight(picH.toDp())
@@ -1872,12 +1906,13 @@ private fun VideoPage(
                         modifier = frameModifier.clipToBounds(),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Media3's own Compose player view: it attaches the player surface to
-                        // the player, sizes the picture to the clip's real shape inside this
-                        // frame with the aspect mode's ContentScale, and keeps the poster
-                        // shutter over it until the first frame has been drawn. The shutter asks
-                        // for the same 720px thumbnail the neighbour page showed, drawn straight
-                        // from Coil's memory cache, so opening the clip never flashes.
+                        // Media3's own Compose player view: it attaches this page's player
+                        // surface to its player, sizes the picture to the clip's real shape
+                        // inside this frame with the aspect mode's ContentScale, and keeps the
+                        // poster shutter over it only until the player has drawn a frame. The
+                        // shutter asks for the clip's 720px poster, drawn straight from Coil's
+                        // memory cache once it is there, so a page whose player has not decoded
+                        // its first frame yet still shows its own clip and never an empty box.
                         ContentFrame(
                             player = session?.player,
                             modifier = Modifier.fillMaxSize(),
@@ -1895,9 +1930,10 @@ private fun VideoPage(
                             }
                         )
                         // Subtitles over the picture, inside the visible frame and never
-                        // clipped to the picture itself. Original mode keeps them on the stage
-                        // itself because its pixel-sized frame can be larger than the screen.
-                        if (aspect != VideoAspect.ORIGINAL) {
+                        // clipped to the picture itself, on the settled page only. Original mode
+                        // keeps them on the stage itself because its pixel-sized frame can be
+                        // larger than the screen.
+                        if (active && aspect != VideoAspect.ORIGINAL) {
                             SubtitleOverlay(
                                 cue = cue,
                                 modifier = Modifier
@@ -1906,7 +1942,7 @@ private fun VideoPage(
                             )
                         }
                     }
-                    if (aspect == VideoAspect.ORIGINAL) {
+                    if (active && aspect == VideoAspect.ORIGINAL) {
                         SubtitleOverlay(
                             cue = cue,
                             modifier = Modifier

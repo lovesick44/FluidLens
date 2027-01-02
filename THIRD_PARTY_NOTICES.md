@@ -10,18 +10,56 @@ their source is not copied into this repository.
 - Project: https://github.com/androidx/media
 - License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
 
+## Literal Gallery (gallery)
+
+The page structure of the video carousel in
+app/src/main/java/com/lovesick44/fluidlens/feature/videos/VideoPlayerScreen.kt follows the
+MIT-licensed Literal Gallery by 256x:
+
+- one ExoPlayer per composed page, created when the page enters composition (prepared
+  straight away) and released when the page leaves it;
+- neighbouring pages inside the pager's neighbour window are composed ahead of the swipe,
+  each with its own player showing its own paused picture;
+- the page the pager has settled on is the only one that plays; pages that are not settled
+  stay paused, and playback pauses / resumes as ownership moves rather than a player being
+  built or torn down at the handover.
+
+- Project: https://github.com/256x/gallery
+- Files referenced: ui/viewer/VideoPage.kt and ui/viewer/MediaViewerScreen.kt
+
+MIT License
+
+Copyright (c) 2026 256x
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Echoes Gallery (eikon-gallery)
 
-The way the player page is put together in
-app/src/main/java/com/lovesick44/fluidlens/feature/videos/VideoPlayerScreen.kt follows the
-MIT-licensed Echoes Gallery by Lwb89dev:
+The way the picture is drawn in
+app/src/main/java/com/lovesick44/fluidlens/feature/videos/VideoPlayerScreen.kt and
+app/src/main/java/com/lovesick44/fluidlens/ui/glass/GalleryImage.kt follows the MIT-licensed
+Echoes Gallery by Lwb89dev:
 
-- one ExoPlayer session owned by the page on screen and released with it;
 - Media3's `ContentFrame` with a texture surface, the clip's `ContentScale` and a thumbnail
   as its shutter;
-- neighbouring pages showing only their thumbnail;
-- asking Coil for the already-cached thumbnail as the placeholder so a page switch draws the
-  poster in its very first frame (VideoPoster in
+- asking Coil for the already-cached thumbnail as the placeholder so a page draws the poster
+  in its very first frame (VideoPoster in
   app/src/main/java/com/lovesick44/fluidlens/ui/glass/GalleryImage.kt).
 
 - Project: https://github.com/Lwb89dev/eikon-gallery
@@ -52,9 +90,8 @@ SOFTWARE.
 
 ## Also studied (no code included)
 
-Two more MIT-licensed gallery apps were read as references for how their video viewers work;
-no code from them is included in FluidLens:
+One more MIT-licensed gallery app was read as a reference for how its video viewer works; no
+code from it is included in FluidLens:
 
 - Hashiry Gallery, https://github.com/hashierholmes/Hashiry-Gallery - MIT, Copyright (c) 2026
   Hashier Holmes
-- Literal Gallery, https://github.com/256x/gallery - MIT, Copyright (c) 2026 256x

@@ -27,14 +27,20 @@ code:
   subtitles, position polling)? It must be the same clip that owns the live player, or the
   controls and the picture disagree.
 
-The player is owned by the settled page in `VideoPlayerScreen.kt`: `active = page ==
-pager.settledPage`, and `safeIndex` / `current` come from `pager.settledPage`. The outgoing
-clip keeps playing while its page slides out; the incoming neighbour shows its cached poster
-in the same frame shape; only when the pager is at rest does ownership move (old page
-released off screen, new page creates its session and starts with the same cached poster as
-its shutter). Keep it that way: do not switch on `currentPage` or `targetPage` for
-ownership, and do not add cover-ups (extra overlays, delays, cross-fades over the switch). If
-the logic is wrong, redo the area.
+What a page draws must not depend on who is settled. In `VideoPlayerScreen.kt` every page
+inside the pager's neighbour window (one page either side, `beyondViewportPageCount = 1`)
+owns its own `VideoSession` and draws it through Media3's `ContentFrame` with the poster
+shutter for as long as the page exists; `active = page == pager.settledPage`, and `safeIndex`
+/ `current` come from `pager.settledPage`. Being the settled page only decides who plays
+(`play()` / `pause()`), who takes the gestures, zoom / pan and subtitles, who holds audio
+focus and who hands its session to the controls. So when the pager settles, nothing a page
+draws changes: the outgoing page pauses on its last frame and slides out, the incoming page
+(the prepared, paused neighbour) starts playing. This is the structure of the MIT-licensed
+Literal Gallery (`256x/gallery`, `ui/viewer/VideoPage.kt`). Keep it that way: do not make a
+page's player, surface or picture depend on `settledPage`, `currentPage` or `targetPage`,
+never swap a live picture for a poster (or the reverse) at the handover, and do not add
+cover-ups (extra overlays, delays, cross-fades over the switch). If the logic is wrong, redo
+the area.
 
 ## 2. Rewrite, do not patch or hide
 
@@ -50,8 +56,11 @@ area that is actually responsible, with a comment that states the rule the new c
   `THIRD_PARTY_NOTICES.md` (what was followed, files referenced, project URL, full MIT
   licence text with its copyright line). Projects only read as reference are listed as
   studied, no code included.
-- Currently followed: Echoes Gallery (`Lwb89dev/eikon-gallery`, MIT) for the video page
-  pattern; Media3 ExoPlayer + media3-ui-compose (Apache-2.0, Gradle dependencies).
+- Currently followed: Literal Gallery (`256x/gallery`, MIT) for the video page structure
+  (one player per composed page, paused while inactive, settled page plays); Echoes Gallery
+  (`Lwb89dev/eikon-gallery`, MIT) for the ContentFrame + poster shutter pattern and the
+  memory-cached poster; Media3 ExoPlayer + media3-ui-compose (Apache-2.0, Gradle
+  dependencies).
 
 ## 4. Honesty about verification
 
