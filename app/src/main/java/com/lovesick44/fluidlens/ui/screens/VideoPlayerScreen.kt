@@ -889,22 +889,32 @@ private fun VideoPage(
     // which re-ran this effect with an identity matrix.
     var frameW by remember(clip.id) { mutableIntStateOf(0) }
     var frameH by remember(clip.id) { mutableIntStateOf(0) }
+    var frameRatio by remember(clip.id) { mutableFloatStateOf(1f) }
+    // Shutter. ExoPlayer releases the very first decoded frame BEFORE it reports the clip's
+    // size to the app listener, so that frame reaches the TextureView while the transform is
+    // still the identity - and a TextureView without a transform stretches the buffer over the
+    // whole screen. Gating the TextureView to fully transparent until the size is known, the
+    // cover matrix is set AND the first frame has been rendered means the raw stretched frame
+    // is never drawn: the poster underneath stays on screen until the video is ready.
+    var firstFrame by remember(clip.id) { mutableStateOf(false) }
     val boxWNow by rememberUpdatedState(boxW)
     val boxHNow by rememberUpdatedState(boxH)
     val turnsNow by rememberUpdatedState(quarterTurns)
-    val applyTransform: (Int, Int) -> Unit = remember(textureView) {
-        { w, h ->
+    val applyTransform: (Int, Int, Float) -> Unit = remember(textureView) {
+        { w, h, ratio ->
             val bw = boxWNow
             val bh = boxHNow
             if (w > 0 && h > 0 && bw > 0 && bh > 0) {
-                // Cover the whole screen: keep the aspect ratio, scale to fill and centre-crop.
-                // A quarter turn swaps the view's width and height (its layout box is rotated).
+                // Cover the whole screen: keep the display aspect ratio (decoder size times the
+                // pixel aspect ratio), scale to fill and centre-crop. A quarter turn swaps the
+                // view's width and height (its layout box is rotated).
                 val m = Matrix()
                 val turned = turnsNow % 2 == 1
                 val tw = if (turned) bh else bw
                 val th = if (turned) bw else bh
-                val cover = max(tw.toFloat() / w, th.toFloat() / h)
-                m.setScale(w * cover / tw, h * cover / th, tw / 2f, th / 2f)
+                val vw = w * (if (ratio > 0f) ratio else 1f)
+                val cover = max(tw.toFloat() / vw, th.toFloat() / h)
+                m.setScale(vw * cover / tw, h * cover / th, tw / 2f, th / 2f)
                 textureView.setTransform(m)
             }
         }
@@ -916,12 +926,17 @@ private fun VideoPage(
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
+                    val ratio = videoSize.pixelWidthHeightRatio
                     frameW = videoSize.width
                     frameH = videoSize.height
+                    frameRatio = ratio
                     // Apply the cover matrix right here, before the next frame is drawn.
-                    applyTransform(videoSize.width, videoSize.height)
+                    applyTransform(videoSize.width, videoSize.height, ratio)
                     sizeNow(clip.id, videoSize.width, videoSize.height)
                 }
+            }
+            override fun onRenderedFirstFrame() {
+                firstFrame = true
             }
             override fun onPlayerError(error: PlaybackException) {
                 errorNow(clip.id)
@@ -943,8 +958,8 @@ private fun VideoPage(
     }
     // Re-fit the video when the box or the rotation changes (the size callback above already
     // applied it for the current clip).
-    LaunchedEffect(frameW, frameH, boxW, boxH, quarterTurns, textureView) {
-        applyTransform(frameW, frameH)
+    LaunchedEffect(frameW, frameH, frameRatio, boxW, boxH, quarterTurns, textureView) {
+        applyTransform(frameW, frameH, frameRatio)
     }
     Box(
         modifier = Modifier
@@ -979,7 +994,12 @@ private fun VideoPage(
             AndroidView(
                 factory = { textureView },
                 modifier = (if (turned) Modifier.requiredWidth(maxHeight).requiredHeight(maxWidth) else Modifier.fillMaxSize())
-                    .graphicsLayer { rotationZ = 90f * quarterTurns }
+                    .graphicsLayer {
+                        rotationZ = 90f * quarterTurns
+                        // Shutter read in the draw phase: hidden (poster shows) until the clip
+                        // size has arrived and the first frame is ready with the cover matrix set.
+                        alpha = if (firstFrame && frameW > 0 && frameH > 0) 1f else 0f
+                    }
             )
         }
     }

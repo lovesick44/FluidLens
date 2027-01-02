@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +62,6 @@ import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.DockTab
 import com.lovesick44.fluidlens.ui.glass.DropletDock
-import com.lovesick44.fluidlens.ui.glass.PourAnimatedContent
 import com.lovesick44.fluidlens.ui.glass.dialed
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.screens.AlbumsScreen
@@ -373,9 +373,12 @@ private fun AppScaffold(
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(colors.backdrop, colors.backdropDeep)))
     ) {
-        // Tab content pours between the five tabs.
-        PourAnimatedContent(targetState = tab, modifier = Modifier.fillMaxSize()) { current ->
-            when (current) {
+        // Instant tab swap like a stock gallery app: only the selected tab is composed and
+        // drawn, so the old tab is gone in the very same frame (nothing can peek from behind
+        // or blink). Each tab keeps its own scroll position and grid/list choice while parked.
+        val tabState = rememberSaveableStateHolder()
+        tabState.SaveableStateProvider(tab.name) {
+            when (tab) {
                 DockTab.HOME -> HomeScreen(
                     photos = photos,
                     videos = videos,
