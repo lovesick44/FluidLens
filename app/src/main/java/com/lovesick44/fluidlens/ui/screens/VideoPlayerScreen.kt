@@ -890,13 +890,17 @@ private fun VideoPage(
     var frameW by remember(clip.id) { mutableIntStateOf(0) }
     var frameH by remember(clip.id) { mutableIntStateOf(0) }
     var frameRatio by remember(clip.id) { mutableFloatStateOf(1f) }
-    // Shutter. ExoPlayer releases the very first decoded frame BEFORE it reports the clip's
-    // size to the app listener, so that frame reaches the TextureView while the transform is
-    // still the identity - and a TextureView without a transform stretches the buffer over the
-    // whole screen. Gating the TextureView to fully transparent until the size is known, the
-    // cover matrix is set AND the first frame has been rendered means the raw stretched frame
-    // is never drawn: the poster underneath stays on screen until the video is ready.
+    // Shutter. Gating the TextureView to fully transparent until the cover matrix is set AND
+    // the first frame has been rendered means a raw frame is never drawn: the poster underneath
+    // stays on screen until the video is ready.
     var firstFrame by remember(clip.id) { mutableStateOf(false) }
+    // Whether the TextureView has been handed to the player as its display surface. It is handed
+    // over only AFTER the clip's size is known and the cover matrix is already on the view:
+    // Media3 decodes into a placeholder surface until then, so no frame can reach the
+    // TextureView before the scaling is right. Attaching early was the stretch - the renderer
+    // releases the very first frame before it reports the size, so that frame always landed on
+    // an identity transform and filled the whole screen.
+    var surfaceAttached by remember(clip.id) { mutableStateOf(false) }
     val boxWNow by rememberUpdatedState(boxW)
     val boxHNow by rememberUpdatedState(boxH)
     val turnsNow by rememberUpdatedState(quarterTurns)
@@ -919,6 +923,16 @@ private fun VideoPage(
             }
         }
     }
+    // [force] attaches even without a known size: only the fallback timer uses it, for codecs
+    // that cannot decode into a placeholder surface and so never report a size on their own.
+    val attachSurface: (Boolean) -> Unit = remember(textureView, exo) {
+        { force ->
+            if (!surfaceAttached && (force || (frameW > 0 && frameH > 0 && boxWNow > 0 && boxHNow > 0))) {
+                surfaceAttached = true
+                runCatching { exo.setVideoTextureView(textureView) }
+            }
+        }
+    }
     DisposableEffect(exo, clip.id) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -930,20 +944,21 @@ private fun VideoPage(
                     frameW = videoSize.width
                     frameH = videoSize.height
                     frameRatio = ratio
-                    // Apply the cover matrix right here, before the next frame is drawn.
+                    // Apply the cover matrix right here, before the surface is attached and
+                    // before the next frame can be drawn.
                     applyTransform(videoSize.width, videoSize.height, ratio)
                     sizeNow(clip.id, videoSize.width, videoSize.height)
+                    attachSurface(false)
                 }
             }
             override fun onRenderedFirstFrame() {
-                firstFrame = true
+                if (surfaceAttached) firstFrame = true
             }
             override fun onPlayerError(error: PlaybackException) {
                 errorNow(clip.id)
             }
         }
         exo.addListener(listener)
-        exo.setVideoTextureView(textureView)
         readyNow(exo)
         onDispose {
             exo.removeListener(listener)
@@ -957,9 +972,19 @@ private fun VideoPage(
         exo.repeatMode = if (loopMode == LoopMode.ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
     // Re-fit the video when the box or the rotation changes (the size callback above already
-    // applied it for the current clip).
+    // applied it for the current clip), and attach the surface once both the clip size and the
+    // measured box are known.
     LaunchedEffect(frameW, frameH, frameRatio, boxW, boxH, quarterTurns, textureView) {
         applyTransform(frameW, frameH, frameRatio)
+        attachSurface(false)
+    }
+    // Fallback: codecs that cannot decode into ExoPlayer's placeholder surface (tunneling,
+    // secure without a secure placeholder, devices with the setOutputSurface workaround) never
+    // report a size before a surface exists. Attach after a short wait; the alpha shutter below
+    // still hides the view until the first frame arrives.
+    LaunchedEffect(exo, clip.id) {
+        delay(1500)
+        attachSurface(true)
     }
     Box(
         modifier = Modifier

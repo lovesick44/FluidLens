@@ -15,6 +15,8 @@ import coil.fetch.Fetcher
 import coil.key.Keyer
 import coil.request.Options
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -36,7 +38,12 @@ data class MediaThumb(val uri: Uri, val px: Int, val video: Boolean) {
 class ThumbFetcher(private val context: Context, private val req: MediaThumb) : Fetcher {
 
     override suspend fun fetch(): FetchResult? = withContext(Dispatchers.IO) {
-        val bitmap = systemThumb() ?: fallback()
+        // Video posters are much heavier to produce than photo thumbnails. When the Videos tab
+        // opens, a whole screenful of them is requested at once; letting them all run in parallel
+        // hogged the CPU long enough to stall the bottom dock's slide animation. Only two video
+        // posters are generated at a time, so the rest of the device stays responsive while they
+        // fill in one after another. Photos are not limited.
+        val bitmap = if (req.video) videoGate.withPermit { systemThumb() ?: fallback() } else systemThumb() ?: fallback()
         bitmap?.let {
             DrawableResult(
                 drawable = BitmapDrawable(context.resources, it),
@@ -88,6 +95,11 @@ class ThumbFetcher(private val context: Context, private val req: MediaThumb) : 
     class Factory : Fetcher.Factory<MediaThumb> {
         override fun create(data: MediaThumb, options: Options, imageLoader: ImageLoader): Fetcher =
             ThumbFetcher(options.context, data)
+    }
+
+    private companion object {
+        /** At most two video posters are generated at the same time. */
+        val videoGate = Semaphore(2)
     }
 }
 
