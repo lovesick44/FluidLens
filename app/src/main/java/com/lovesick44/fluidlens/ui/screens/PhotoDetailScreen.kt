@@ -73,7 +73,7 @@ import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
-import com.lovesick44.fluidlens.ui.glass.SystemBarsAlwaysHidden
+import com.lovesick44.fluidlens.ui.glass.SystemBarsWithChrome
 import com.lovesick44.fluidlens.ui.glass.drawBackGlyph
 import com.lovesick44.fluidlens.ui.glass.drawForwardGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPauseGlyph
@@ -81,10 +81,12 @@ import com.lovesick44.fluidlens.ui.glass.drawPinGlyph
 import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.drawRotateGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
+import com.lovesick44.fluidlens.ui.glass.ViewerInsetDiagnostics
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
-import com.lovesick44.fluidlens.ui.glass.viewerBottomInset
+import com.lovesick44.fluidlens.ui.glass.viewerBottomChromePadding
 import com.lovesick44.fluidlens.ui.glass.viewerTopChrome
+import com.lovesick44.fluidlens.ui.glass.viewerTopChromePadding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -193,14 +195,14 @@ private fun PhotoViewerContent(
     var chromeTick by remember { mutableIntStateOf(0) }
     // Pin: holds the chrome open (no auto-hide) and a tap no longer hides it.
     var pinned by remember { mutableStateOf(false) }
-    // Plan B (pre-approved, v0.6.9 behaviour): the phone's status / navigation bars stay hidden
-    // for the whole time the photo viewer is open and come back when it closes. Earlier rounds
-    // let them follow the chrome (show with it, hide with it), but over tall / screenshot photos
-    // the bar kept colliding with the pin / title / Esc row, so the bars simply never show here
-    // now. The row still reserves the status-bar / cutout strip all the time (viewerTopChrome),
-    // so it sits below the (hidden) status bar area and never moves. The video player keeps its
-    // show / hide behaviour, which the owner confirmed is fine.
-    SystemBarsAlwaysHidden()
+    // Phone status / navigation bars follow the chrome, like the video player and the system
+    // gallery: a tap reveals the chrome and the phone bars together, tapping again (or the
+    // auto-hide timer) hides both, and pin keeps both open. The earlier Plan B (bars always
+    // hidden while the viewer is open) hid the overlap instead of fixing it and broke the
+    // "bars follow viewer chrome" design rule; the hardened SystemBarsWithChrome plus
+    // viewerTopChrome(chromeVisible) below now holds the row below the bar on OEM builds whose
+    // inset reporting goes stale after an immersive hide.
+    SystemBarsWithChrome(chromeVisible)
 
     // Per-photo state. Keying to the page id resets rotation, zoom, sheet and delete confirmation
     // the moment another photo settles, so nothing leaks from one photo to the next.
@@ -477,8 +479,9 @@ private fun PhotoViewerContent(
 
         // Top chrome, as in the approved preview: pin on the left (holds the chrome open), the
         // title centred between pin and the round Esc button on the right (no back arrow);
-        // auto-hides. viewerTopChrome() reserves the status bar / cutout space all the time, so
-        // the row stays exactly where it is whether or not the phone bars are showing.
+        // auto-hides. viewerTopChrome(chromeVisible) pads below the phone's status bar from
+        // the chrome state itself (max of live / remembered / framework bar heights), so the
+        // row cannot land under the clock even when the inset dispatch goes stale.
         AnimatedVisibility(
             visible = chromeVisible && !confirmDelete,
             enter = fadeIn(FluidMotion.standard<Float>()),
@@ -487,7 +490,7 @@ private fun PhotoViewerContent(
         ) {
             Row(
                 modifier = Modifier
-                    .viewerTopChrome()
+                    .viewerTopChrome(chromeVisible)
                     .padding(top = 1.dp, start = 12.dp, end = 12.dp)
                     .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -546,6 +549,21 @@ private fun PhotoViewerContent(
             }
         }
 
+        // TEMPORARY diagnostic readout (see ViewerInsetDiagnostics in ui/glass/TopBar.kt): a
+        // tiny white line under the top row while the chrome is shown, carrying the build
+        // version and the exact inset numbers the row's padding is built from. One screenshot
+        // of this line settles what the phone really reports; remove once confirmed.
+        AnimatedVisibility(
+            visible = chromeVisible && !confirmDelete,
+            enter = fadeIn(FluidMotion.standard<Float>()),
+            exit = fadeOut(FluidMotion.standard<Float>()),
+            modifier = Modifier.align(Alignment.TopStart)
+        ) {
+            ViewerInsetDiagnostics(
+                modifier = Modifier.padding(start = 12.dp, top = viewerTopChromePadding(chromeVisible) + 52.dp)
+            )
+        }
+
         // Zoom readout: a small glass pill under the top row that shows the live zoom level
         // whenever the photo is magnified past 1x, whether by pinch or by double-tap.
         AnimatedVisibility(
@@ -554,7 +572,7 @@ private fun PhotoViewerContent(
             exit = fadeOut(FluidMotion.standard<Float>()),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .viewerTopChrome()
+                .viewerTopChrome(chromeVisible)
                 .padding(top = 52.dp)
         ) {
             LiquidSurface(
@@ -592,7 +610,7 @@ private fun PhotoViewerContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = viewerBottomInset() + 14.dp)
+                    .padding(bottom = viewerBottomChromePadding(chromeVisible) + 14.dp)
                     .padding(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
