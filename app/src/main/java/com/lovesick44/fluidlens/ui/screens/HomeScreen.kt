@@ -22,8 +22,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -149,25 +150,34 @@ fun HomeScreen(
     Box(modifier.fillMaxSize()) {
         // Glass inside the scrolling feed samples its backdrop locally (LocalBackdropAnchored),
         // so the stat pills, month chips and hero badges never re-run AGSL / blur while scrolling.
+        // The feed itself is lazy: hero / strip / recent / each month row are separate items, so
+        // a library with years of months only composes the rows on screen instead of all of them
+        // on every entry to Home.
         CompositionLocalProvider(LocalBackdropAnchored provides false) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(top = topInset + 4.dp, start = 12.dp, end = 12.dp)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = topInset + 4.dp,
+                start = 12.dp,
+                end = 12.dp,
+                bottom = bottomInset + 12.dp
+            )
         ) {
             if (photos.isEmpty() && videos.isEmpty()) {
-                EmptyNote(
-                    title = "No photos yet",
-                    body = "Photos saved on this device will pour in here as soon as the gallery has some.",
-                    spec = spec,
-                    backdrop = backdrop,
-                    contentAverage = colors.rimBase,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
+                item(key = "empty") {
+                    EmptyNote(
+                        title = "No photos yet",
+                        body = "Photos saved on this device will pour in here as soon as the gallery has some.",
+                        spec = spec,
+                        backdrop = backdrop,
+                        contentAverage = colors.rimBase,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
             } else {
                 // ---- THIS MONTH hero card ----
                 if (newest != null && newestTone != null && thisMonth != null) {
+                    item(key = "hero") {
                     val heroInteraction = remember(newest.id) { MutableInteractionSource() }
                     Box(
                         Modifier
@@ -259,19 +269,25 @@ fun HomeScreen(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
+                    }
                 }
 
                 // ---- Counts strip: PHOTOS / VIDEOS / ALBUMS ----
                 if (showCounts) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatPill("PHOTOS", photos.size, spec, backdrop, libraryAvg, Modifier.weight(1f))
-                        StatPill("VIDEOS", videos.size, spec, backdrop, libraryAvg, Modifier.weight(1f))
-                        StatPill("ALBUMS", albumCount, spec, backdrop, libraryAvg, Modifier.weight(1f))
+                    item(key = "counts") {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatPill("PHOTOS", photos.size, spec, backdrop, libraryAvg, Modifier.weight(1f))
+                            StatPill("VIDEOS", videos.size, spec, backdrop, libraryAvg, Modifier.weight(1f))
+                            StatPill("ALBUMS", albumCount, spec, backdrop, libraryAvg, Modifier.weight(1f))
+                        }
                     }
                 }
 
                 // ---- Recent strip: photos + videos mixed ----
-                HomeNote("RECENT", trailing = "See all \u203A", onTrailing = { onNavigate(DockTab.PICS) })
+                item(key = "recent-note") {
+                    HomeNote("RECENT", trailing = "See all \u203A", onTrailing = { onNavigate(DockTab.PICS) })
+                }
+                item(key = "recent") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -355,11 +371,13 @@ fun HomeScreen(
                         }
                     }
                 }
+                }
 
                 // ---- Month rows ----
-                HomeNote("MONTHS", trailing = homeMonths.size.toString() + if (homeMonths.size == 1) " month" else " months")
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    homeMonths.forEach { m ->
+                item(key = "months-note") {
+                    HomeNote("MONTHS", trailing = homeMonths.size.toString() + if (homeMonths.size == 1) " month" else " months")
+                }
+                itemsIndexed(homeMonths, key = { _, m -> m.key }) { index, m ->
                         val interaction = remember(m.key) { MutableInteractionSource() }
                         val cover = m.photos.firstOrNull()
                         val coverTone = if (cover != null) tones[cover.key] else null
@@ -424,11 +442,10 @@ fun HomeScreen(
                                 }
                             }
                         }
+                    if (index < homeMonths.lastIndex) Spacer(Modifier.height(7.dp))
                     }
                 }
             }
-            Spacer(Modifier.height(bottomInset + 12.dp))
-        }
         }
 
         // Top bar: the app name + newest month, then bin / search / gear - the only place those live.

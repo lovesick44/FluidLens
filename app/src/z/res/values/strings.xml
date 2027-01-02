@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Z build type only: shown under the launcher icon next to the stable and dev apps. -->
+    <string name="app_name">Fluid Lens Z</string>
+</resources>
