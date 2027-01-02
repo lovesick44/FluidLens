@@ -105,6 +105,7 @@ import com.lovesick44.fluidlens.ui.kit.SelectionTopBar
 import com.lovesick44.fluidlens.ui.kit.TopChipSheet
 import com.lovesick44.fluidlens.ui.kit.TopLayoutSheet
 import com.lovesick44.fluidlens.ui.kit.TransferMode
+import com.lovesick44.fluidlens.ui.kit.pinchColumns
 
 /**
  * Pics (the timeline): 3-column pill-tile grid of real gallery photos with 6dp gutters, a top bar

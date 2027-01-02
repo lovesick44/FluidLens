@@ -160,6 +160,7 @@ import com.lovesick44.fluidlens.ui.kit.SelectionTopBar
 import com.lovesick44.fluidlens.ui.kit.TopChipSheet
 import com.lovesick44.fluidlens.ui.kit.TopLayoutSheet
 import com.lovesick44.fluidlens.ui.kit.TransferMode
+import com.lovesick44.fluidlens.ui.kit.pinchColumns
 
 /**
  * Videos: a stack of pill cards, each showing a real poster frame decoded from the device clip

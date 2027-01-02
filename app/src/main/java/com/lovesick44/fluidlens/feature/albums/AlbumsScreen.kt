@@ -88,6 +88,7 @@ import com.lovesick44.fluidlens.ui.kit.SelectionTopBar
 import com.lovesick44.fluidlens.ui.kit.TextPromptSheet
 import com.lovesick44.fluidlens.ui.kit.TopLayoutSheet
 import com.lovesick44.fluidlens.ui.kit.TransferMode
+import com.lovesick44.fluidlens.ui.kit.pinchColumns
 
 /**
  * One album card: every real photo and every real video whose MediaStore bucket carries this
