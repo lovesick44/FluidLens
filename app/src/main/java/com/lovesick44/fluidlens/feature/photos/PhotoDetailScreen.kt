@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.feature.photos
 
 import android.net.Uri
 import android.widget.Toast
@@ -60,6 +60,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import com.lovesick44.fluidlens.data.ExifEraseResult
 import com.lovesick44.fluidlens.data.ExifEraser
 import com.lovesick44.fluidlens.data.GalleryFile
@@ -85,11 +90,14 @@ import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.viewerBottomInset
 import com.lovesick44.fluidlens.ui.glass.viewerTopChrome
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlin.math.abs
+import com.lovesick44.fluidlens.ui.kit.EscButton
+import com.lovesick44.fluidlens.ui.kit.MediaInfoSheet
+import com.lovesick44.fluidlens.ui.kit.PhotoExif
+import com.lovesick44.fluidlens.ui.kit.RoundGlyphButton
+import com.lovesick44.fluidlens.ui.kit.TrashConfirmSheet
+import com.lovesick44.fluidlens.ui.kit.buildPhotoInfo
+import com.lovesick44.fluidlens.ui.kit.readFileFacts
+import com.lovesick44.fluidlens.ui.kit.readPhotoExif
 
 /**
  * Full-screen Photo Detail for a real gallery photo. The image fills the screen edge to edge in

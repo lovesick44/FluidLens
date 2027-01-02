@@ -2,6 +2,9 @@
 
 package com.lovesick44.fluidlens.ui.glass
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -61,7 +64,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
 import com.lovesick44.fluidlens.theme.toGlassLight
-import com.lovesick44.fluidlens.ui.screens.findActivity
 import kotlin.math.max
 
 /** A round glass icon button: circle pill, glyph drawn in code, press deformation, no ripple. */
@@ -379,4 +381,13 @@ fun viewerBottomInset(): Dp {
         WindowInsets.displayCutout.getBottom(density)
     )
     return with(density) { bottomPx.toDp() }
+}
+
+/**
+ * Walks the context wrapper chain to find the Activity that owns the window.
+ */
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.feature.trash
 
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
@@ -55,6 +55,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFramePercent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.lovesick44.fluidlens.data.TrashItem
 import com.lovesick44.fluidlens.data.TrashStore
 import com.lovesick44.fluidlens.data.sceneBrush
@@ -73,9 +76,9 @@ import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.lovesick44.fluidlens.ui.kit.EscButton
+import com.lovesick44.fluidlens.ui.kit.RoundGlyphButton
+import com.lovesick44.fluidlens.ui.kit.TrashConfirmSheet
 
 /** What the forever-delete sheet will remove: specific ids, or everything when [all] is true. */
 private data class TrashPending(val ids: List<String>, val all: Boolean)

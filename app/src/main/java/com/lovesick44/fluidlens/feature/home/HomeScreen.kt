@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.feature.home
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
 import com.lovesick44.fluidlens.data.GalleryPhoto
 import com.lovesick44.fluidlens.data.GalleryVideo
 import com.lovesick44.fluidlens.data.PhotoTone
@@ -57,7 +58,7 @@ import com.lovesick44.fluidlens.ui.glass.drawPlayGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
-import java.time.LocalDate
+import com.lovesick44.fluidlens.ui.kit.EmptyNote
 
 private data class HomeMonth(
     val key: String,

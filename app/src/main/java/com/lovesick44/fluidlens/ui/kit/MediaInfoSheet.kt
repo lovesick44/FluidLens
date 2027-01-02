@@ -1,4 +1,4 @@
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.ui.kit
 
 import android.content.Context
 import android.media.ExifInterface

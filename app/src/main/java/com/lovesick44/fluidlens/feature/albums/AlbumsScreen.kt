@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.feature.albums
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -50,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
+import kotlin.math.hypot
 import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryPhoto
@@ -65,19 +67,27 @@ import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.LocalBackdropAnchored
+import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.VideoPoster
+import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMergeGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
-import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
-import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
-import java.time.LocalDate
-import kotlin.math.hypot
+import com.lovesick44.fluidlens.ui.kit.DestinationSheet
+import com.lovesick44.fluidlens.ui.kit.EmptyNote
+import com.lovesick44.fluidlens.ui.kit.FolderThumb
+import com.lovesick44.fluidlens.ui.kit.MediaListRow
+import com.lovesick44.fluidlens.ui.kit.SelectionAction
+import com.lovesick44.fluidlens.ui.kit.SelectionIcon
+import com.lovesick44.fluidlens.ui.kit.SelectionTopBar
+import com.lovesick44.fluidlens.ui.kit.TextPromptSheet
+import com.lovesick44.fluidlens.ui.kit.TopLayoutSheet
+import com.lovesick44.fluidlens.ui.kit.TransferMode
 
 /**
  * One album card: every real photo and every real video whose MediaStore bucket carries this

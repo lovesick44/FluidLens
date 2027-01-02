@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.feature.moments
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -56,6 +56,8 @@ import com.lovesick44.fluidlens.ui.glass.drawShuffleGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
+import com.lovesick44.fluidlens.ui.kit.EmptyNote
+import com.lovesick44.fluidlens.ui.kit.RoundGlyphButton
 
 /**
  * Moments — the creative fifth tab. A month pill picks the digest (stepped with the round

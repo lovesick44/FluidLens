@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.feature.search
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -61,6 +61,8 @@ import com.lovesick44.fluidlens.ui.glass.drawSearchGlyph
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
+import com.lovesick44.fluidlens.ui.kit.EmptyNote
+import com.lovesick44.fluidlens.ui.kit.EscButton
 
 /** Broad queries (e.g. one letter) are capped so typing never composes hundreds of image rows. */
 private const val SEARCH_MAX_RESULTS = 60

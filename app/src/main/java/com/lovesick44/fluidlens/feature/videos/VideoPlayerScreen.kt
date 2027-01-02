@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.feature.videos
 
 import android.content.Context
 import android.graphics.Matrix
@@ -88,11 +88,18 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.max
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryVideo
 import com.lovesick44.fluidlens.data.formatDuration
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.data.toFile
+import com.lovesick44.fluidlens.feature.photos.zoomLabel
 import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors
@@ -112,12 +119,13 @@ import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.viewerBottomInset
 import com.lovesick44.fluidlens.ui.glass.viewerTopChrome
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.max
+import com.lovesick44.fluidlens.ui.kit.EscButton
+import com.lovesick44.fluidlens.ui.kit.MediaInfoSheet
+import com.lovesick44.fluidlens.ui.kit.RoundGlyphButton
+import com.lovesick44.fluidlens.ui.kit.TrashConfirmSheet
+import com.lovesick44.fluidlens.ui.kit.VideoExtras
+import com.lovesick44.fluidlens.ui.kit.buildVideoInfo
+import com.lovesick44.fluidlens.ui.kit.readVideoExtras
 
 /** Loop behaviour of the video playlist: play once, loop the whole playlist, or loop one clip. */
 private enum class LoopMode {

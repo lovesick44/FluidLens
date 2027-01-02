@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.ui.kit
 
 import android.net.Uri
 import android.widget.Toast
@@ -86,8 +86,8 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFramePercent
 import com.lovesick44.fluidlens.data.FolderOption
-import com.lovesick44.fluidlens.data.MediaThumb
 import com.lovesick44.fluidlens.data.GalleryOps
+import com.lovesick44.fluidlens.data.MediaThumb
 import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassSpec
 import com.lovesick44.fluidlens.theme.LocalFluidColors

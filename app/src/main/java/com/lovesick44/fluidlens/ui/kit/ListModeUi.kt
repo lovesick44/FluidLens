@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.ui.kit
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility

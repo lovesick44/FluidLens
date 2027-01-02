@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.feature.settings
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -49,10 +49,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import com.lovesick44.fluidlens.BuildConfig
 import com.lovesick44.fluidlens.data.Prefs
 import com.lovesick44.fluidlens.data.TrashStore
 import com.lovesick44.fluidlens.data.sceneBrush
-import com.lovesick44.fluidlens.BuildConfig
 import com.lovesick44.fluidlens.theme.FluidMotion
 import com.lovesick44.fluidlens.theme.GlassQuality
 import com.lovesick44.fluidlens.theme.GlassSpec
@@ -63,11 +68,7 @@ import com.lovesick44.fluidlens.ui.glass.LocalBackdropAnchored
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
+import com.lovesick44.fluidlens.ui.kit.EscButton
 
 private val QUALITY_DESC = listOf(
     "No blur, light refraction - for budget GPUs.",

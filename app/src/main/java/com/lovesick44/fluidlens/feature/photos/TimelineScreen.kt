@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.feature.photos
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -64,14 +64,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryPhoto
 import com.lovesick44.fluidlens.data.MediaSort
-import com.lovesick44.fluidlens.data.parentFolderOf
 import com.lovesick44.fluidlens.data.Prefs
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.brush
+import com.lovesick44.fluidlens.data.parentFolderOf
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.data.toFile
 import com.lovesick44.fluidlens.theme.FluidMotion
@@ -81,18 +83,28 @@ import com.lovesick44.fluidlens.theme.averageColors
 import com.lovesick44.fluidlens.ui.glass.GalleryImage
 import com.lovesick44.fluidlens.ui.glass.LiquidSurface
 import com.lovesick44.fluidlens.ui.glass.LocalBackdropAnchored
+import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
 import com.lovesick44.fluidlens.ui.glass.SquircleShape
+import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.drawCopyGlyph
 import com.lovesick44.fluidlens.ui.glass.drawMoveGlyph
 import com.lovesick44.fluidlens.ui.glass.drawSelectAllGlyph
 import com.lovesick44.fluidlens.ui.glass.drawTrashGlyph
-import com.lovesick44.fluidlens.ui.glass.ScreenTopBar
-import com.lovesick44.fluidlens.ui.glass.bottomContentInset
 import com.lovesick44.fluidlens.ui.glass.sceneBackdrop
 import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
-import kotlinx.coroutines.launch
-import kotlin.math.abs
+import com.lovesick44.fluidlens.ui.kit.ChipOption
+import com.lovesick44.fluidlens.ui.kit.DestinationSheet
+import com.lovesick44.fluidlens.ui.kit.EmptyNote
+import com.lovesick44.fluidlens.ui.kit.FolderThumb
+import com.lovesick44.fluidlens.ui.kit.GlassCheckBead
+import com.lovesick44.fluidlens.ui.kit.MediaListRow
+import com.lovesick44.fluidlens.ui.kit.SelectionAction
+import com.lovesick44.fluidlens.ui.kit.SelectionIcon
+import com.lovesick44.fluidlens.ui.kit.SelectionTopBar
+import com.lovesick44.fluidlens.ui.kit.TopChipSheet
+import com.lovesick44.fluidlens.ui.kit.TopLayoutSheet
+import com.lovesick44.fluidlens.ui.kit.TransferMode
 
 /**
  * Pics (the timeline): 3-column pill-tile grid of real gallery photos with 6dp gutters, a top bar

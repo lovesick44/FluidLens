@@ -1,10 +1,7 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 
-package com.lovesick44.fluidlens.ui.screens
+package com.lovesick44.fluidlens.feature.videos
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
@@ -100,15 +97,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.max
 import com.lovesick44.fluidlens.data.FolderOption
 import com.lovesick44.fluidlens.data.GalleryFile
 import com.lovesick44.fluidlens.data.GalleryVideo
 import com.lovesick44.fluidlens.data.MediaSort
-import com.lovesick44.fluidlens.data.parentFolderOf
 import com.lovesick44.fluidlens.data.Prefs
 import com.lovesick44.fluidlens.data.ToneStore
 import com.lovesick44.fluidlens.data.brush
 import com.lovesick44.fluidlens.data.formatDuration
+import com.lovesick44.fluidlens.data.parentFolderOf
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.data.toFile
 import com.lovesick44.fluidlens.theme.FluidMotion
@@ -141,16 +148,18 @@ import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 import com.lovesick44.fluidlens.ui.glass.viewerBottomInset
 import com.lovesick44.fluidlens.ui.glass.viewerTopChrome
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.max
+import com.lovesick44.fluidlens.ui.kit.ChipOption
+import com.lovesick44.fluidlens.ui.kit.DestinationSheet
+import com.lovesick44.fluidlens.ui.kit.EmptyNote
+import com.lovesick44.fluidlens.ui.kit.FolderThumb
+import com.lovesick44.fluidlens.ui.kit.GlassCheckBead
+import com.lovesick44.fluidlens.ui.kit.MediaListRow
+import com.lovesick44.fluidlens.ui.kit.SelectionAction
+import com.lovesick44.fluidlens.ui.kit.SelectionIcon
+import com.lovesick44.fluidlens.ui.kit.SelectionTopBar
+import com.lovesick44.fluidlens.ui.kit.TopChipSheet
+import com.lovesick44.fluidlens.ui.kit.TopLayoutSheet
+import com.lovesick44.fluidlens.ui.kit.TransferMode
 
 /**
  * Videos: a stack of pill cards, each showing a real poster frame decoded from the device clip
@@ -468,11 +477,3 @@ fun VideosScreen(
         }
     }
 }
-
-/** Walks the context wrapper chain to find the Activity that owns the window. */
-internal tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
-
