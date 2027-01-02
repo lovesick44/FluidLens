@@ -1,6 +1,7 @@
 package com.lovesick44.fluidlens
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.os.Bundle
@@ -11,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -49,6 +51,7 @@ import com.lovesick44.fluidlens.data.GalleryOps
 import com.lovesick44.fluidlens.data.GalleryPhoto
 import com.lovesick44.fluidlens.data.GalleryRepository
 import com.lovesick44.fluidlens.data.GalleryVideo
+import com.lovesick44.fluidlens.data.MediaSort
 import com.lovesick44.fluidlens.data.Prefs
 import com.lovesick44.fluidlens.data.ToneSampling
 import com.lovesick44.fluidlens.data.ToneStore
@@ -57,6 +60,7 @@ import com.lovesick44.fluidlens.data.VideoPosterPrefetcher
 import com.lovesick44.fluidlens.data.runTransferOp
 import com.lovesick44.fluidlens.data.sceneBrush
 import com.lovesick44.fluidlens.feature.albums.AlbumsScreen
+import com.lovesick44.fluidlens.feature.home.buildHomeSummary
 import com.lovesick44.fluidlens.feature.home.HomeScreen
 import com.lovesick44.fluidlens.feature.moments.MomentsScreen
 import com.lovesick44.fluidlens.feature.photos.PhotoDetailScreen
@@ -91,7 +95,8 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Fluid Lens is always light, so the system bars always use dark icons on the light backdrop.
+        // Preferences choose the in-app appearance after the first frame; bar icon contrast is
+        // updated from that choice once preferences load.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
@@ -151,10 +156,30 @@ private fun FluidLensApp(launchScreen: String? = null) {
         Box(Modifier.fillMaxSize().background(LightFluidColors.backdrop))
         return
     }
-    // Render quality is persisted in Prefs so a LOW / MEDIUM choice survives the next launch.
+    // Appearance and glass controls are persisted in Prefs and update the whole app immediately.
     val quality = Prefs.glassQuality
-    val spec = remember(quality) { DefaultGlassSpec.dialed(quality) }
-    FluidLensTheme(glass = spec) {
+    val darkTheme = Prefs.darkTheme
+    val refraction = Prefs.glassRefractionDp
+    val blur = Prefs.glassBlurDp
+    val rim = Prefs.glassRimDp
+    val veil = Prefs.glassVeil
+    val spec = remember(quality, refraction, blur, rim, veil) {
+        DefaultGlassSpec.copy(
+            refraction = refraction.dp,
+            blur = blur.dp,
+            rimWidth = rim.dp,
+            tintLight = veil,
+            tintDark = (veil * 1.5f).coerceIn(0.09f, 0.195f)
+        ).dialed(quality)
+    }
+    LaunchedEffect(darkTheme) {
+        val activity = context as? Activity ?: return@LaunchedEffect
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            isAppearanceLightStatusBars = !darkTheme
+            isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+    FluidLensTheme(dark = darkTheme, glass = spec) {
         AppScaffold(
             spec = spec,
             quality = quality,
@@ -244,6 +269,37 @@ private fun AppScaffold(
     }
     // Destination folders for the move / copy picker: every folder holding photos or videos, plus Pictures.
     val folders = remember(photos, videos) { GalleryOps.destinationFolders(photos, videos) }
+    val recentVideos = Prefs.recentVideos
+    val homeSummary = remember(photos, videos, recentVideos) {
+        lazy(LazyThreadSafetyMode.NONE) { buildHomeSummary(photos, videos, recentVideos) }
+    }
+    val defaultSort = Prefs.defaultMediaSort()
+    val photoAlbums = remember(photos) {
+        lazy(LazyThreadSafetyMode.NONE) { photos.map { it.album }.distinct() }
+    }
+    val sortedPhotos = remember(photos, defaultSort) {
+        lazy(LazyThreadSafetyMode.NONE) {
+            when (defaultSort) {
+                MediaSort.NEWEST -> photos.sortedByDescending { it.date }
+                MediaSort.OLDEST -> photos.sortedBy { it.date }
+                MediaSort.NAME -> photos.sortedBy { it.title.lowercase() }
+            }
+        }
+    }
+    val videoAlbums = remember(videos) {
+        lazy(LazyThreadSafetyMode.NONE) { videos.map { it.album }.distinct() }
+    }
+    val sortedVideos = remember(videos, defaultSort) {
+        lazy(LazyThreadSafetyMode.NONE) {
+            when (defaultSort) {
+                MediaSort.NEWEST -> videos.sortedByDescending { it.date }
+                MediaSort.OLDEST -> videos.sortedBy { it.date }
+                MediaSort.NAME -> videos.sortedBy { it.title.lowercase() }
+            }
+        }
+    }
+    // Lazy values are owned above the tab provider: compute only when a tab first needs them,
+    // then reuse the same summary and default-order lists on later entries.
     val scope = rememberCoroutineScope()
 
     // Sample each new photo once through Coil's palette (72px rendition, main-thread writes).
@@ -385,7 +441,7 @@ private fun AppScaffold(
     }
     val dockTonesVersion = tones.version
     val dockColors = remember(photos, dockTonesVersion) { photos.take(12).map { tones[it.key].average } }
-    val dockBackdrop = remember(dockColors) { sceneBackdrop(sceneBrush(dockColors)) }
+    val dockBackdrop = remember(dockColors, colors.dark) { sceneBackdrop(sceneBrush(dockColors, colors.dark)) }
     val dockAverage = remember(dockColors) { averageColors(dockColors) }
     val overlayProgress by animateFloatAsState(
         targetValue = if (overlayVisible) 1f else 0f,
@@ -426,12 +482,12 @@ private fun AppScaffold(
                         opened = photo
                     },
                     onNavigate = { target: DockTab -> tab = target },
+                    homeSummary = homeSummary.value,
                     onSearch = { searchOpen = true },
                     onSettings = { settingsOpen = true },
                     onTrash = { trashOpen = true },
                     modifier = Modifier.fillMaxSize(),
                     showCounts = Prefs.homeCounts,
-                    recentVideos = Prefs.recentVideos,
                     onPlayVideo = { v: GalleryVideo ->
                         videoPlaylist = videos
                         playingVideo = v
@@ -442,6 +498,9 @@ private fun AppScaffold(
                     tones = tones,
                     spec = spec,
                     onOpen = { photo, _ -> slideshowStart = false; opened = photo },
+                    albums = photoAlbums.value,
+                    defaultSort = defaultSort,
+                    defaultSortedPhotos = sortedPhotos,
                     onOpenTrash = { trashOpen = true },
                     folders = folders,
                     allFilesGranted = allFilesGranted,
@@ -459,6 +518,9 @@ private fun AppScaffold(
                         videoPlaylist = videos
                         playingVideo = video
                     },
+                    albums = videoAlbums.value,
+                    defaultSort = defaultSort,
+                    defaultSortedVideos = sortedVideos,
                     onAllowVideos = if (!videosAccess) requestAccess else null,
                     onOpenTrash = { trashOpen = true },
                     folders = folders,

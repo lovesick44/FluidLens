@@ -159,7 +159,10 @@ fun DropletDock(
         Canvas(Modifier.matchParentSize().squircle(27.dp, spec.exponent)) {
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.13f)),
+                    colors = listOf(
+                        Color.Transparent,
+                        if (colors.dark) colors.ink.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.13f)
+                    ),
                     startY = size.height * 0.36f,
                     endY = size.height
                 )

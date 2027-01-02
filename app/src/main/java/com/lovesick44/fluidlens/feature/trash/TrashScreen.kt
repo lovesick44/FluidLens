@@ -107,9 +107,11 @@ fun TrashScreen(
     var gridMode by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var pending by remember { mutableStateOf<TrashPending?>(null) }
-    val backdropBrush = remember { sceneBrush(listOf(Color(0xFFE7E0D5), Color(0xFFD2C7B8), Color(0xFFC6B8A8))) }
+    val backdropBrush = remember(colors.dark) {
+        sceneBrush(listOf(Color(0xFFE7E0D5), Color(0xFFD2C7B8), Color(0xFFC6B8A8)), colors.dark)
+    }
     val backdrop = remember(backdropBrush) { sceneBackdrop(backdropBrush) }
-    val avg = remember { Color(0xFFB5A898) }
+    val avg = colors.rimBase
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
     val allIds = items.map { it.id }
@@ -358,8 +360,14 @@ private fun TrashToolbar(
             contentPadding = PaddingValues(3.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                ViewToggleButton(active = !gridMode, glyph = { t, sw -> drawListGlyph(t, sw) }, onClick = onList)
-                ViewToggleButton(active = gridMode, glyph = { t, sw -> drawGridGlyph(t, sw) }, onClick = onGrid)
+                ViewToggleButton(
+                    active = !gridMode, spec = spec, backdrop = backdrop, average = average,
+                    glyph = { t, sw -> drawListGlyph(t, sw) }, onClick = onList
+                )
+                ViewToggleButton(
+                    active = gridMode, spec = spec, backdrop = backdrop, average = average,
+                    glyph = { t, sw -> drawGridGlyph(t, sw) }, onClick = onGrid
+                )
             }
         }
         Spacer(Modifier.weight(1f))
@@ -396,39 +404,37 @@ private fun TrashToolbar(
     }
 }
 
-/** One half of the list / grid toggle: a drawn glyph on a small squircle that lights up when on. */
+/** One half of the list / grid toggle: a real refracting liquid button with an active ink disc. */
 @Composable
 private fun ViewToggleButton(
     active: Boolean,
+    spec: GlassSpec,
+    backdrop: BackdropDraw?,
+    average: Color,
     glyph: androidx.compose.ui.graphics.drawscope.DrawScope.(Color, Float) -> Unit,
     onClick: () -> Unit
 ) {
     val colors = LocalFluidColors.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.9f else 1f,
-        animationSpec = FluidMotion.press(),
-        label = "viewToggleScale"
-    )
-    Box(
+    LiquidSurface(
         modifier = Modifier
-            .size(34.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .squircle(17.dp, 2f)
-            .background(if (active) Color(0xE6FFFFFF) else Color.Transparent)
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
+            .size(34.dp),
+        radius = 17.dp,
+        spec = spec,
+        backdrop = backdrop,
+        contentAverage = average,
+        castShadow = false,
+        exponent = 2f,
+        onClick = onClick
     ) {
-        Canvas(Modifier.size(16.dp)) {
-            glyph(if (active) colors.ink else colors.ink.copy(alpha = 0.55f), 1.7.dp.toPx())
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (active) {
+                Canvas(Modifier.matchParentSize()) {
+                    drawCircle(colors.ink.copy(alpha = 0.9f))
+                }
+            }
+            Canvas(Modifier.size(16.dp)) {
+                glyph(if (active) colors.onInk else colors.ink.copy(alpha = 0.72f), 1.7.dp.toPx())
+            }
         }
     }
 }
@@ -474,7 +480,7 @@ private fun TrashRow(
                         .align(Alignment.BottomEnd)
                         .size(19.dp)
                         .squircle(10.dp, 2f)
-                        .background(Color(0xFFFFFFFF))
+                        .background(colors.onInk)
                         .padding(4.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -540,7 +546,7 @@ private fun TrashTile(
                 .padding(6.dp)
                 .size(22.dp)
                 .squircle(11.dp, 2f)
-                .background(if (selected) colors.ink else Color(0x99FFFFFF)),
+                .background(if (selected) colors.ink else colors.onInk.copy(alpha = 0.6f)),
             contentAlignment = Alignment.Center
         ) {
             if (selected) {
@@ -567,6 +573,7 @@ private fun trashAge(deletedAt: Long): String {
 @Composable
 private fun TrashThumb(item: TrashItem, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val colors = LocalFluidColors.current
     val request = remember(item.id, context) {
         ImageRequest.Builder(context)
             .data(java.io.File(item.trashedPath))
@@ -574,7 +581,7 @@ private fun TrashThumb(item: TrashItem, modifier: Modifier = Modifier) {
             .crossfade(false)
             .build()
     }
-    Box(modifier.background(Color(0xFFDCD4C8))) {
+    Box(modifier.background(colors.backdropDeep)) {
         AsyncImage(
             model = request,
             contentDescription = item.name,

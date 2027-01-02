@@ -4,6 +4,7 @@ import android.graphics.Color as AndroidColor
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,6 +43,18 @@ val LightFluidColors = FluidColors(
     dark = false
 )
 
+val DarkFluidColors = FluidColors(
+    backdrop = Color(0xFF111318),
+    backdropDeep = Color(0xFF1C1F25),
+    ink = Color(0xFFF2F0EA),
+    inkSoft = Color(0xFFC8C6C1),
+    rimBase = Color(0xFF929BA8),
+    scrim = Color(0x99000000),
+    dark = true,
+    onInk = Color(0xFF17191D),
+    success = Color(0xFF77D5A1)
+)
+
 val LocalFluidColors = staticCompositionLocalOf { LightFluidColors }
 
 /** Motion tokens. No decelerate interpolators anywhere; everything is a custom spring. */
@@ -63,7 +76,7 @@ object FluidMotion {
     fun <T> pop(): SpringSpec<T> = spring(dampingRatio = DAMP_POP, stiffness = STIFF_POP)
 }
 
-/** Render quality presets for low-end devices. */
+/** Render quality presets; every preset keeps the AGSL lens, with lower GPU cost at Low. */
 enum class GlassQuality(val refractionScale: Float, val blurAllowed: Boolean, val dispersionScale: Float) {
     LOW(0.35f, false, 0.4f),
     MEDIUM(0.7f, true, 0.7f),
@@ -97,8 +110,7 @@ val DefaultGlassSpec = GlassSpec()
 
 val LocalGlassSpec = staticCompositionLocalOf { DefaultGlassSpec }
 
-fun GlassSpec.withQuality(q: GlassQuality): GlassSpec =
-    if (q == quality) this else copy(quality = q, shaderEnabled = q != GlassQuality.LOW)
+fun GlassSpec.withQuality(q: GlassQuality): GlassSpec = copy(quality = q, shaderEnabled = true)
 
 /** Shifts a colour along the hue wheel (degrees) keeping saturation/value. */
 fun Color.shiftHue(degrees: Float, satur: Float = 1f, value: Float = 1f): Color {
@@ -111,14 +123,23 @@ fun Color.shiftHue(degrees: Float, satur: Float = 1f, value: Float = 1f): Color 
 }
 
 /**
- * Lifts any colour into a bright pastel for use behind glass, so dark photos never turn the
- * always-light UI dark. Hue is kept, saturation is capped and value is raised.
+ * Lifts a colour into a bright pastel for light glass scenes, or a muted dark tone for dark
+ * glass scenes. Hue is kept and saturation is capped so real media colours stay calm.
  */
 fun Color.toGlassLight(): Color {
     val hsv = FloatArray(3)
     AndroidColor.colorToHSV(toArgb(), hsv)
     hsv[1] = (hsv[1] * 0.55f).coerceAtMost(0.42f)
     hsv[2] = 0.80f + hsv[2] * 0.15f
+    return Color(AndroidColor.HSVToColor(hsv)).copy(alpha = alpha)
+}
+
+/** Mutes a media colour into a dark, low-saturation scene behind dark-mode glass. */
+fun Color.toGlassDark(): Color {
+    val hsv = FloatArray(3)
+    AndroidColor.colorToHSV(toArgb(), hsv)
+    hsv[1] = (hsv[1] * 0.55f).coerceAtMost(0.42f)
+    hsv[2] = 0.12f + hsv[2] * 0.2f
     return Color(AndroidColor.HSVToColor(hsv)).copy(alpha = alpha)
 }
 
@@ -136,20 +157,29 @@ fun averageColors(colors: List<Color>): Color {
 }
 
 /**
- * Fluid Lens is always light: the warm neutral backdrop and milk glass are the design's hero.
- * The system's dark-mode setting is ignored on purpose — [LightFluidColors] and the light scheme
- * are applied unconditionally, whatever the device or the caller asks for.
+ * Fluid Lens has an explicit in-app appearance choice. It does not follow system dark mode so
+ * the selected look stays stable when the device setting changes.
  */
 @Composable
 fun FluidLensTheme(
+    dark: Boolean = false,
     glass: GlassSpec = DefaultGlassSpec,
     content: @Composable () -> Unit
 ) {
-    val fluid = LightFluidColors
-    val scheme = lightColorScheme(
-        primary = Color(0xFF7A5C3E), onPrimary = Color(0xFFFFF8EF),
-        background = fluid.backdrop, onBackground = fluid.ink, surface = fluid.backdrop, onSurface = fluid.ink
-    )
+    val fluid = if (dark) DarkFluidColors else LightFluidColors
+    val scheme = if (dark) {
+        darkColorScheme(
+            primary = Color(0xFFD8B48E), onPrimary = Color(0xFF21180E),
+            background = fluid.backdrop, onBackground = fluid.ink,
+            surface = fluid.backdrop, onSurface = fluid.ink
+        )
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF7A5C3E), onPrimary = Color(0xFFFFF8EF),
+            background = fluid.backdrop, onBackground = fluid.ink,
+            surface = fluid.backdrop, onSurface = fluid.ink
+        )
+    }
     CompositionLocalProvider(LocalFluidColors provides fluid, LocalGlassSpec provides glass) {
         MaterialTheme(colorScheme = scheme, content = content)
     }

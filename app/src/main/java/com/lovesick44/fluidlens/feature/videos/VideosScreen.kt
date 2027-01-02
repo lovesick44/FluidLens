@@ -173,6 +173,9 @@ fun VideosScreen(
     tones: ToneStore,
     spec: GlassSpec,
     onPlay: (GalleryVideo) -> Unit,
+    albums: List<String>,
+    defaultSort: MediaSort,
+    defaultSortedVideos: Lazy<List<GalleryVideo>>,
     onAllowVideos: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onOpenTrash: () -> Unit = {},
@@ -191,7 +194,7 @@ fun VideosScreen(
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
     val backdropColors = videos.take(9).map { tones[it.key].average }
-    val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
+    val backdrop = remember(backdropColors, colors.dark) { sceneBackdrop(sceneBrush(backdropColors, colors.dark)) }
     val barAvg = backdropColors.firstOrNull() ?: colors.rimBase
 
     // Sort / filter (by album) state for the grid, driven by the two top-bar icon buttons.
@@ -199,13 +202,17 @@ fun VideosScreen(
     var filterOpen by remember { mutableStateOf(false) }
     var sortOrder by remember { mutableStateOf(Prefs.defaultMediaSort()) }
     var sortOpen by remember { mutableStateOf(false) }
-    val albums = remember(videos) { videos.map { it.album }.distinct() }
-    val shown = remember(videos, filterAlbum, sortOrder) {
-        val base = if (filterAlbum == null) videos else videos.filter { it.album == filterAlbum }
-        when (sortOrder) {
-            MediaSort.NEWEST -> base.sortedByDescending { it.date }
-            MediaSort.OLDEST -> base.sortedBy { it.date }
-            MediaSort.NAME -> base.sortedBy { it.title.lowercase() }
+    val shown = remember(videos, defaultSort, defaultSortedVideos, filterAlbum, sortOrder) {
+        if (sortOrder == defaultSort) {
+            val base = defaultSortedVideos.value
+            if (filterAlbum == null) base else base.filter { it.album == filterAlbum }
+        } else {
+            val base = if (filterAlbum == null) videos else videos.filter { it.album == filterAlbum }
+            when (sortOrder) {
+                MediaSort.NEWEST -> base.sortedByDescending { it.date }
+                MediaSort.OLDEST -> base.sortedBy { it.date }
+                MediaSort.NAME -> base.sortedBy { it.title.lowercase() }
+            }
         }
     }
 

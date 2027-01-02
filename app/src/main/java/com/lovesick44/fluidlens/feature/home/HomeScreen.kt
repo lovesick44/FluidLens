@@ -60,17 +60,60 @@ import com.lovesick44.fluidlens.ui.glass.squircle
 import com.lovesick44.fluidlens.ui.glass.topContentInset
 import com.lovesick44.fluidlens.ui.kit.EmptyNote
 
-private data class HomeMonth(
+data class HomeMonthSummary(
     val key: String,
     val label: String,
     val photos: List<GalleryPhoto>,
     val videoCount: Int
 )
 
+data class HomeSummary(
+    val months: List<HomeMonthSummary>,
+    val albumCount: Int,
+    val recent: List<Any>
+)
+
 private fun monthKeyOf(d: LocalDate): String = "%04d-%02d".format(d.year, d.monthValue)
 
 private fun monthLabelOf(d: LocalDate): String =
     d.month.name.lowercase().replaceFirstChar { it.uppercase() } + " " + d.year
+
+fun buildHomeSummary(
+    photos: List<GalleryPhoto>,
+    videos: List<GalleryVideo>,
+    recentVideos: Boolean
+): HomeSummary {
+    val photosByKey = LinkedHashMap<String, MutableList<GalleryPhoto>>()
+    photos.forEach { p -> photosByKey.getOrPut(p.monthKey) { ArrayList() }.add(p) }
+    val videoCounts = HashMap<String, Int>()
+    videos.forEach { v ->
+        val key = monthKeyOf(v.date)
+        videoCounts[key] = (videoCounts[key] ?: 0) + 1
+    }
+    val labels = HashMap<String, String>()
+    photos.forEach { p -> labels[p.monthKey] = p.monthLabel }
+    videos.forEach { v ->
+        val key = monthKeyOf(v.date)
+        if (key !in labels) labels[key] = monthLabelOf(v.date)
+    }
+    val keys = (photosByKey.keys + videoCounts.keys).distinct().sortedDescending()
+    val months = keys.map { key ->
+        HomeMonthSummary(key, labels[key] ?: key, photosByKey[key] ?: emptyList(), videoCounts[key] ?: 0)
+    }
+    val albumCount = (photos.map { it.album } + videos.map { it.album })
+        .filter { it.isNotBlank() }
+        .distinct()
+        .size
+    val recent = if (!recentVideos) {
+        photos.take(12).map { it as Any }
+    } else {
+        val merged = ArrayList<Pair<Any, Long>>()
+        photos.take(12).forEach { merged += (it as Any) to it.date.toEpochDay() }
+        videos.take(12).forEach { merged += (it as Any) to it.date.toEpochDay() * 2 + 1 }
+        merged.sortedByDescending { it.second }.take(12).map { it.first }
+    }
+    return HomeSummary(months, albumCount, recent)
+}
 
 /** "38 photos  ·  5 videos" for a month card or row. */
 private fun monthCounts(photosCount: Int, videosCount: Int): String {
@@ -94,12 +137,12 @@ fun HomeScreen(
     spec: GlassSpec,
     onOpen: (GalleryPhoto, Int) -> Unit,
     onNavigate: (DockTab) -> Unit,
+    homeSummary: HomeSummary,
     modifier: Modifier = Modifier,
     onSearch: () -> Unit = {},
     onSettings: () -> Unit = {},
     onTrash: () -> Unit = {},
     showCounts: Boolean = true,
-    recentVideos: Boolean = true,
     onPlayVideo: (GalleryVideo) -> Unit = {}
 ) {
     val colors = LocalFluidColors.current
@@ -107,45 +150,17 @@ fun HomeScreen(
     val bottomInset = bottomContentInset()
     val tonesVersion = tones.version
     val backdropColors = remember(photos, tonesVersion) { photos.take(12).map { tones[it.key].average } }
-    val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
+    val backdrop = remember(backdropColors, colors.dark) { sceneBackdrop(sceneBrush(backdropColors, colors.dark)) }
     val newest = photos.firstOrNull()
     val newestTone: PhotoTone? = if (newest != null) tones[newest.key] else null
     val newestBackdrop = remember(newestTone) {
         if (newest != null && newestTone != null) sceneBackdrop(newestTone.brush()) else null
     }
     val libraryAvg = newestTone?.average ?: colors.rimBase
-    val homeMonths = remember(photos, videos) {
-        val photosByKey = LinkedHashMap<String, MutableList<GalleryPhoto>>()
-        photos.forEach { p -> photosByKey.getOrPut(p.monthKey) { ArrayList() }.add(p) }
-        val videoCounts = HashMap<String, Int>()
-        videos.forEach { v ->
-            val k = monthKeyOf(v.date)
-            videoCounts[k] = (videoCounts[k] ?: 0) + 1
-        }
-        val labels = HashMap<String, String>()
-        photos.forEach { p -> labels[p.monthKey] = p.monthLabel }
-        videos.forEach { v ->
-            val k = monthKeyOf(v.date)
-            if (k !in labels) labels[k] = monthLabelOf(v.date)
-        }
-        val keys = (photosByKey.keys + videoCounts.keys).distinct().sortedDescending()
-        keys.map { k -> HomeMonth(k, labels[k] ?: k, photosByKey[k] ?: emptyList(), videoCounts[k] ?: 0) }
-    }
+    val homeMonths = homeSummary.months
     val thisMonth = homeMonths.firstOrNull()
-    val albumCount = remember(photos, videos) {
-        (photos.map { it.album } + videos.map { it.album }).filter { it.isNotBlank() }.distinct().size
-    }
-    // RECENT: newest photos plus, when enabled, newest videos, merged by date.
-    val recent = remember(photos, videos, recentVideos) {
-        if (!recentVideos) {
-            photos.take(12).map { it as Any }
-        } else {
-            val merged = ArrayList<Pair<Any, Long>>()
-            photos.take(12).forEach { merged += (it as Any) to it.date.toEpochDay() }
-            videos.take(12).forEach { merged += (it as Any) to it.date.toEpochDay() * 2 + 1 }
-            merged.sortedByDescending { it.second }.take(12).map { it.first }
-        }
-    }
+    val albumCount = homeSummary.albumCount
+    val recent = homeSummary.recent
 
     Box(modifier.fillMaxSize()) {
         // Glass inside the scrolling feed samples its backdrop locally (LocalBackdropAnchored),

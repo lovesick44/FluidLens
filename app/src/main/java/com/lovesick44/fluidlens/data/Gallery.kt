@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import com.lovesick44.fluidlens.theme.toGlassLight
+import com.lovesick44.fluidlens.theme.toGlassDark
 import androidx.palette.graphics.Palette
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -137,11 +138,16 @@ fun PhotoTone.brush(): Brush {
 }
 
 /** A scene gradient built from many photos' tones, used as the backdrop behind bars and the dock. */
-fun sceneBrush(colors: List<Color>): Brush {
-    val cols = colors.ifEmpty { listOf(Color(0xFFE9E3D8), Color(0xFFD5CCC0)) }
+fun sceneBrush(colors: List<Color>, dark: Boolean = false): Brush {
+    val cols = colors.ifEmpty {
+        if (dark) listOf(Color(0xFF22262D), Color(0xFF15181E))
+        else listOf(Color(0xFFE9E3D8), Color(0xFFD5CCC0))
+    }
     val step = maxOf(1, cols.size / 8)
     val picked = cols.filterIndexed { i, _ -> i % step == 0 }
-    val list = (if (picked.size == 1) listOf(picked[0], picked[0]) else picked).map { it.toGlassLight() }
+    val list = (if (picked.size == 1) listOf(picked[0], picked[0]) else picked).map {
+        if (dark) it.toGlassDark() else it.toGlassLight()
+    }
     return Brush.linearGradient(list, Offset(0f, 0f), Offset(1200f, 2400f))
 }
 

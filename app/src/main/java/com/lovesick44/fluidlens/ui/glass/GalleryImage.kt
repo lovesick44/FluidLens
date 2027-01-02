@@ -50,7 +50,7 @@ fun GalleryImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    placeholder: Color = Color(0xFFDCD4C8),
+    placeholder: Color = LocalFluidColors.current.backdropDeep,
     /** Thumbnail edge in px, or null to load the full-size photo (the zoomable viewer). */
     thumbPx: Int? = TILE_THUMB_PX,
     /** Optional explicit memory-cache key for full-size loads. */
@@ -111,7 +111,7 @@ fun VideoPoster(
     video: GalleryVideo,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    placeholder: Color? = Color(0xFFDCD4C8),
+    placeholder: Color? = LocalFluidColors.current.backdropDeep,
     thumbPx: Int = TILE_THUMB_PX,
     contentScale: ContentScale = ContentScale.Crop
 ) {

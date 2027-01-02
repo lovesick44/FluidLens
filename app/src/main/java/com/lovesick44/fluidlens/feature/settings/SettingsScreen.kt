@@ -5,9 +5,6 @@ package com.lovesick44.fluidlens.feature.settings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,9 +39,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,9 +67,9 @@ import com.lovesick44.fluidlens.ui.glass.topContentInset
 import com.lovesick44.fluidlens.ui.kit.EscButton
 
 private val QUALITY_DESC = listOf(
-    "No blur, light refraction - for budget GPUs.",
-    "Blur on, softer dispersion.",
-    "Full lens effect + chromatic dispersion."
+    "Reduced-strength AGSL refraction, no blur.",
+    "Real refraction with softer blur and dispersion.",
+    "Full AGSL lens, blur and prismatic dispersion."
 )
 
 /** "148 MB" style size for the trash / cache rows. */
@@ -84,12 +80,12 @@ private fun formatBytes(bytes: Long): String = when {
     else -> bytes.toString() + " B"
 }
 
+private fun nearestGlassIndex(values: List<Float>, value: Float): Int =
+    values.indices.minByOrNull { kotlin.math.abs(values[it] - value) } ?: 0
+
 /**
- * Extended gallery settings: a scrollable page of glass cards - Appearance (Glass quality Low /
- * Medium / High, Show counts on Home, Remember last tab), Playback (Auto-next, Default loop,
- * Slideshow interval, Auto-hide controls), Library (Rescan gallery, Include videos in Recent,
- * Default sort), Trash (Keep 7 days / 30 days / Forever, Open trash), Permissions (Photos &
- * videos, All files access) and Storage & About (trash size, clear thumbnail cache, version).
+ * Extended gallery settings: appearance and AGSL glass controls, playback, library, trash,
+ * permissions and storage, all in a scrollable glass page.
  * Every control is a real persisted preference in [Prefs]; the header is a "Settings" capsule on
  * the left and the round Esc button on the right.
  */
@@ -109,8 +105,8 @@ fun SettingsScreen(
 ) {
     val colors = LocalFluidColors.current
     val context = LocalContext.current
-    val backdrop = remember {
-        sceneBackdrop(sceneBrush(listOf(Color(0xFFE7C9A8), Color(0xFF9FB7C9), Color(0xFF3E5B77))))
+    val backdrop = remember(colors.dark) {
+        sceneBackdrop(sceneBrush(listOf(Color(0xFFE7C9A8), Color(0xFF9FB7C9), Color(0xFF3E5B77)), colors.dark))
     }
     val avg = colors.rimBase
     val topInset = topContentInset()
@@ -153,11 +149,55 @@ fun SettingsScreen(
                 CardItems(listOf(
                     {
                         SegmentSetting(
+                            title = "Color theme",
+                            sub = "Choose the app's light or dark look",
+                            options = listOf("Light", "Dark"),
+                            selected = if (Prefs.darkTheme) 1 else 0
+                        ) { Prefs.setDarkTheme(context, it == 1) }
+                    },
+                    {
+                        SegmentSetting(
                             title = "Glass quality",
                             sub = QUALITY_DESC[quality.ordinal],
                             options = listOf("Low", "Medium", "High"),
                             selected = quality.ordinal
                         ) { i -> onQualityChange(GlassQuality.entries[i]) }
+                    },
+                    {
+                        val values = listOf(8f, 16f, 24f)
+                        SegmentSetting(
+                            title = "Lens refraction",
+                            sub = "How strongly the AGSL lens bends the scene",
+                            options = values.map { "${it.toInt()} dp" },
+                            selected = nearestGlassIndex(values, Prefs.glassRefractionDp)
+                        ) { Prefs.setGlassRefraction(context, values[it]) }
+                    },
+                    {
+                        val values = listOf(1f, 1.5f, 2f)
+                        SegmentSetting(
+                            title = "Prismatic rim",
+                            sub = "Edge width around glass controls",
+                            options = values.map { if (it == it.toInt().toFloat()) "${it.toInt()} dp" else "$it dp" },
+                            selected = nearestGlassIndex(values, Prefs.glassRimDp)
+                        ) { Prefs.setGlassRim(context, values[it]) }
+                    },
+                    {
+                        val values = listOf(16f, 22f, 28f)
+                        SegmentSetting(
+                            title = "Backdrop blur",
+                            sub = "Fixed blur radius; never animated",
+                            options = values.map { "${it.toInt()} dp" },
+                            selected = nearestGlassIndex(values, Prefs.glassBlurDp)
+                        ) { Prefs.setGlassBlur(context, values[it]) }
+                    },
+                    {
+                        val values = listOf(0.06f, 0.087f, 0.13f)
+                        SegmentSetting(
+                            title = "Glass contrast",
+                            sub = "Veil strength for text and control legibility",
+                            options = listOf("Sheer", "Balanced", "Frosted"),
+                            selected = nearestGlassIndex(values, Prefs.glassVeil)
+                        ) { Prefs.setGlassVeil(context, values[it]) }
                     },
                     {
                         ToggleSetting(
@@ -470,27 +510,30 @@ private fun GlassToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
         animationSpec = FluidMotion.standard(),
         label = "toggleAmount"
     )
-    val interaction = remember { MutableInteractionSource() }
-    Box(
+    LiquidSurface(
         modifier = Modifier
-            .size(width = 44.dp, height = 26.dp)
-            .squircle(13.dp, 2f)
-            .background(lerp(colors.ink.copy(alpha = 0.16f), colors.ink, t))
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = { onChange(!checked) }
-            ),
-        contentAlignment = Alignment.CenterStart
+            .size(width = 44.dp, height = 26.dp),
+        radius = 13.dp,
+        castShadow = false,
+        exponent = 2f,
+        contentPadding = PaddingValues(3.dp),
+        onClick = { onChange(!checked) }
     ) {
-        Box(
-            Modifier
-                .padding(3.dp)
-                .size(20.dp)
-                .graphicsLayer { translationX = 18.dp.toPx() * t }
-                .squircle(10.dp, 2f)
-                .background(Color.White)
-        )
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .squircle(10.dp, 2f)
+                    .background(lerp(colors.ink.copy(alpha = 0.12f), colors.ink.copy(alpha = 0.78f), t))
+            )
+            Box(
+                Modifier
+                    .size(20.dp)
+                    .graphicsLayer { translationX = 18.dp.toPx() * t }
+                    .squircle(10.dp, 2f)
+                    .background(if (checked) colors.onInk else colors.inkSoft)
+            )
+        }
     }
 }
 
@@ -522,83 +565,57 @@ private fun SegmentSetting(
 @Composable
 private fun GlassSegment(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val colors = LocalFluidColors.current
-    // 48dp touch row around the 30dp visual track: the pills stay as light as before, but the
-    // whole row height is tappable and each cell is a proper TalkBack "Tab" (selected state).
-    val interactions = options.indices.map { remember { MutableInteractionSource() } }
-    Box(
+    // Each tab is its own AGSL surface so its press state stays on the tapped option.
+    LiquidSurface(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp),
-        contentAlignment = Alignment.Center
+        radius = 24.dp,
+        castShadow = false,
+        exponent = 2f,
+        contentPadding = PaddingValues(4.dp)
     ) {
-        // Visual track: drawn only, never receives touches; its text is hidden from TalkBack
-        // because the overlay cells below announce the same labels.
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .squircle(18.dp, 2f)
-                .background(colors.ink.copy(alpha = 0.08f))
-                .padding(3.dp)
-                .clearAndSetSemantics {},
+            modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             options.forEachIndexed { i, label ->
                 val on = i == selected
-                val interaction = interactions[i]
-                val pressed by interaction.collectIsPressedAsState()
-                val scale by animateFloatAsState(
-                    targetValue = if (pressed) 0.93f else 1f,
-                    animationSpec = FluidMotion.press(),
-                    label = "segmentPress"
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(30.dp)
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                        .squircle(15.dp, 2f)
-                        .background(if (on) Color(0xF2FFFFFF) else Color.Transparent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = label,
-                        color = if (on) colors.ink else colors.inkSoft,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-        // Invisible 48dp-tall click cells: each one drives the pressed state of the pill above
-        // through the shared interaction source, and exposes Tab semantics.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .padding(horizontal = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            options.forEachIndexed { i, label ->
-                Box(
+                LiquidSurface(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .selectable(
-                            selected = i == selected,
-                            interactionSource = interactions[i],
-                            indication = null,
-                            role = Role.Tab,
-                            onClick = { onSelect(i) }
+                        .semantics {
+                            contentDescription = label
+                            selected = on
+                            role = Role.Tab
+                        },
+                    radius = 20.dp,
+                    castShadow = false,
+                    exponent = 2f,
+                    contentAverage = if (on) colors.ink else colors.rimBase,
+                    contentPadding = PaddingValues(0.dp),
+                    onClick = { onSelect(i) }
+                ) {
+                    if (on) {
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .squircle(20.dp, 2f)
+                                .background(colors.ink.copy(alpha = 0.78f))
                         )
-                        .semantics { contentDescription = label }
-                )
+                    }
+                    Text(
+                        text = label,
+                        color = if (on) colors.onInk else colors.inkSoft,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
             }
         }
     }
@@ -629,13 +646,6 @@ private fun ActionSetting(title: String, sub: String?, button: String, filled: B
 @Composable
 private fun ActionPill(label: String, filled: Boolean, onClick: () -> Unit) {
     val colors = LocalFluidColors.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.93f else 1f,
-        animationSpec = FluidMotion.press(),
-        label = "actionPillPress"
-    )
     var done by remember { mutableStateOf(false) }
     LaunchedEffect(done) {
         if (done) {
@@ -643,38 +653,40 @@ private fun ActionPill(label: String, filled: Boolean, onClick: () -> Unit) {
             done = false
         }
     }
-    Box(
+    LiquidSurface(
         modifier = Modifier
-            .height(32.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .squircle(16.dp, 2f)
-            .background(if (filled && !done) colors.ink else colors.ink.copy(alpha = 0.08f))
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = {
-                    done = true
-                    onClick()
-                }
-            )
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center
+            .height(32.dp),
+        radius = 16.dp,
+        exponent = 2f,
+        castShadow = false,
+        contentAverage = if (filled && !done) colors.ink else colors.rimBase,
+        onClick = {
+            done = true
+            onClick()
+        }
     ) {
-        Text(
-            text = if (done) "Done \u2713" else label,
-            color = when {
-                done -> colors.inkSoft
-                filled -> colors.onInk
-                else -> colors.ink
-            },
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false
-        )
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .background(
+                    if (filled && !done) colors.ink.copy(alpha = 0.82f) else Color.Transparent
+                )
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (done) "Done \u2713" else label,
+                color = when {
+                    done -> colors.inkSoft
+                    filled -> colors.onInk
+                    else -> colors.ink
+                },
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 

@@ -132,11 +132,11 @@ fun GalleryGate(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalFluidColors.current
-    val backdropBrush = remember {
-        sceneBrush(listOf(Color(0xFFF1E4D6), Color(0xFFD9C3B4), Color(0xFF9FB7C9), Color(0xFF3E5B77)))
+    val backdropBrush = remember(colors.dark) {
+        sceneBrush(listOf(Color(0xFFF1E4D6), Color(0xFFD9C3B4), Color(0xFF9FB7C9), Color(0xFF3E5B77)), colors.dark)
     }
     val backdrop = remember(backdropBrush) { sceneBackdrop(backdropBrush) }
-    val avg = remember { Color(0xFFB9A999) }
+    val avg = colors.rimBase
 
     Box(
         modifier = modifier
@@ -276,11 +276,11 @@ fun AllFilesPrompt(
     spec: GlassSpec
 ) {
     val colors = LocalFluidColors.current
-    val backdropBrush = remember {
-        sceneBrush(listOf(Color(0xFFF1E4D6), Color(0xFFD9C3B4), Color(0xFF9FB7C9), Color(0xFF3E5B77)))
+    val backdropBrush = remember(colors.dark) {
+        sceneBrush(listOf(Color(0xFFF1E4D6), Color(0xFFD9C3B4), Color(0xFF9FB7C9), Color(0xFF3E5B77)), colors.dark)
     }
     val backdrop = remember(backdropBrush) { sceneBackdrop(backdropBrush) }
-    val avg = remember { Color(0xFFB9A999) }
+    val avg = colors.rimBase
     Box(
         Modifier
             .fillMaxSize()

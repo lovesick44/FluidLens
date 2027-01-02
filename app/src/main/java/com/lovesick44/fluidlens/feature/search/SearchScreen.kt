@@ -131,7 +131,7 @@ fun SearchScreen(
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
     val backdropColors = photos.take(12).map { tones[it.key].average }
-    val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
+    val backdrop = remember(backdropColors, colors.dark) { sceneBackdrop(sceneBrush(backdropColors, colors.dark)) }
     val libraryAvg = averageColors(
         if (backdropColors.isEmpty()) listOf(colors.rimBase) else backdropColors
     )

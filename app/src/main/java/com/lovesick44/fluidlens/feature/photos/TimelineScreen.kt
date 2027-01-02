@@ -119,6 +119,9 @@ fun TimelineScreen(
     tones: ToneStore,
     spec: GlassSpec,
     onOpen: (GalleryPhoto, Int) -> Unit,
+    albums: List<String>,
+    defaultSort: MediaSort,
+    defaultSortedPhotos: Lazy<List<GalleryPhoto>>,
     modifier: Modifier = Modifier,
     onOpenTrash: () -> Unit = {},
     folders: List<FolderOption> = emptyList(),
@@ -150,20 +153,24 @@ fun TimelineScreen(
     val selectedFiles = remember(selected.toList(), photos) {
         photos.filter { selected.contains(it.id) }.map { it.toFile() }
     }
-    val albums = remember(photos) { photos.map { it.album }.distinct() }
-    val filtered = remember(photos, filterAlbum, sortOrder) {
-        val base = if (filterAlbum == null) photos else photos.filter { it.album == filterAlbum }
-        when (sortOrder) {
-            MediaSort.NEWEST -> base.sortedByDescending { it.date }
-            MediaSort.OLDEST -> base.sortedBy { it.date }
-            MediaSort.NAME -> base.sortedBy { it.title.lowercase() }
+    val filtered = remember(photos, defaultSort, defaultSortedPhotos, filterAlbum, sortOrder) {
+        if (sortOrder == defaultSort) {
+            val base = defaultSortedPhotos.value
+            if (filterAlbum == null) base else base.filter { it.album == filterAlbum }
+        } else {
+            val base = if (filterAlbum == null) photos else photos.filter { it.album == filterAlbum }
+            when (sortOrder) {
+                MediaSort.NEWEST -> base.sortedByDescending { it.date }
+                MediaSort.OLDEST -> base.sortedBy { it.date }
+                MediaSort.NAME -> base.sortedBy { it.title.lowercase() }
+            }
         }
     }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val tonesVersion = tones.version
     val backdropColors = remember(photos, tonesVersion) { photos.take(9).map { tones[it.key].average } }
-    val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
+    val backdrop = remember(backdropColors, colors.dark) { sceneBackdrop(sceneBrush(backdropColors, colors.dark)) }
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
 

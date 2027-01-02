@@ -180,7 +180,7 @@ fun AlbumsScreen(
     var dragId by remember { mutableStateOf<Int?>(null) }
     var dragPos by remember { mutableStateOf(Offset.Zero) }
     val backdropColors = albums.map { toneAvg(it) }
-    val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
+    val backdrop = remember(backdropColors, colors.dark) { sceneBackdrop(sceneBrush(backdropColors, colors.dark)) }
     val libraryAvg = averageColors(backdropColors)
     val selecting = selected.isNotEmpty()
     // Back closes the open layout strip before it leaves the tab.

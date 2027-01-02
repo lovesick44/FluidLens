@@ -1027,9 +1027,9 @@ fun TopChipSheet(
 }
 
 /**
- * Solid light confirmation sheet shown after tapping the trash circle in a viewer. Unlike the
- * floating glass chrome around it, the sheet itself is opaque - a soft squircle card with crisp
- * dark ink sitting on a dimmed scrim - so the destructive choice is unmistakable and never lost
+ * Solid theme-matched confirmation sheet shown after tapping the trash circle in a viewer. Unlike
+ * the floating glass chrome around it, the sheet itself is opaque - a squircle card with crisp
+ * text sitting on a dimmed scrim - so the destructive choice is unmistakable and never lost
  * against the photo or clip underneath. [thumb] draws the item preview inside the rounded slot,
  * [title] names the item and [meta] is one supporting line. Cancel keeps the item; Move to trash
  * moves it into FluidLens Trash, from where it can be restored from the bin on Home.
@@ -1050,7 +1050,9 @@ fun TrashConfirmSheet(
     val colors = LocalFluidColors.current
     val ink = colors.ink
     val inkSoft = colors.inkSoft
-    val sheetBrush = remember { Brush.verticalGradient(listOf(Color(0xFFFCFBF8), Color(0xFFECE8E0))) }
+    val sheetBrush = remember(colors.backdrop, colors.backdropDeep) {
+        Brush.verticalGradient(listOf(colors.backdrop, colors.backdropDeep))
+    }
     // Back closes the sheet instead of leaving the viewer behind it.
     BackHandler(enabled = visible) { onCancel() }
     Box(modifier) {
@@ -1063,7 +1065,7 @@ fun TrashConfirmSheet(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color(0x9914110E))
+                    .background(colors.scrim)
                     .combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -1155,37 +1157,40 @@ fun TrashConfirmSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Cancel: soft neutral pill that keeps the item where it is.
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .squircle(22.dp, 2f)
-                            .background(ink.copy(alpha = 0.08f))
-                            .combinedClickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onCancel
-                            ),
-                        contentAlignment = Alignment.Center
+                    LiquidSurface(
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        radius = 22.dp,
+                        exponent = 2f,
+                        castShadow = false,
+                        onClick = onCancel
                     ) {
-                        Text("Cancel", color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Cancel", color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
                     }
-                    // Move to trash: filled ink pill, the one unmistakable primary action.
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .squircle(22.dp, 2f)
-                            .background(ink)
-                            .combinedClickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onConfirm
-                            ),
-                        contentAlignment = Alignment.Center
+                    LiquidSurface(
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        radius = 22.dp,
+                        exponent = 2f,
+                        castShadow = false,
+                        contentAverage = ink,
+                        onClick = onConfirm
                     ) {
-                        Text(confirmLabel, color = colors.onInk, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Canvas(Modifier.matchParentSize()) {
+                                drawPath(
+                                    squirclePath(size, size.height / 2f, 2f),
+                                    ink.copy(alpha = 0.82f)
+                                )
+                            }
+                            Text(
+                                text = confirmLabel,
+                                color = colors.onInk,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

@@ -27,20 +27,17 @@ code:
   subtitles, position polling)? It must be the same clip that owns the live player, or the
   controls and the picture disagree.
 
-What a page draws must not depend on who is settled. In `VideoPlayerScreen.kt` every page
-inside the pager's neighbour window (one page either side, `beyondViewportPageCount = 1`)
-owns its own `VideoSession` and draws it through Media3's `ContentFrame` with the poster
-shutter for as long as the page exists; `active = page == pager.settledPage`, and `safeIndex`
-/ `current` come from `pager.settledPage`. Being the settled page only decides who plays
-(`play()` / `pause()`), who takes the gestures, zoom / pan and subtitles, who holds audio
-focus and who hands its session to the controls. So when the pager settles, nothing a page
-draws changes: the outgoing page pauses on its last frame and slides out, the incoming page
-(the prepared, paused neighbour) starts playing. This is the structure of the MIT-licensed
-Literal Gallery (`256x/gallery`, `ui/viewer/VideoPage.kt`). Keep it that way: do not make a
-page's player, surface or picture depend on `settledPage`, `currentPage` or `targetPage`,
-never swap a live picture for a poster (or the reverse) at the handover, and do not add
-cover-ups (extra overlays, delays, cross-fades over the switch). If the logic is wrong, redo
-the area.
+In `VideoPlayerScreen.kt`, `active = page == pager.settledPage`; `safeIndex` and `current`
+also come from `pager.settledPage`. Only the settled page owns a `VideoSession` and
+`ContentFrame`. Neighbours draw their cached poster in the same frame shape and allocate no
+player or decoder. During a drag, fling, or button-driven slide, the outgoing settled page
+keeps playing and the incoming neighbour stays a poster. Only after the pager rests with the
+outgoing page fully off screen does ownership move: its session is released, then the new
+settled page creates and prepares its session with that same poster as the shutter. Controls
+must always describe the clip owning the live player. Do not use `currentPage` or `targetPage`
+for ownership, do not release or replace a page's picture while it is still visible, and do
+not add cover-ups (extra overlays, delays, cross-fades over the switch). If the logic is
+wrong, redo the area.
 
 ## 2. Rewrite, do not patch or hide
 
@@ -56,11 +53,12 @@ area that is actually responsible, with a comment that states the rule the new c
   `THIRD_PARTY_NOTICES.md` (what was followed, files referenced, project URL, full MIT
   licence text with its copyright line). Projects only read as reference are listed as
   studied, no code included.
-- Currently followed: Literal Gallery (`256x/gallery`, MIT) for the video page structure
-  (one player per composed page, paused while inactive, settled page plays); Echoes Gallery
-  (`Lwb89dev/eikon-gallery`, MIT) for the ContentFrame + poster shutter pattern and the
-  memory-cached poster; Media3 ExoPlayer + media3-ui-compose (Apache-2.0, Gradle
-  dependencies).
+- Currently followed: Echoes Gallery (`Lwb89dev/eikon-gallery`, MIT) for the ContentFrame +
+  poster shutter pattern and the memory-cached poster; gallery-android
+  (`gangadhar-sivaneni/gallery-android`, MIT) for viewer gesture/pager and system-bar structure;
+  Media3 ExoPlayer + media3-ui-compose (Apache-2.0, Gradle dependencies). Literal Gallery
+  (`256x/gallery`, MIT) was studied as a reference but its one-player-per-page structure is not
+  used.
 
 ## 4. Honesty about verification
 
@@ -91,10 +89,12 @@ area that is actually responsible, with a comment that states the rule the new c
 
 Full details: `docs/UI_STYLE.md`, `docs/AGSL_GLASS.md`, `docs/FEATURES.md` (local notes).
 
-- Always light UI; the phone's dark mode is ignored. No Material icons, no ripple, no
+- Light and dark UI are selected in Settings; the phone's system theme is ignored. Both use
+  the same real AGSL glass language with theme-specific backdrops, ink and system-bar contrast.
+  No Material icons, no ripple, no
   `RoundedCornerShape` / Material rounded rectangles. Glyphs are vector strokes drawn in code
   in `ui/glass/Glyphs.kt`.
-- Glass: real AGSL refraction (`LiquidSurface`), squircle corners (~4.5), 1.5 dp prismatic
+- Glass: real AGSL refraction (`LiquidSurface`) on every glass control, squircle corners (~4.5), 1.5 dp prismatic
   rim, 8 % specular, tinted shadow. Blur is fixed per surface and never animated.
 - Press = the surface radius / size grows +2 dp on the `press()` spring (0.6 / 400), no ripple.
 - Motion uses only `FluidMotion` springs (`pour()` 0.72 / 260, `standard()` 0.65 / 350,
@@ -102,14 +102,14 @@ Full details: `docs/UI_STYLE.md`, `docs/AGSL_GLASS.md`, `docs/FEATURES.md` (loca
   an instant swap.
 - Esc is always far right (true circle, label centred); no stray X. The trash (bin) button is
   in a top bar only on Home; delete lives in the selection bar everywhere else. Selection bar
-  has no text labels. Active toggles / selected segments = dark ink disc/pill + light glyph /
-  label. Move / Copy use a 3x3 folder grid. Confirmation sheets are solid light bottom sheets.
+  has no text labels. Active toggles / selected segments = ink disc/pill + contrasting glyph /
+  label. Move / Copy use a 3x3 folder grid. Confirmation sheets are solid theme-matched bottom sheets.
   Text fields are `BasicTextField` inside a glass capsule.
 - True pills and circles for all buttons / capsules (exponent 2); only the `DropletDock` is a
   squircle.
 - Video: aspect modes never distort the picture. Fill = edge-to-edge crop, Fit = whole picture,
-  16:9 / 4:3 = centred frame of that shape, Original = 1:1 pixels; same in PiP. The player
-  opens in Fit; the chosen aspect then persists from clip to clip for the whole player session
-  (never reset on clip change - resetting it made the next clip change shape mid-swipe, which
-  read as a blink). Chip labels: `Fill`, `Fit`, `16:9`, `4:3`, `Original`; speed chips are bare
-  numbers; subtitles are drawn with the subtitles glyph; the PiP button comes after lock.
+  16:9 / 4:3 = centred frame of that shape, Original = the source aspect ratio fitted to the
+  screen; same in PiP. The player opens in Fit on first install, then remembers the chosen mode
+  across clips and player openings. Chip labels: `Fill`, `Fit`, `16:9`, `4:3`, `Original`;
+  speed chips are bare numbers; subtitles are drawn with the subtitles glyph; the PiP button
+  comes after lock.

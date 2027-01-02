@@ -165,11 +165,14 @@ fun LiquidSurface(
         with(density) { radius.toPx() } >= minOf(boxSize.width, boxSize.height) / 2f - 0.5f
     val shapeExponent = if (pillShape) 2f else exponent
 
-    // Only build the AGSL shader when the spec actually uses it (LOW quality turns it off) and
-    // this surface has a backdrop to refract; surfaces with no backdrop never compile it.
-    val hasBackdrop = backdrop != null
-    val shader = remember(spec.shaderEnabled, hasBackdrop) {
-        if (!spec.shaderEnabled || !hasBackdrop) null else runCatching { RuntimeShader(REFRACT_AGSL) }.getOrNull()
+    // Every liquid surface has a real scene to refract. Screens may provide a media-derived
+    // backdrop; controls without one use the current theme's quiet scene gradient.
+    val fallbackBackdrop = remember(colors.backdrop, colors.backdropDeep) {
+        sceneBackdrop(Brush.verticalGradient(listOf(colors.backdrop, colors.backdropDeep)))
+    }
+    val surfaceBackdrop = backdrop ?: fallbackBackdrop
+    val shader = remember(spec.shaderEnabled) {
+        if (!spec.shaderEnabled) null else runCatching { RuntimeShader(REFRACT_AGSL) }.getOrNull()
     }
 
     val blurPx = with(density) { if (spec.quality.blurAllowed) spec.blur.toPx() else 0f }
@@ -244,26 +247,24 @@ fun LiquidSurface(
             }
     ) {
         // 2. refracted backdrop
-        if (backdrop != null) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .squircle(radiusAnim, shapeExponent)
-                    .graphicsLayer {
-                        if (effect != null && shader != null) {
-                            runCatching {
-                                shader.setFloatUniform("resolution", boxSize.width.toFloat(), boxSize.height.toFloat())
-                                shader.setFloatUniform("strength", strengthPx)
-                                shader.setFloatUniform("dispersion", dispersionValue)
-                                shader.setFloatUniform("exponent", shapeExponent)
-                            }
+        Box(
+            Modifier
+                .matchParentSize()
+                .squircle(radiusAnim, shapeExponent)
+                .graphicsLayer {
+                    if (effect != null && shader != null) {
+                        runCatching {
+                            shader.setFloatUniform("resolution", boxSize.width.toFloat(), boxSize.height.toFloat())
+                            shader.setFloatUniform("strength", strengthPx)
+                            shader.setFloatUniform("dispersion", dispersionValue)
+                            shader.setFloatUniform("exponent", shapeExponent)
                         }
-                        renderEffect = effect
                     }
-            ) {
-                Canvas(Modifier.matchParentSize()) {
-                    backdrop(if (anchorToRoot) rootOffset else Offset.Zero)
+                    renderEffect = effect
                 }
+        ) {
+            Canvas(Modifier.matchParentSize()) {
+                surfaceBackdrop(if (anchorToRoot) rootOffset else Offset.Zero)
             }
         }
         // 3. milk veil
@@ -342,10 +343,8 @@ fun DrawScope.drawLiquidOverlay(
     }
 }
 
-/** Low-end helper: derived spec that keeps the identity but cuts GPU cost. */
+/** Low-end helper: keep the AGSL lens but reduce its strength and skip the expensive blur. */
 fun GlassSpec.dialed(quality: GlassQuality): GlassSpec = copy(
     quality = quality,
-    blur = if (quality == GlassQuality.LOW) 12.dp else blur,
-    // LOW really turns the AGSL refraction shader off (it used to keep running at reduced strength).
-    shaderEnabled = quality != GlassQuality.LOW
+    shaderEnabled = true
 )

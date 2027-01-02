@@ -82,7 +82,7 @@ fun MomentsScreen(
     val topInset = topContentInset()
     val bottomInset = bottomContentInset()
     val backdropColors = photos.take(12).map { tones[it.key].average }
-    val backdrop = remember(backdropColors) { sceneBackdrop(sceneBrush(backdropColors)) }
+    val backdrop = remember(backdropColors, colors.dark) { sceneBackdrop(sceneBrush(backdropColors, colors.dark)) }
     val months = remember(photos) { photos.map { it.monthLabel to it.monthKey }.distinct() }
     var selectedMonth by remember(photos) { mutableStateOf(months.firstOrNull()?.second ?: "") }
     val activeMonth = if (months.any { it.second == selectedMonth }) selectedMonth else (months.firstOrNull()?.second ?: "")
@@ -94,7 +94,7 @@ fun MomentsScreen(
     }
     val monthAvg = averageColors(monthPhotos.map { tones[it.key].average })
     val monthBackdropColors = monthPhotos.take(8).map { tones[it.key].average }
-    val monthBackdrop = remember(monthBackdropColors) { sceneBackdrop(sceneBrush(monthBackdropColors)) }
+    val monthBackdrop = remember(monthBackdropColors, colors.dark) { sceneBackdrop(sceneBrush(monthBackdropColors, colors.dark)) }
 
     Box(modifier.fillMaxSize()) {
         // Glass inside the scrolling month feed samples its backdrop locally (LocalBackdropAnchored),
