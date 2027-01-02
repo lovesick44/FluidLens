@@ -2,6 +2,7 @@
 
 package com.lovesick44.fluidlens.ui.screens
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
