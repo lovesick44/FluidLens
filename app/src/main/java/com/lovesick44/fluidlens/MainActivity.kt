@@ -18,6 +18,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -171,13 +172,6 @@ private fun FluidLensApp(launchScreen: String? = null) {
             tintLight = veil,
             tintDark = (veil * 1.5f).coerceIn(0.09f, 0.195f)
         ).dialed(quality)
-    }
-    LaunchedEffect(darkTheme) {
-        val activity = context as? Activity ?: return@LaunchedEffect
-        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
-            isAppearanceLightStatusBars = !darkTheme
-            isAppearanceLightNavigationBars = !darkTheme
-        }
     }
     FluidLensTheme(dark = darkTheme, glass = spec) {
         AppScaffold(
@@ -384,6 +378,15 @@ private fun AppScaffold(
     var settingsOpen by rememberSaveable { mutableStateOf(launchScreen == "settings") }
     var searchOpen by rememberSaveable { mutableStateOf(launchScreen == "search") }
     var playingVideo by remember { mutableStateOf<GalleryVideo?>(null) }
+    // Viewer bars use light glyphs over the dark full-screen media backdrop, regardless of app theme.
+    LaunchedEffect(colors.dark, opened != null, playingVideo != null) {
+        val activity = context as? Activity ?: return@LaunchedEffect
+        val useDarkBarIcons = !colors.dark && opened == null && playingVideo == null
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            isAppearanceLightStatusBars = useDarkBarIcons
+            isAppearanceLightNavigationBars = useDarkBarIcons
+        }
+    }
     // Videos of the current scope, played as a playlist with auto-next / loop from the tapped clip.
     var videoPlaylist by remember { mutableStateOf<List<GalleryVideo>>(emptyList()) }
     var deepLinkDone by remember { mutableStateOf(false) }
@@ -466,115 +469,128 @@ private fun AppScaffold(
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(colors.backdrop, colors.backdropDeep)))
     ) {
-        // Instant tab swap like a stock gallery app: only the selected tab is composed and
-        // drawn, so the old tab is gone in the very same frame (nothing can peek from behind
-        // or blink). Each tab keeps its own scroll position and grid/list choice while parked.
+        // Keep each tab's state parked while a short spring fade/scale hands the screen to the
+        // new tab; the dock's own pill animation remains independent from the content transition.
         val tabState = rememberSaveableStateHolder()
-        tabState.SaveableStateProvider(tab.name) {
-            when (tab) {
-                DockTab.HOME -> HomeScreen(
-                    photos = photos,
-                    videos = videos,
-                    tones = tones,
-                    spec = spec,
-                    onOpen = { photo: GalleryPhoto, _: Int ->
-                        slideshowStart = false
-                        opened = photo
-                    },
-                    onNavigate = { target: DockTab -> tab = target },
-                    homeSummary = homeSummary.value,
-                    onSearch = { searchOpen = true },
-                    onSettings = { settingsOpen = true },
-                    onTrash = { trashOpen = true },
-                    modifier = Modifier.fillMaxSize(),
-                    showCounts = Prefs.homeCounts,
-                    onPlayVideo = { v: GalleryVideo ->
-                        videoPlaylist = videos
-                        playingVideo = v
-                    }
-                )
-                DockTab.PICS -> TimelineScreen(
-                    photos = photos,
-                    tones = tones,
-                    spec = spec,
-                    onOpen = { photo, _ -> slideshowStart = false; opened = photo },
-                    albums = photoAlbums.value,
-                    defaultSort = defaultSort,
-                    defaultSortedPhotos = sortedPhotos,
-                    onOpenTrash = { trashOpen = true },
-                    folders = folders,
-                    allFilesGranted = allFilesGranted,
-                    onRequestAllFiles = requestAllFiles,
-                    onTransfer = onTransferFiles,
-                    onTrash = onTrashFiles,
-                    modifier = Modifier.fillMaxSize()
-                )
-                DockTab.VIDEOS -> VideosScreen(
-                    videos = videos,
-                    tones = tones,
-                    spec = spec,
-                    onPlay = { video: GalleryVideo ->
-                        // Play the whole Videos tab as a playlist, starting from the tapped clip.
-                        videoPlaylist = videos
-                        playingVideo = video
-                    },
-                    albums = videoAlbums.value,
-                    defaultSort = defaultSort,
-                    defaultSortedVideos = sortedVideos,
-                    onAllowVideos = if (!videosAccess) requestAccess else null,
-                    onOpenTrash = { trashOpen = true },
-                    folders = folders,
-                    allFilesGranted = allFilesGranted,
-                    onRequestAllFiles = requestAllFiles,
-                    onTransfer = onTransferFiles,
-                    onTrash = onTrashFiles,
-                    modifier = Modifier.fillMaxSize()
-                )
-                DockTab.ALBUMS -> AlbumsScreen(
-                    photos = photos,
-                    videos = videos,
-                    tones = tones,
-                    spec = spec,
-                    onOpenAlbum = { name: String ->
-                        // An album can hold photos only, clips only, or both: open its newest item.
-                        val hit = photos.firstOrNull { it.album == name }
-                        if (hit != null) {
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = {
+                (
+                    fadeIn(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>()) +
+                        scaleIn(
+                            animationSpec = com.lovesick44.fluidlens.theme.FluidMotion.standard(),
+                            initialScale = 0.985f
+                        )
+                    ) togetherWith fadeOut(com.lovesick44.fluidlens.theme.FluidMotion.standard<Float>())
+            },
+            label = "dockTabContent"
+        ) { destination ->
+            tabState.SaveableStateProvider(destination.name) {
+                when (destination) {
+                    DockTab.HOME -> HomeScreen(
+                        photos = photos,
+                        videos = videos,
+                        tones = tones,
+                        spec = spec,
+                        onOpen = { photo: GalleryPhoto, _: Int ->
                             slideshowStart = false
-                            opened = hit
-                        } else {
-                            val clip = videos.firstOrNull { it.album == name }
-                            if (clip != null) {
-                                videoPlaylist = videos.filter { it.album == name }
-                                playingVideo = clip
-                            }
+                            opened = photo
+                        },
+                        onNavigate = { target: DockTab -> tab = target },
+                        homeSummary = homeSummary.value,
+                        onSearch = { searchOpen = true },
+                        onSettings = { settingsOpen = true },
+                        onTrash = { trashOpen = true },
+                        modifier = Modifier.fillMaxSize(),
+                        showCounts = Prefs.homeCounts,
+                        onPlayVideo = { v: GalleryVideo ->
+                            videoPlaylist = videos
+                            playingVideo = v
                         }
-                    },
-                    onOpenTrash = { trashOpen = true },
-                    folders = folders,
-                    allFilesGranted = allFilesGranted,
-                    onRequestAllFiles = requestAllFiles,
-                    onTransferFolders = onTransferFolders,
-                    onMerge = onMergeFolders,
-                    onTrash = onTrashFiles,
-                    modifier = Modifier.fillMaxSize()
-                )
-                DockTab.MOMENTS -> MomentsScreen(
-                    photos = photos,
-                    tones = tones,
-                    spec = spec,
-                    onOpen = { photo: GalleryPhoto, _: Int ->
-                        slideshowStart = false
-                        opened = photo
-                    },
-                    onOpenSlideshow = { photo: GalleryPhoto, _: Int ->
-                        slideshowStart = true
-                        opened = photo
-                    },
-                    onOpenPics = { tab = DockTab.PICS },
-                    onSearch = { searchOpen = true },
-                    onSettings = { settingsOpen = true },
-                    modifier = Modifier.fillMaxSize()
-                )
+                    )
+                    DockTab.PICS -> TimelineScreen(
+                        photos = photos,
+                        tones = tones,
+                        spec = spec,
+                        onOpen = { photo, _ -> slideshowStart = false; opened = photo },
+                        albums = photoAlbums.value,
+                        defaultSort = defaultSort,
+                        defaultSortedPhotos = sortedPhotos,
+                        onOpenTrash = { trashOpen = true },
+                        folders = folders,
+                        allFilesGranted = allFilesGranted,
+                        onRequestAllFiles = requestAllFiles,
+                        onTransfer = onTransferFiles,
+                        onTrash = onTrashFiles,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    DockTab.VIDEOS -> VideosScreen(
+                        videos = videos,
+                        tones = tones,
+                        spec = spec,
+                        onPlay = { video: GalleryVideo ->
+                            // Play the whole Videos tab as a playlist, starting from the tapped clip.
+                            videoPlaylist = videos
+                            playingVideo = video
+                        },
+                        albums = videoAlbums.value,
+                        defaultSort = defaultSort,
+                        defaultSortedVideos = sortedVideos,
+                        onAllowVideos = if (!videosAccess) requestAccess else null,
+                        onOpenTrash = { trashOpen = true },
+                        folders = folders,
+                        allFilesGranted = allFilesGranted,
+                        onRequestAllFiles = requestAllFiles,
+                        onTransfer = onTransferFiles,
+                        onTrash = onTrashFiles,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    DockTab.ALBUMS -> AlbumsScreen(
+                        photos = photos,
+                        videos = videos,
+                        tones = tones,
+                        spec = spec,
+                        onOpenAlbum = { name: String ->
+                            // An album can hold photos only, clips only, or both: open its newest item.
+                            val hit = photos.firstOrNull { it.album == name }
+                            if (hit != null) {
+                                slideshowStart = false
+                                opened = hit
+                            } else {
+                                val clip = videos.firstOrNull { it.album == name }
+                                if (clip != null) {
+                                    videoPlaylist = videos.filter { it.album == name }
+                                    playingVideo = clip
+                                }
+                            }
+                        },
+                        onOpenTrash = { trashOpen = true },
+                        folders = folders,
+                        allFilesGranted = allFilesGranted,
+                        onRequestAllFiles = requestAllFiles,
+                        onTransferFolders = onTransferFolders,
+                        onMerge = onMergeFolders,
+                        onTrash = onTrashFiles,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    DockTab.MOMENTS -> MomentsScreen(
+                        photos = photos,
+                        tones = tones,
+                        spec = spec,
+                        onOpen = { photo: GalleryPhoto, _: Int ->
+                            slideshowStart = false
+                            opened = photo
+                        },
+                        onOpenSlideshow = { photo: GalleryPhoto, _: Int ->
+                            slideshowStart = true
+                            opened = photo
+                        },
+                        onOpenPics = { tab = DockTab.PICS },
+                        onSearch = { searchOpen = true },
+                        onSettings = { settingsOpen = true },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
 

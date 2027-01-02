@@ -51,16 +51,18 @@ SOFTWARE.
 
 ## gallery-android
 
-The viewer gesture/pager and system-bar structure in
-`app/src/main/java/com/lovesick44/fluidlens/feature/photos/PhotoDetailScreen.kt`,
-`app/src/main/java/com/lovesick44/fluidlens/feature/videos/VideoPlayerScreen.kt`, and
-`app/src/main/java/com/lovesick44/fluidlens/ui/glass/TopBar.kt` follows the MIT-licensed
-gallery-android by Gangadhar Sivaneni. The app uses the structure as a reference; it does not
-include gallery-android source files.
+The viewer pager and system-bar patterns, and the screen fade/scale transition adapted for dock
+tab changes, in `PhotoDetailScreen.kt`, `VideoPlayerScreen.kt`, `TopBar.kt`, and `MainActivity.kt`
+follow the MIT-licensed gallery-android by Gangadhar Sivaneni. The app uses these structures as
+references; it does not include gallery-android source files.
 
 - Project: https://github.com/gangadhar-sivaneni/gallery-android
 - Files referenced: `app/src/main/java/com/ganga/gallery/Viewer.kt` and
   `app/src/main/java/com/ganga/gallery/MainActivity.kt`
+- FluidLens files: `app/src/main/java/com/lovesick44/fluidlens/feature/photos/PhotoDetailScreen.kt`,
+  `app/src/main/java/com/lovesick44/fluidlens/feature/videos/VideoPlayerScreen.kt`,
+  `app/src/main/java/com/lovesick44/fluidlens/ui/glass/TopBar.kt`, and
+  `app/src/main/java/com/lovesick44/fluidlens/MainActivity.kt`
 
 MIT License
 

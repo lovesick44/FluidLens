@@ -312,17 +312,6 @@ fun SystemBarsWithChrome(visible: Boolean) {
     SystemBarsEffect(visible)
 }
 
-/**
- * Plan B for the photo viewer: the phone's status and navigation bars stay HIDDEN for as long as
- * this is in composition (the v0.6.9 behaviour), and are restored when the viewer closes. The
- * bars never compete with the pin / title / Esc row over a tall photo or screenshot; the row
- * itself still reserves the cutout strip permanently (see [viewerTopChrome]).
- */
-@Composable
-fun SystemBarsAlwaysHidden() {
-    SystemBarsEffect(false)
-}
-
 @Composable
 private fun SystemBarsEffect(visible: Boolean) {
     val view = LocalView.current
