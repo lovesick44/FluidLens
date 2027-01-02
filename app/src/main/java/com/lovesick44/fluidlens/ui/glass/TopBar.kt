@@ -412,7 +412,7 @@ fun viewerTopChromePadding(showing: Boolean): Dp {
     val context = LocalContext.current
     val live = WindowInsets.statusBars.getTop(density)
     val res = remember(context) { frameworkStatusBarPx(context) }
-    val floor = with(density) { 24.dp.toPx() }
+    val floor = with(density) { 24.dp.roundToPx() }
     val px = if (showing) max(live, max(lastStatusBarTopPx, max(res, floor))) else live
     return with(density) { px.toDp() }
 }
